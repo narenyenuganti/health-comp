@@ -43,6 +43,8 @@ struct CompetitionSharingView: View {
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
     @Environment(\.launchStage) private var launchStage
+    @State private var isCampaignPresented = false
+    private var campaign: CampaignModel { .shared }
 
     var body: some View {
         let layout = self.layout
@@ -116,6 +118,11 @@ struct CompetitionSharingView: View {
                             }
                         }
                     }
+                }
+
+                if publication.source == .remoteParticipants, CampaignModel.showsOnHome, campaign.isCardShown {
+                    CampaignHomeCard(model: campaign) { isCampaignPresented = true }
+                        .transition(Motion.appear)
                 }
 
                 if !GroupMatchHomeCards.shown(publication.dashboard.groupMatches, now: publication.evaluatedAt).isEmpty {
@@ -237,6 +244,9 @@ struct CompetitionSharingView: View {
                     selectCompetition($0)
                 }
             )
+        }
+        .fullScreenCover(isPresented: $isCampaignPresented) {
+            CampaignView(model: campaign)
         }
         .onChange(of: practice?.isStarting) { wasStarting, isStarting in
             if wasStarting == true, isStarting == false, practice?.failed == false {

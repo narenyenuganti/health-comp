@@ -44,3 +44,7 @@ Configuration/*.local.xcconfig
 .wrangler/
 node_modules/
 *.p8
+
+# Campaign cutscene media, supplied separately
+HealthComp/Resources/Campaign/*
+!HealthComp/Resources/Campaign/README.md
