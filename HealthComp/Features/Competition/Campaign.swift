@@ -31,6 +31,12 @@ extension CampaignBoss {
 
     var pace: String { mode.rawValue.capitalized }
 
+    /// Optional photo from the separately supplied media package; nil falls back to initials.
+    var avatar: UIImage? {
+        Bundle.main.path(forResource: "avatar_\(self)", ofType: "jpg", inDirectory: "Campaign")
+            .flatMap(UIImage.init(contentsOfFile:))
+    }
+
     var tagline: String {
         switch self {
         case .mike: "The deadpan professor"

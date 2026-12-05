@@ -277,16 +277,25 @@ private struct CampaignMenu: View {
 private struct CampaignBubble: View {
     let initials: String
     let tint: Color
+    var photo: UIImage?
     let text: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(initials)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(tint, in: Circle())
-                .accessibilityHidden(true)
+            Group {
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                } else {
+                    Text(initials)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(tint)
+                }
+            }
+            .frame(width: 36, height: 36)
+            .clipShape(Circle())
+            .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline)
                 .foregroundStyle(Theme.ink)
@@ -301,7 +310,7 @@ private struct CampaignBubble: View {
     }
 
     static func sal(_ text: String) -> Self { Self(initials: "SA", tint: Theme.ink, text: text) }
-    static func boss(_ boss: CampaignBoss, _ text: String) -> Self { Self(initials: boss.initials, tint: boss.tint, text: text) }
+    static func boss(_ boss: CampaignBoss, _ text: String) -> Self { Self(initials: boss.initials, tint: boss.tint, photo: boss.avatar, text: text) }
 }
 
 private struct CampaignScreen<Content: View, Footer: View>: View {
