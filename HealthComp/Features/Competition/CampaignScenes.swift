@@ -10,8 +10,11 @@ private struct CampaignStageChrome: ViewModifier {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
-                LinearGradient(colors: [tint.opacity(0.35), CampaignStyle.stage, CampaignStyle.stage], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
+                ZStack {
+                    CampaignStyle.stage
+                    LinearGradient(colors: [tint.opacity(0.35), CampaignStyle.stage, CampaignStyle.stage], startPoint: .top, endPoint: .bottom)
+                }
+                .ignoresSafeArea()
             )
             .environment(\.colorScheme, .dark)
             .toolbar(.hidden, for: .navigationBar)
@@ -438,19 +441,22 @@ struct CampaignFaceOff: View {
                                 .background(Theme.youFill, in: Circle())
                                 .offset(x: beat >= 1 ? 0 : 160)
                         }
-                        Rectangle()
-                            .fill(boss.tint)
-                            .frame(width: 520, height: 12)
-                            .rotationEffect(.degrees(-12))
-                            .scaleEffect(x: beat == 2 ? 1 : 0.001)
-                            .opacity(beat == 2 ? 1 : 0)
-                            .accessibilityHidden(true)
                         Text("VS")
                             .font(CampaignStyle.title(48))
                             .scaleEffect(beat >= 3 ? 1 : 2)
                             .opacity(beat >= 3 ? 1 : 0)
                     }
                     .frame(height: 130)
+                    .overlay {
+                        Rectangle()
+                            .fill(boss.tint)
+                            .frame(width: 520, height: 12)
+                            .rotationEffect(.degrees(-12))
+                            .scaleEffect(x: beat == 2 ? 1 : 0.001)
+                            .opacity(beat == 2 ? 1 : 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     if attempt > 1 {
                         CampaignStamp(text: "REMATCH", color: Color(hex: 0xE0313F), shown: beat >= 3)
                             .accessibilityIdentifier("campaign.faceoff.rematch")
