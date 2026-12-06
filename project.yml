@@ -33,6 +33,13 @@ targets:
     platform: iOS
     sources:
       - path: HealthComp
+        excludes:
+          - Resources/Campaign
+      # Cutscene media is supplied separately and git-ignored; a folder reference
+      # copies whatever is there at build time, so the build works when it is empty.
+      - path: HealthComp/Resources/Campaign
+        type: folder
+        buildPhase: resources
     info:
       path: HealthComp/Resources/Info.plist
       properties:

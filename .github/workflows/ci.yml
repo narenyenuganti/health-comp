@@ -313,6 +313,7 @@ jobs:
               MultiUserCompetitionUITests/testColdWarmAndSignedOutClaimConfirmationFlows
               MultiUserCompetitionUITests/testPullToRefreshDoesNotFlashScoreUpdateErrorOnTransientFailure
               MultiUserCompetitionUITests/testClosedChallengeRowChallengesAgainAndDismisses
+              CampaignUITests
             )
           fi
           xcodebuild test \

@@ -10,12 +10,12 @@ final class RecordsAndBadgesUITests: XCTestCase {
     func testProfileOpensBadgesAndRecordsAndEachOpensItsWeek() {
         launch(["--own-profile"])
         XCTAssertTrue(element("competition.ownProfile.badges").waitForExistence(timeout: 8))
-        XCTAssertEqual(element("competition.ownProfile.badges").label, "Badges, 4 of 9 earned")
+        XCTAssertEqual(element("competition.ownProfile.badges").label, "Badges, 4 of 10 earned")
         shot("profile")
 
         element("competition.ownProfile.badges").tap()
         XCTAssertTrue(app.navigationBars["Badges"].waitForExistence(timeout: 3))
-        XCTAssertEqual(element("competition.badges.count").label, "4 OF 9")
+        XCTAssertEqual(element("competition.badges.count").label, "4 OF 10")
         XCTAssertEqual(
             element("competition.badge.comeback").label,
             "Comeback, earned twice. Win a week you trailed going into the last day."
