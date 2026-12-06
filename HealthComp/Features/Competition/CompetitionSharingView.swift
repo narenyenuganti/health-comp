@@ -43,7 +43,6 @@ struct CompetitionSharingView: View {
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
     @Environment(\.launchStage) private var launchStage
-    @State private var isCampaignPresented = false
     private var campaign: CampaignModel { .shared }
 
     var body: some View {
@@ -90,8 +89,9 @@ struct CompetitionSharingView: View {
                     .transition(Motion.appear)
                 }
 
-                if !layout.live.isEmpty {
-                    section("LIVE · \(layout.live.count)", id: "competition.home.live") {
+                let showsCampaign = publication.source == .remoteParticipants && CampaignModel.showsOnHome && campaign.isRunning
+                if !layout.live.isEmpty || showsCampaign {
+                    section("LIVE · \(layout.live.count + (showsCampaign ? 1 : 0))", id: "competition.home.live") {
                         VStack(spacing: 12) {
                             ForEach(layout.live) { competition in
                                 let belt = beltGoingIn(for: competition, in: records)
@@ -116,13 +116,12 @@ struct CompetitionSharingView: View {
                                 .themePanel()
                                 .transition(Motion.appear)
                             }
+                            if showsCampaign {
+                                CampaignLiveRow(model: campaign)
+                                    .transition(Motion.appear)
+                            }
                         }
                     }
-                }
-
-                if publication.source == .remoteParticipants, CampaignModel.showsOnHome, campaign.isCardShown {
-                    CampaignHomeCard(model: campaign) { isCampaignPresented = true }
-                        .transition(Motion.appear)
                 }
 
                 if !GroupMatchHomeCards.shown(publication.dashboard.groupMatches, now: publication.evaluatedAt).isEmpty {
@@ -245,14 +244,25 @@ struct CompetitionSharingView: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $isCampaignPresented) {
+        .fullScreenCover(isPresented: Bindable(campaign).isPresented) {
             CampaignView(model: campaign)
+        }
+        .onChange(of: finishedMatches, initial: true) { _, count in
+            campaign.finishedMatches = count
         }
         .onChange(of: practice?.isStarting) { wasStarting, isStarting in
             if wasStarting == true, isStarting == false, practice?.failed == false {
                 isPracticePresented.wrappedValue = false
             }
         }
+    }
+
+    private var finishedMatches: Int {
+        publication.dashboard.competitions.filter { $0.terminalResult != nil }.count
+            + publication.dashboard.groupMatches.filter {
+                if case .completed = $0.lifecycle { return true }
+                return false
+            }.count
     }
 
     private var layout: CompetitionHomeLayout {

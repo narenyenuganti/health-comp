@@ -971,6 +971,9 @@ struct CompetitionOwnProfileView: View {
                     .buttonStyle(CompetitionPressButtonStyle())
                     .accessibilityIdentifier("competition.ownProfile.badges")
                 }
+                if CampaignModel.showsOnHome {
+                    CampaignProfileRecord(model: .shared)
+                }
                 if !belts.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionLabel("BELTS · \(belts.count)")

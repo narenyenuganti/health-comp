@@ -2,7 +2,7 @@ import CompetitionCore
 import SwiftUI
 
 enum CompetitionBadgeKind: String, CaseIterable, Identifiable, Sendable {
-    case sweep, comeback, photoFinish, tripleCrown, defender, fullWeek, hotStreak, collector, rival
+    case sweep, comeback, photoFinish, tripleCrown, defender, fullWeek, hotStreak, collector, rival, hfcChampion
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum CompetitionBadgeKind: String, CaseIterable, Identifiable, Sendable {
         case .hotStreak: "Hot streak"
         case .collector: "Collector"
         case .rival: "Rival"
+        case .hfcChampion: "HFC Champion"
         }
     }
 
@@ -31,6 +32,7 @@ enum CompetitionBadgeKind: String, CaseIterable, Identifiable, Sendable {
         case .hotStreak: "Win five weeks in a row"
         case .collector: "Hold three belts at once"
         case .rival: "Play ten weeks with one person"
+        case .hfcChampion: "Win the HFC title"
         }
     }
 
@@ -39,7 +41,7 @@ enum CompetitionBadgeKind: String, CaseIterable, Identifiable, Sendable {
         case .defender, .collector: 3
         case .hotStreak: 5
         case .rival: 10
-        case .sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek: nil
+        case .sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek, .hfcChampion: nil
         }
     }
 }
@@ -85,7 +87,10 @@ struct CompetitionBadgeBook: Equatable {
     var byWeek: [CompetitionID: [CompetitionBadgeKind]] = [:]
 }
 
-func competitionBadgeBook(_ competitions: [LocalCompetitionPresentation]) -> CompetitionBadgeBook {
+func competitionBadgeBook(
+    _ competitions: [LocalCompetitionPresentation],
+    title: CampaignTitle? = CampaignTitle.stored
+) -> CompetitionBadgeBook {
     struct Pair {
         var weeks = 0
         var youHold = false
@@ -160,6 +165,7 @@ func competitionBadgeBook(_ competitions: [LocalCompetitionPresentation]) -> Com
         held = nowHeld
     }
 
+    if title != nil { found[.hfcChampion] = CompetitionBadge(kind: .hfcChampion, count: 1) }
     let all = CompetitionBadgeKind.allCases.map { found[$0] ?? CompetitionBadge(kind: $0) }
     return CompetitionBadgeBook(badges: all.filter(\.isEarned) + all.filter { !$0.isEarned }, byWeek: byWeek)
 }
@@ -821,6 +827,9 @@ struct CompetitionBadgeSheet: View {
     }
 
     private var engravedLines: [String] {
+        if badge.kind == .hfcChampion, let title = CampaignTitle.stored {
+            return [badge.kind.name, title.record, title.monthText]
+        }
         guard let week else { return [badge.kind.name] }
         let range = week.acceptedConfiguration.flatMap {
             competitionScheduleDateRangeText($0.schedule, now: now, locale: locale)
@@ -1023,7 +1032,7 @@ enum CompetitionMedalArt: Equatable {
 extension CompetitionBadgeKind {
     var medalFamily: CompetitionMedalFamily {
         switch self {
-        case .sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek: .weekly
+        case .sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek, .hfcChampion: .weekly
         case .defender, .hotStreak, .collector, .rival: .reign
         }
     }
@@ -1110,6 +1119,7 @@ private enum MedalMarkPart {
     case fill(Path, hue: Color? = nil)
     case stroke(Path, width: CGFloat)
     case letter(String)
+    case word(String)
 }
 
 private enum MedalGeometry {
@@ -1263,6 +1273,13 @@ private enum MedalGeometry {
             ]
         case .collector:
             return [(20.0, 11.0), (10, 29), (30, 29)].map { .fill(plate($0.0, $0.1, 7.6, 7, cut: 7 * 0.26)) }
+        case .hfcChampion:
+            return [
+                .fill(rect(0, 14.5, 7, 11)),
+                .fill(rect(33, 14.5, 7, 11)),
+                .stroke(Path(ellipseIn: CGRect(x: 7.5, y: 8, width: 25, height: 24)), width: 2.6),
+                .word("HFC"),
+            ]
         case .rival:
             return [3.5, 22].flatMap { left -> [MedalMarkPart] in
                 (0..<4).map { index -> MedalMarkPart in
@@ -1423,6 +1440,11 @@ private struct MedalPainter {
                 context.draw(
                     Text(letter).font(.system(size: 34, weight: .heavy).width(.compressed)).foregroundStyle(color),
                     at: CGPoint(x: 20, y: 20)
+                )
+            case .word(let word):
+                context.draw(
+                    Text(word).font(.system(size: 10, weight: .black).width(.condensed)).foregroundStyle(color),
+                    at: CGPoint(x: 20, y: 20.5)
                 )
             }
         }

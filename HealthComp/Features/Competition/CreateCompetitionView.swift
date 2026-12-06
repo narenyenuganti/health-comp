@@ -313,9 +313,18 @@ struct CreateCompetitionView: View {
                     .accessibilityIdentifier("competition.create.share-own-link")
                 }
             }
-            if practice != nil {
+            if practice != nil || CampaignModel.showsOnHome {
                 pickerGroup("A BOT", id: "competition.create.bot-group") {
-                    botPickerRow
+                    if practice != nil {
+                        botPickerRow
+                    }
+                    if CampaignModel.showsOnHome {
+                        if practice != nil { CompetitionRowDivider(inset: actionInset) }
+                        CampaignSheetRow(model: .shared) {
+                            dismiss()
+                            CampaignModel.shared.open()
+                        }
+                    }
                 }
             }
         }

@@ -220,6 +220,7 @@
 		AE4819959E9FC9096C3AA3AB /* FeatureRoundIntegrationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B8ADC881AFEAFA869B4D4AD /* FeatureRoundIntegrationUITests.swift */; };
 		AEB897762FD3DC8B2253290B /* audience_cheer_m.wav in Resources */ = {isa = PBXBuildFile; fileRef = FA2E198BE7600C8FEF8E78E3 /* audience_cheer_m.wav */; };
 		AFCFDC5BC3F563841786F6C2 /* GroupMatchJoinUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76C26D3E5D12CA5DBA2776CE /* GroupMatchJoinUITests.swift */; };
+		B046D0F249DE80352509A91A /* CampaignScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFDF195388DEFF49B41A1EC /* CampaignScenes.swift */; };
 		B0B6BAF6A591711F79135AF6 /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6ABBAD9B47286E6E7381C18 /* Sounds.swift */; };
 		B0B792E1A5FDFA8112255420 /* AppAttestClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85C80155A733869ABAC1F483 /* AppAttestClientTests.swift */; };
 		B21BFB3014351850ADE17B7E /* GroupMatchLobbyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C381C991A5E051955B3436C /* GroupMatchLobbyView.swift */; };
@@ -435,6 +436,7 @@
 		29296464BFD3A13ABC948760 /* CompetitionVersusIntro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionVersusIntro.swift; sourceTree = "<group>"; };
 		2B64D65DCC45357EECAFB745 /* HealthCompWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthCompWatchApp.swift; sourceTree = "<group>"; };
 		2B6CEEA41B5ADC4158D1E6E5 /* SupabaseCompetitionRealtimeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseCompetitionRealtimeClient.swift; sourceTree = "<group>"; };
+		2BFDF195388DEFF49B41A1EC /* CampaignScenes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignScenes.swift; sourceTree = "<group>"; };
 		2CC1985FE34C77217A5DAAD0 /* FixtureActivitySourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureActivitySourceTests.swift; sourceTree = "<group>"; };
 		2D014DB9BF9CBBBC04BCD0B7 /* StagingScoringOperatorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagingScoringOperatorControls.swift; sourceTree = "<group>"; };
 		2E4B0A7B0E64FE745E74C070 /* RemoteGroupMatchClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteGroupMatchClientTests.swift; sourceTree = "<group>"; };
@@ -1001,6 +1003,7 @@
 			children = (
 				9B370A537E958C39D00549FA /* ActivityRingsView.swift */,
 				5953AD928427B16253171396 /* Campaign.swift */,
+				2BFDF195388DEFF49B41A1EC /* CampaignScenes.swift */,
 				8423D9A9777DD68D3ECCC8EF /* CampaignView.swift */,
 				225974742689A63371700688 /* ClaimCompetitionView.swift */,
 				7A298A546C76C60881F08015 /* CompetitionBadges.swift */,
@@ -1559,6 +1562,7 @@
 				07B51177CD4962804CDB26F1 /* AuthenticationClient.swift in Sources */,
 				8A0C6A8337123BBAC2DBA871 /* AuthenticationLifetimeTasks.swift in Sources */,
 				1CBB224AD380834813C0A9D3 /* Campaign.swift in Sources */,
+				B046D0F249DE80352509A91A /* CampaignScenes.swift in Sources */,
 				32D0909E08FED6B81692FB90 /* CampaignView.swift in Sources */,
 				10877D47E948C78A37F0C748 /* ClaimCompetitionView.swift in Sources */,
 				5CA21FC9617A72E4C860ACEC /* CompetitionBadges.swift in Sources */,

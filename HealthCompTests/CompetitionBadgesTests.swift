@@ -12,7 +12,7 @@ final class CompetitionBadgesTests: XCTestCase {
     func testBadgesFallIntoThreeMedalFamilies() {
         XCTAssertEqual(
             CompetitionBadgeKind.allCases.filter { $0.medalFamily == .weekly },
-            [.sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek]
+            [.sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek, .hfcChampion]
         )
         XCTAssertEqual(
             CompetitionBadgeKind.allCases.filter { $0.medalFamily == .reign },
@@ -46,14 +46,14 @@ final class CompetitionBadgesTests: XCTestCase {
             week(3, you: Array(repeating: 100, count: 7), them: Array(repeating: 200, count: 7)),
             week(4, you: [0, 300, 300, 300, 300, 300, 300], them: Array(repeating: 250, count: 7)),
         ]
-        let book = competitionBadgeBook(weeks.reversed())
+        let book = competitionBadgeBook(weeks.reversed(), title: nil)
 
         XCTAssertEqual(book.badges.map(\.kind), [
             .sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek,
-            .defender, .hotStreak, .collector, .rival,
+            .defender, .hotStreak, .collector, .rival, .hfcChampion,
         ])
-        XCTAssertEqual(book.badges.map(\.count), [1, 1, 1, 4, 4, 0, 0, 0, 0])
-        XCTAssertEqual(book.badges.map(\.countText), ["×1", "×1", "×1", "×4", "×4", "2 OF 3", "BEST 3", "1 OF 3", "5 OF 10"])
+        XCTAssertEqual(book.badges.map(\.count), [1, 1, 1, 4, 4, 0, 0, 0, 0, 0])
+        XCTAssertEqual(book.badges.map(\.countText), ["×1", "×1", "×1", "×4", "×4", "2 OF 3", "BEST 3", "1 OF 3", "5 OF 10", "NOT YET"])
         XCTAssertEqual(book.badges[3].latest, weeks[4].id)
         XCTAssertEqual(book.byWeek[weeks[0].id], [.sweep, .tripleCrown])
         XCTAssertEqual(book.byWeek[weeks[1].id], [.comeback, .tripleCrown])
@@ -66,6 +66,16 @@ final class CompetitionBadgesTests: XCTestCase {
         XCTAssertEqual(
             book.badges[5].accessibilityText, "Defender, not yet, 2 of 3. Defend one belt three weeks running."
         )
+    }
+
+    func testWinningTheHFCTitleEarnsItsBadgeAndNothingElse() {
+        let title = CampaignTitle(record: "3–1", date: Date(timeIntervalSince1970: 1_796_500_000))
+        let book = competitionBadgeBook([], title: title)
+        XCTAssertEqual(book.badges.first?.kind, .hfcChampion)
+        XCTAssertEqual(book.badges.first?.countText, "×1")
+        XCTAssertEqual(book.badges.filter(\.isEarned).count, 1)
+        XCTAssertEqual(CompetitionBadgeKind.hfcChampion.rule, "Win the HFC title")
+        XCTAssertFalse(competitionBadgeBook([], title: nil).badges.contains { $0.kind == .hfcChampion && $0.isEarned })
     }
 
     func testRunsEarnTheBadgesYouBuildToward() {

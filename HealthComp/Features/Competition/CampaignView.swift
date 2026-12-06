@@ -2,260 +2,514 @@ import AVFoundation
 import CompetitionCore
 import SwiftUI
 
-struct CampaignHomeCard: View {
+enum CampaignStyle {
+    static let stage = Color(hex: 0x0E0F12)
+    static let gold = Color(hex: 0xD9A531)
+    static let paleGold = Color(hex: 0xF4C95D)
+
+    static func title(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy).width(.condensed) }
+}
+
+struct CampaignAvatar: View {
+    let speaker: CampaignSpeaker
+    var size: CGFloat = 36
+
+    var body: some View {
+        Group {
+            if let photo = speaker.avatar {
+                Image(uiImage: photo).resizable().scaledToFill()
+            } else {
+                Text(speaker.initials)
+                    .font(.system(size: size * 0.36, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(speaker.tint)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+struct CampaignBelt: View {
+    var body: some View {
+        if let belt = CampaignMedia.belt {
+            Image(uiImage: belt).resizable().scaledToFit()
+                .accessibilityLabel("The HFC title belt")
+        } else {
+            CompetitionMedal(art: .badge(.hfcChampion), isEarned: true, size: 180)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("The HFC title belt")
+        }
+    }
+}
+
+struct CampaignBubble: View {
+    let speaker: CampaignSpeaker
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            CampaignAvatar(speaker: speaker, size: 34)
+            if let clip = CampaignClip.voice(text) {
+                CampaignVoiceBubble(speaker: speaker, text: text, clip: clip)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(speaker.name).font(.footnote.weight(.bold))
+                    Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.panel, in: UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+private struct CampaignVoiceBubble: View {
+    let speaker: CampaignSpeaker
+    let text: String
+    let clip: CampaignClip
+
+    private var voice: CampaignVoice { .shared }
+
+    var body: some View {
+        let isPlaying = voice.playing == clip.id
+        Button { voice.toggle(clip) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(speaker.name).font(.footnote.weight(.bold))
+                    Spacer(minLength: 8)
+                    CampaignVoiceGlyph(isPlaying: isPlaying, progress: isPlaying ? voice.progress : 0)
+                }
+                Text("“\(text)”").font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Text("Tap to hear it · real clip").font(.caption).foregroundStyle(Theme.secondary)
+            }
+            .foregroundStyle(Theme.ink)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.panel, in: UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14))
+            .overlay(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14).stroke(Theme.youFill, lineWidth: 1.5))
+        }
+        .buttonStyle(CompetitionPressButtonStyle())
+        .accessibilityLabel("\(speaker.name): \(text)")
+        .accessibilityHint(isPlaying ? "Stops the clip" : "Plays the real clip")
+        .accessibilityIdentifier("campaign.voice.\(clip.id)")
+    }
+}
+
+private struct CampaignVoiceGlyph: View {
+    let isPlaying: Bool
+    let progress: Double
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || CampaignModel.assumesReduceMotion }
+    @State private var pulses = false
+
+    var body: some View {
+        ZStack {
+            if !isPlaying {
+                Circle()
+                    .stroke(CampaignStyle.gold.opacity(0.6), lineWidth: 2)
+                    .scaleEffect(pulses && !reduceMotion ? 1.45 : 1)
+                    .opacity(pulses && !reduceMotion ? 0 : 1)
+            }
+            Circle().fill(CampaignStyle.gold)
+            Circle()
+                .trim(from: 0, to: CGFloat(progress))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(1.5)
+            if isPlaying {
+                TimelineView(.animation(paused: reduceMotion)) { timeline in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    HStack(spacing: 1.5) {
+                        ForEach(0..<5, id: \.self) { index in
+                            Capsule()
+                                .fill(Color(hex: 0x1B1200))
+                                .frame(width: 2, height: reduceMotion ? 8 : CGFloat(5 + 7 * abs(sin(t * 7 + Double(index) * 0.9))))
+                        }
+                    }
+                }
+            } else {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color(hex: 0x1B1200))
+                    .offset(x: 1)
+            }
+        }
+        .frame(width: 30, height: 30)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulses = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct CampaignChat: View {
+    let lines: [CampaignLine]
+    var movesInMinutes = false
+    var pick: (CampaignReply) -> Void = { _ in }
+    var finished: () -> Void = {}
+
+    private struct Entry: Identifiable, Equatable {
+        enum Kind: Equatable { case speaker(CampaignSpeaker), you, note }
+        let id: Int
+        let kind: Kind
+        let text: String
+    }
+
+    @State private var entries: [Entry] = []
+    @State private var index = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(entries) { entry in
+                switch entry.kind {
+                case let .speaker(speaker):
+                    CampaignBubble(speaker: speaker, text: entry.text)
+                case .you:
+                    Text(entry.text)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.onYouFill)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Theme.youFill, in: UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, bottomTrailingRadius: 4, topTrailingRadius: 14))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                case .note:
+                    Text(entry.text)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.onYouFill)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.youFill, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("campaign.bonus.note")
+                }
+            }
+            if index < lines.count {
+                ForEach(Array(lines[index].replies.enumerated()), id: \.offset) { number, reply in
+                    Button { answer(reply) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("“\(reply.text)”").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                            if let bonus = reply.bonus {
+                                Text(bonus.detail(movesInMinutes: movesInMinutes)).font(.caption).foregroundStyle(Theme.secondary)
+                            } else if reply.picks {
+                                Text("No bonus today").font(.caption).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.outline))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(CompetitionPressButtonStyle())
+                    .accessibilityIdentifier("campaign.reply.\(number)")
+                }
+            }
+        }
+        .animation(Motion.fade, value: entries)
+        .onAppear {
+            guard entries.isEmpty else { return }
+            show(from: 0)
+        }
+    }
+
+    private func show(from start: Int) {
+        index = start
+        while index < lines.count {
+            let line = lines[index]
+            entries.append(Entry(id: entries.count, kind: .speaker(line.speaker), text: line.text))
+            if !line.replies.isEmpty { return }
+            index += 1
+        }
+        finished()
+    }
+
+    private func answer(_ reply: CampaignReply) {
+        guard index < lines.count else { return }
+        entries.append(Entry(id: entries.count, kind: .you, text: reply.text))
+        entries.append(Entry(id: entries.count, kind: .speaker(lines[index].speaker), text: reply.answer))
+        if reply.picks {
+            let note = reply.bonus.map { bonus in
+                bonus.kind == .allRings
+                    ? "Today’s bonus: all three rings · +\(bonus.points)"
+                    : "Today’s bonus: \(bonus.kind.title) \(bonus.targetText(movesInMinutes: movesInMinutes)) · +\(bonus.points)"
+            } ?? "No bonus today. Normal scoring as always."
+            entries.append(Entry(id: entries.count, kind: .note, text: note))
+            pick(reply)
+        }
+        show(from: index + 1)
+    }
+}
+
+struct CampaignStamp: View {
+    let text: String
+    var color = Color(hex: 0xFFD27A)
+    let shown: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || CampaignModel.assumesReduceMotion }
+
+    var body: some View {
+        Text(text)
+            .font(CampaignStyle.title(30))
+            .foregroundStyle(color)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(color, lineWidth: 3))
+            .rotationEffect(.degrees(-8))
+            .scaleEffect(shown || reduceMotion ? 1 : 2.2)
+            .opacity(shown ? 1 : 0)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.55), value: shown)
+    }
+}
+
+@MainActor
+func campaignBeats(_ times: [Double], reduceMotion: Bool, cue: String, set: @escaping (Int) -> Void) async {
+#if DEBUG
+    CampaignModel.cue(cue)
+#endif
+    guard !reduceMotion else {
+        set(times.count)
+        return
+    }
+    let start = Date.now
+    for (index, time) in times.enumerated() {
+        try? await Task.sleep(for: .seconds(max(time - Date.now.timeIntervalSince(start), 0)))
+        guard !Task.isCancelled else { return }
+        withAnimation(.snappy(duration: 0.4)) { set(index + 1) }
+    }
+}
+
+struct CampaignSheetRow: View {
     let model: CampaignModel
     let open: () -> Void
 
     var body: some View {
-        let chapter = model.chapter
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(model.state == nil ? "NEW · CAMPAIGN" : "CAMPAIGN")
-                    .themeLabel()
-                    .foregroundStyle(Theme.youFill)
-                Spacer()
-                Text("Solo")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-            }
-            Text("The Circuit")
-                .font(.system(size: 40, weight: .heavy).width(.condensed))
-                .foregroundStyle(Theme.ink)
-            Text(model.homeLine)
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                ForEach(CampaignBoss.allCases, id: \.self) { boss in
-                    let isOpen = boss.rawValue <= chapter
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Ch. \(boss.rawValue)").font(.caption2)
-                        Text(isOpen ? boss.name : "Locked")
-                            .font(.footnote.weight(.semibold))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
+        let unlocked = model.isUnlocked
+        Button(action: open) {
+            HStack(spacing: 12) {
+                CompetitionMedal(art: .badge(.hfcChampion), isEarned: unlocked, size: 30)
+                    .frame(width: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Title Shot")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                    Text(unlocked ? "Three HFC fights against bot bosses" : "Finish 3 matches to unlock · \(model.unlockProgress) of 3")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if unlocked {
+                    if model.state == nil {
+                        Text("New")
+                            .themeLabel()
+                            .foregroundStyle(Theme.onYouFill)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Theme.youFill, in: RoundedRectangle(cornerRadius: 6))
                     }
-                    .foregroundStyle(isOpen ? Color.white : Theme.secondary)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .bottomLeading)
-                    .background(isOpen ? boss.tint : Theme.control, in: RoundedRectangle(cornerRadius: 12))
+                    DisclosureChevron()
                 }
             }
-            .accessibilityElement(children: .combine)
-            Button(action: open) {
-                Text(model.state == nil ? "Start the campaign" : "Continue")
-                    .font(.headline.width(.condensed))
-                    .foregroundStyle(Theme.onYouFill)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Theme.youFill, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CompetitionRowButtonStyle())
+        .disabled(!unlocked)
+        .opacity(unlocked ? 1 : 0.55)
+        .accessibilityIdentifier("campaign.sheet.row")
+    }
+}
+
+struct CampaignLiveRow: View {
+    let model: CampaignModel
+
+    var body: some View {
+        if let state = model.state, let boss = model.boss {
+            Button { model.isPresented = true } label: {
+                HStack(spacing: 12) {
+                    CampaignAvatar(speaker: CampaignSpeaker(boss), size: 48)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title(state, boss))
+                            .font(.headline.width(.condensed))
+                            .foregroundStyle(Theme.ink)
+                        Text(subtitle(state, boss))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let lead {
+                        Text(lead)
+                            .font(.score(size: 26))
+                            .foregroundStyle(lead.hasPrefix("+") ? Theme.you : Theme.ink)
+                    }
+                    DisclosureChevron()
+                }
+                .padding(16)
+                .themePanel()
+                .contentShape(Rectangle())
             }
             .buttonStyle(CompetitionPressButtonStyle())
-            .accessibilityIdentifier("campaign.home.open")
+            .accessibilityIdentifier("campaign.home.live")
         }
-        .padding(20)
-        .themePanel()
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("campaign.home.card")
+    }
+
+    private func title(_ state: CampaignState, _ boss: CampaignBoss) -> String {
+        if case .rest = state.phase { return "Rest days · \(model.restLeft) left" }
+        return "Fight \(boss.rawValue) · \(boss.name)"
+    }
+
+    private func subtitle(_ state: CampaignState, _ boss: CampaignBoss) -> String {
+        if case .rest = state.phase { return "Title Shot · Next: \(boss.name)" }
+        let day = model.dayOrdinal
+        return day < 1 ? "Title Shot · Starts tomorrow" : "Title Shot · Day \(min(day, 7)) of 7"
+    }
+
+    private var lead: String? {
+        guard let score = model.score(), model.dayOrdinal >= 1 else { return nil }
+        let lead = score.youTotal - score.bossTotal
+        return lead == 0 ? "Level" : lead > 0 ? "+\(lead.formatted())" : "−\((-lead).formatted())"
     }
 }
 
-extension CampaignModel {
-    var chapter: Int {
-        switch state?.phase {
-        case nil: 1
-        case let .fight(boss, _)?: boss.rawValue
-        case let .camp(next)?: next.rawValue
-        case .finished?: 3
+struct CampaignProfileRecord: View {
+    let model: CampaignModel
+
+    var body: some View {
+        let title = CampaignTitle.stored
+        if model.state != nil || title != nil {
+            let state = model.state
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel("TITLE SHOT")
+                    .padding(.horizontal, 4)
+                HStack(spacing: 14) {
+                    CompetitionMedal(art: .badge(.hfcChampion), isEarned: title != nil, size: 52)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title != nil ? CampaignRank.champion.text : (state?.rank ?? .unranked).text)
+                            .font(.headline)
+                            .foregroundStyle(Theme.ink)
+                        Text(record(state, title))
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .themePanel()
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("campaign.profile.record")
         }
     }
 
-    var homeLine: String {
-        switch state?.phase {
-        case nil: "30 days. 3 bosses. Each one is harder than the last."
-        case let .fight(boss, _)?:
-            dayOrdinal < 1 ? "\(boss.name) starts tomorrow." : "Day \(dayOrdinal) of 7 vs \(boss.name)."
-        case let .camp(next)?: "Training camp. \(next.name) is next."
-        case .finished?: "You won The Circuit. The finale is waiting."
-        }
+    private func record(_ state: CampaignState?, _ title: CampaignTitle?) -> String {
+        let badge = title != nil ? "HFC Champion badge" : "Badge: Win the HFC title"
+        guard let state else { return "\(title?.record ?? "0–0") · \(badge)" }
+        return "\(state.wins)–\(state.losses) · \(badge)"
     }
-
-    var pendingBell: CampaignResult? {
-        guard let state, let last = state.results.last,
-              !state.seen.contains("bell.\(state.results.count)")
-        else { return nil }
-        return last
-    }
-}
-
-private enum CampaignRoute: Hashable {
-    case walkout
-    case match
-    case bell
-    case camp
-    case finale
 }
 
 struct CampaignView: View {
     let model: CampaignModel
 
     @Environment(\.dismiss) private var dismiss
-    @State private var path: [CampaignRoute] = []
-    @State private var scene: CampaignScene?
-    @State private var afterScene: (() -> Void)?
-    @State private var bossMove: CampaignBoss?
     @State private var confirmsLeave = false
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if model.state == nil {
-                    CampaignPrologue(model: model, close: { dismiss() })
-                } else {
-                    CampaignMap(model: model, menu: menu, close: { dismiss() }, primary: mapAction)
-                }
-            }
-            .navigationDestination(for: CampaignRoute.self) { route in
-                switch route {
-                case .walkout:
-                    CampaignWalkout(model: model) {
-                        if let key = walkoutKey { model.markSeen(key) }
-                        path = [.match]
-                    }
-                case .match:
-                    CampaignMatchDay(model: model, menu: menu)
-                        .onAppear(perform: matchBeats)
-                        .onChange(of: model.score()) { _, _ in matchBeats() }
-                        .onChange(of: model.state?.results.count) { _, _ in matchBeats() }
-                case .bell:
-                    CampaignFinalBell(model: model, next: afterBell)
-                case .camp:
-                    CampaignCamp(model: model, menu: menu)
-                case .finale:
-                    CampaignFinale(model: model) {
-                        model.markSeen("finale")
-                        dismiss()
-                    }
-                }
-            }
-        }
-        .tint(Theme.ink)
-        .overlay {
-            if let scene {
-                CampaignCutscene(scene: scene) {
-                    self.scene = nil
-                    let next = afterScene
-                    afterScene = nil
-                    next?()
-                }
+        NavigationStack {
+            content
+                .id(model.stage)
                 .transition(.opacity)
-            }
         }
-        .animation(Motion.fade, value: scene)
-        .sheet(item: $bossMove) { boss in
-            CampaignBossMoveSheet(model: model, boss: boss) { bossMove = nil }
-                .presentationDetents([.large])
-        }
-        .confirmationDialog("Leave The Circuit?", isPresented: $confirmsLeave, titleVisibility: .visible) {
-            Button("Leave the Campaign", role: .destructive) {
+        .animation(Motion.fade, value: model.stage)
+        .tint(Theme.ink)
+        .confirmationDialog("Leave Title Shot?", isPresented: $confirmsLeave, titleVisibility: .visible) {
+            Button("Leave Title Shot", role: .destructive) {
                 model.leave()
                 dismiss()
             }
-            Button("Keep Going", role: .cancel) {}
+            Button("Keep Fighting", role: .cancel) {}
         } message: {
-            Text("Your progress is deleted and the card leaves Home.")
+            Text("Your fights and record are deleted. A badge you earned stays.")
         }
         .task {
-            if model.state == nil {
-                await model.loadBaseline()
-            }
+            if model.state == nil { await model.loadBaseline() }
             await model.refresh()
         }
+        .onDisappear { CampaignVoice.shared.stop() }
     }
 
-    private var walkoutKey: String? {
-        guard case let .fight(boss, attempt)? = model.state?.phase else { return nil }
-        return "walkout.\(boss.key).\(attempt)"
-    }
-
-    private func play(_ next: CampaignScene, then: @escaping () -> Void) {
-        afterScene = then
-        scene = next
-    }
-
-    private func mapAction() {
-        guard let state = model.state else { return }
-        if model.pendingBell != nil {
-            path = [.bell]
-            return
-        }
-        switch state.phase {
-        case .fight:
-            if let key = walkoutKey, !model.hasSeen(key) {
-                path = [.walkout]
-            } else {
-                path = [.match]
+    @ViewBuilder
+    private var content: some View {
+        switch model.stage {
+        case .intro:
+            CampaignIntro(model: model, close: { dismiss() })
+        case .faceOff:
+            CampaignFaceOff(model: model)
+        case .daily:
+            CampaignDailyOpenView(model: model)
+        case .fightEnd:
+            if let result = model.pendingResult {
+                if result.won, result.boss == .greg {
+                    CampaignTitleNight(model: model, result: result)
+                } else {
+                    CampaignFightEnd(model: model, result: result)
+                }
             }
-        case .camp:
-            path = [.camp]
-        case .finished:
-            path = [.finale]
-        }
-    }
-
-    private func matchBeats() {
-        guard scene == nil, bossMove == nil else { return }
-        if model.pendingBell != nil {
-            path = [.bell]
-            return
-        }
-        guard case let .fight(boss, attempt)? = model.state?.phase, model.score() != nil else { return }
-        if let reaction = model.dailyReaction() {
-            play(reaction) { matchBeats() }
-        } else if model.dayOrdinal >= 4, !model.hasSeen("move.\(boss.key).\(attempt)") {
-            model.markSeen("move.\(boss.key).\(attempt)")
-            bossMove = boss
-        }
-    }
-
-    private func afterBell() {
-        guard let result = model.state?.results.last else { return }
-        model.markSeen("bell.\(model.state?.results.count ?? 0)")
-        guard result.won else {
-            path = []
-            return
-        }
-        if result.boss == .greg {
-            path = [.finale]
-        } else {
-            path = [.camp]
+        case .match:
+            CampaignMatch(model: model).campaignChrome(menu: menu) { dismiss() }
+        case .rest:
+            CampaignRest(model: model).campaignChrome(menu: menu) { dismiss() }
+        case .champion:
+            CampaignChampion(model: model) { dismiss() }.campaignChrome(menu: menu) { dismiss() }
         }
     }
 
     private var menu: CampaignMenu {
-        CampaignMenu(model: model, leave: { confirmsLeave = true }) { path = [] }
+        CampaignMenu(model: model) { confirmsLeave = true }
+    }
+}
+
+private extension View {
+    func campaignChrome(menu: CampaignMenu, close: @escaping () -> Void) -> some View {
+        navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: close).accessibilityIdentifier("campaign.close")
+                }
+                ToolbarItem(placement: .primaryAction) { menu }
+            }
     }
 }
 
 private struct CampaignMenu: View {
     let model: CampaignModel
     let leave: () -> Void
-    let skipped: () -> Void
 
     var body: some View {
         Menu {
-            if case .camp? = model.state?.phase {
-                Button("Skip Camp, Fight Now", systemImage: "forward.fill") {
-                    model.skipCamp()
-                    skipped()
-                }
+            if case .rest? = model.state?.phase {
+                Button("Skip Rest Days, Fight Now", systemImage: "forward.fill") { model.skipRest() }
             }
 #if DEBUG
             if model.isSeeded {
                 Button("Next Day (Test Lab)", systemImage: "calendar.badge.plus") { model.advanceDay() }
             }
 #endif
-            Button("Leave the Campaign", systemImage: "xmark.circle", role: .destructive, action: leave)
+            Button("Leave Title Shot", systemImage: "xmark.circle", role: .destructive, action: leave)
         } label: {
             CompetitionMoreLabel()
         }
@@ -263,54 +517,8 @@ private struct CampaignMenu: View {
     }
 }
 
-
-private struct CampaignBubble: View {
-    let initials: String
-    let tint: Color
-    var photo: UIImage?
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Group {
-                if let photo {
-                    Image(uiImage: photo).resizable().scaledToFill()
-                } else {
-                    Text(initials)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(tint)
-                }
-            }
-            .frame(width: 36, height: 36)
-            .clipShape(Circle())
-            .accessibilityHidden(true)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Theme.ground, in: UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14))
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 14, bottomTrailingRadius: 14, topTrailingRadius: 14).stroke(Theme.hairline))
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    static func sal(_ text: String) -> Self { Self(initials: "SA", tint: Theme.ink, text: text) }
-    static func boss(_ boss: CampaignBoss, _ text: String) -> Self { Self(initials: boss.initials, tint: boss.tint, photo: boss.avatar, text: text) }
-}
-
-private struct CampaignScreen<Content: View, Footer: View>: View {
-    let content: Content
-    let footer: Footer
-
-    init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
-        self.content = content()
-        self.footer = footer()
-    }
+private struct CampaignScreen<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
@@ -319,330 +527,32 @@ private struct CampaignScreen<Content: View, Footer: View>: View {
                 .padding(.vertical, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) { footer }
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-                .background(Theme.ground)
-        }
         .background(Theme.ground)
     }
 }
 
-private struct CampaignTitle: View {
-    let label: String
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased())
-                .themeLabel()
-                .foregroundStyle(Theme.secondary)
-            Text(title)
-                .font(.system(size: 40, weight: .heavy).width(.condensed))
-                .foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-        }
-    }
-}
-
-private struct CampaignPrologue: View {
+private struct CampaignMatch: View {
     let model: CampaignModel
-    let close: () -> Void
 
-    @State private var name = "The Quiet Storm"
-
-    var body: some View {
-        CampaignScreen {
-            CampaignTitle(label: "Prologue · Day 0", title: "Meet Sal")
-            CampaignBubble.sal("Kid, I got you three fights. Each one is harder. Don’t embarrass me.")
-            SectionLabel("YOUR OPPONENTS")
-            HStack(spacing: 8) {
-                ForEach(CampaignBoss.allCases, id: \.self) { boss in
-                    VStack(alignment: .leading) {
-                        Text("Week \(boss.rawValue)").font(.caption)
-                        Spacer()
-                        Text(boss.name)
-                            .font(.title3.weight(.heavy).width(.condensed))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
-                    .background(boss.tint, in: RoundedRectangle(cornerRadius: 14))
-                }
-            }
-            .accessibilityElement(children: .combine)
-            VStack(alignment: .leading, spacing: 6) {
-                SectionLabel("BASELINE CHECK")
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let baseline = model.baseline {
-                        Text("\(baseline)").font(.score(size: 40))
-                    } else {
-                        ProgressView()
-                    }
-                    Text("points a day").foregroundStyle(Theme.secondary)
-                }
-                Text("Your average from the last 14 days. Every boss scales to this number.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .themePanel()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Fighter name").font(.subheadline.weight(.semibold))
-                TextField("Fighter name", text: $name)
-                    .textInputAutocapitalization(.words)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
-                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityIdentifier("campaign.name")
-            }
-        } footer: {
-            Button("Sign with Sal") { model.sign(name: name) }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(model.baseline == nil)
-                .accessibilityIdentifier("campaign.prologue.sign")
-            Text("All characters are parodies. Not affiliated with or endorsed by any real person.")
-                .font(.caption)
-                .foregroundStyle(Theme.tertiary)
-                .multilineTextAlignment(.center)
-        }
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
-        }
-    }
-}
-
-private struct CampaignMap: View {
-    let model: CampaignModel
-    let menu: CampaignMenu
-    let close: () -> Void
-    let primary: () -> Void
+    @State private var line: CampaignLine?
 
     var body: some View {
-        if let state = model.state {
-            CampaignScreen {
-                CampaignTitle(label: "Record \(state.wins)–\(state.losses) · Day \(max(model.today, 0)) of \(state.finaleDay)", title: "The Circuit")
-                VStack(alignment: .leading, spacing: 0) {
-                    stop("Day 0", "Signed with Sal", "Baseline \(state.baseline) a day", .done)
-                    ForEach(Array(state.results.enumerated()), id: \.offset) { _, result in
-                        stop(
-                            "Ch. \(result.boss.rawValue)",
-                            result.boss.name,
-                            "\(result.won ? "Won" : "Lost") \(result.you.formatted())–\(result.them.formatted())",
-                            .done
-                        )
-                    }
-                    ForEach(Array(state.upcoming.enumerated()), id: \.offset) { index, item in
-                        upcomingStop(item.phase, start: item.start, isNow: index == 0)
-                    }
-                }
-            } footer: {
-                Button(action: primary) {
-                    Text(primaryTitle(state))
-                        .font(.headline.width(.condensed))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(primaryTint(state), in: RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(CompetitionPressButtonStyle())
-                .accessibilityIdentifier("campaign.map.primary")
-            }
-            .navigationTitle("")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: close).accessibilityIdentifier("campaign.close")
-                }
-                ToolbarItem(placement: .primaryAction) { menu }
-            }
-        }
-    }
-
-    private enum Stage { case done, now, later }
-
-    private func primaryTitle(_ state: CampaignState) -> String {
-        if model.pendingBell != nil { return "Hear the Final Bell" }
-        switch state.phase {
-        case let .fight(boss, attempt):
-            return model.hasSeen("walkout.\(boss.key).\(attempt)") ? "Open the Match" : "Walk Out vs \(boss.name)"
-        case .camp: return "Go to Training Camp"
-        case .finished: return "See the Finale"
-        }
-    }
-
-    private func primaryTint(_ state: CampaignState) -> Color {
-        if case let .fight(boss, _) = state.phase, model.pendingBell == nil { return boss.tint }
-        return Theme.ink
-    }
-
-    @ViewBuilder
-    private func upcomingStop(_ phase: CampaignState.Phase, start: Int, isNow: Bool) -> some View {
-        let stage: Stage = isNow ? .now : .later
-        switch phase {
-        case let .fight(boss, attempt):
-            let range = "Days \(start)–\(start + CampaignState.fightLength - 1)\(isNow ? " · now" : "")"
-            let note = isNow
-                ? "\(boss.pace)\(attempt > 1 ? " · rematch" : "") · \(boss.next.map { "win to unlock Ch. \($0.rawValue)" } ?? "win the title")"
-                : "Locked"
-            stop(range, "Ch. \(boss.rawValue) · \(boss.name)", note, stage, tint: boss.tint)
-        case .camp:
-            stop("Days \(start)–\(start + CampaignState.campLength - 1)\(isNow ? " · now" : "")", "Training camp", "Side quests, 1 perk", stage, tint: Theme.exercise)
-        case .finished:
-            stop("Day \(start)", "Finale", "Trophy and title", isNow ? .done : .later)
-        }
-    }
-
-    private func stop(_ when: String, _ title: String, _ note: String, _ stage: Stage, tint: Color = Theme.ink) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(spacing: 0) {
-                Circle()
-                    .strokeBorder(stage == .later ? Theme.outline : (stage == .now ? tint : Theme.ink), lineWidth: 3)
-                    .background(Circle().fill(stage == .done ? Theme.ink : Theme.ground))
-                    .frame(width: 16, height: 16)
-                    .padding(.top, 10)
-                Rectangle().fill(Theme.hairline).frame(width: 2)
-            }
-            .frame(width: 28)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(when).font(.caption).foregroundStyle(stage == .now ? tint : Theme.secondary)
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                Text(note).font(.footnote).foregroundStyle(Theme.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(stage == .now ? Theme.panel : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-            .padding(.bottom, 8)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct CampaignWalkout: View {
-    let model: CampaignModel
-    let fight: () -> Void
-
-    var body: some View {
-        if let state = model.state, case let .fight(boss, attempt) = state.phase {
-            CampaignScreen {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("WALKOUT · CHAPTER \(boss.rawValue)\(attempt > 1 ? " · REMATCH" : "")")
-                        .themeLabel()
-                    HStack(spacing: 16) {
-                        CampaignPortrait(boss: boss)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(boss.name.uppercased())
-                                .font(.system(size: 44, weight: .heavy).width(.compressed))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                            Text(boss.tagline).font(.footnote)
-                        }
-                    }
-                    Text(boss.morningLine)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink)
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.ground, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
-                }
-                .foregroundStyle(.white)
-                .padding(20)
-                .background(boss.tint, in: RoundedRectangle(cornerRadius: 20))
-                HStack(spacing: 14) {
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
-                    Text("VS").font(.system(size: 30, weight: .heavy).width(.condensed))
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
-                }
-                .accessibilityHidden(true)
-                HStack(spacing: 14) {
-                    Text("YOU")
-                        .font(.system(size: 24, weight: .heavy).width(.condensed))
-                        .foregroundStyle(Theme.onYouFill)
-                        .frame(width: 64, height: 64)
-                        .background(Theme.youFill, in: Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(state.fighterName)
-                            .font(.system(size: 28, weight: .heavy).width(.condensed))
-                            .foregroundStyle(Theme.you)
-                        Text("Baseline \(state.baseline) a day · record \(state.wins)–\(state.losses)")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.secondary)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                HStack(spacing: 8) {
-                    fact("Length", "7 days")
-                    fact("His pace", boss.pace)
-                    fact("Your perk", state.perk?.title ?? "None")
-                }
-                Text("\(boss.next.map { "Win to unlock Chapter \($0.rawValue)." } ?? "Win to take the title.") Lose and you get a rematch week.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } footer: {
-                Button("Fight", action: fight)
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("campaign.walkout.fight")
-            }
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(Theme.secondary)
-            Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .themePanel(cornerRadius: 12)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct CampaignPortrait: View {
-    let boss: CampaignBoss
-
-    var body: some View {
-        Group {
-            if let photo = boss.avatar {
-                Image(uiImage: photo).resizable().scaledToFill()
-            } else {
-                Text(boss.initials)
-                    .font(.system(size: 34, weight: .heavy).width(.condensed))
-                    .foregroundStyle(boss.tint)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.ground)
-            }
-        }
-        .frame(width: 88, height: 110)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .accessibilityHidden(true)
-    }
-}
-
-private struct CampaignMatchDay: View {
-    let model: CampaignModel
-    let menu: CampaignMenu
-
-    var body: some View {
-        if let state = model.state, case let .fight(boss, _) = state.phase, let score = model.score() {
+        if let state = model.state, case let .fight(boss, attempt) = state.phase, let score = model.score() {
             let ordinal = model.dayOrdinal
             let lead = score.youTotal - score.bossTotal
             CampaignScreen {
-                Text(ordinal < 1 ? "STARTS TOMORROW" : "DAY \(min(ordinal, 7)) OF 7")
-                    .themeLabel()
-                    .foregroundStyle(Theme.secondary)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("campaign.match.day")
+                VStack(spacing: 2) {
+                    Text("TITLE SHOT · FIGHT \(boss.rawValue)\(attempt > 1 ? " · REMATCH" : "")")
+                        .themeLabel()
+                        .foregroundStyle(boss.tint)
+                    Text(ordinal < 1 ? "STARTS TOMORROW" : "DAY \(min(ordinal, 7)) OF 7")
+                        .themeLabel()
+                        .foregroundStyle(Theme.secondary)
+                        .accessibilityIdentifier("campaign.match.day")
+                }
+                .frame(maxWidth: .infinity)
                 HStack(alignment: .lastTextBaseline) {
-                    side("You", score.youTotal, Theme.you, Theme.ink, .leading)
+                    side(state.fighterName, score.youTotal, Theme.you, Theme.ink, .leading)
                     Spacer()
                     Text(lead == 0 ? "Level" : lead > 0 ? "+\(lead.formatted()) ahead" : "\((-lead).formatted()) behind")
                         .font(.footnote)
@@ -650,67 +560,87 @@ private struct CampaignMatchDay: View {
                     Spacer()
                     side(boss.name, score.bossTotal, boss.tint, Theme.secondary, .trailing)
                 }
-                GeometryReader { proxy in
-                    let total = max(score.youTotal + score.bossTotal, 1)
-                    let width = proxy.size.width - 2
-                    HStack(spacing: 2) {
-                        Rectangle().fill(Theme.youFill).frame(width: width * CGFloat(score.youTotal) / CGFloat(total))
-                        Rectangle().fill(boss.tint)
-                    }
-                    .clipShape(Capsule())
-                }
-                .frame(height: 10)
-                .accessibilityHidden(true)
-                if let today = model.todayDay, ordinal >= 1, ordinal <= 7 {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Today · \(score.you.last ?? today.points) points").font(.subheadline.weight(.semibold))
-                        ring("Move", today.move, Theme.move)
-                        ring("Exercise", today.exercise, Theme.exercise)
-                        ring("Stand", today.stand, Theme.stand)
-                    }
-                    .padding(16)
-                    .themePanel(cornerRadius: 16)
-                }
-                if let note = moveNote(boss, score: score, state: state) {
-                    Text(note)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink)
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(boss.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityIdentifier("campaign.match.move")
-                }
-                if state.perk == .scoutReport, ordinal >= 1, ordinal < 7 {
-                    let plan = state.plan(boss, attempt: attemptOf(state))
-                    Text("Scout report: he ends tomorrow on \(plan[ordinal].formatted()).")
+                CampaignMeter(you: score.youTotal, them: score.bossTotal, tint: boss.tint)
+                    .frame(height: 10)
+                if score.bonusTotal > 0 {
+                    Text("Includes +\(score.bonusTotal) in bonuses")
                         .font(.footnote)
                         .foregroundStyle(Theme.secondary)
                 }
-                if ordinal >= 1 {
+                if ordinal >= 1, ordinal <= 7 {
+                    bonusCard
+                    if let today = model.todayDay {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Today · \(today.points.formatted()) points").font(.subheadline.weight(.semibold))
+                            ring("Move", today.move, Theme.move)
+                            ring("Exercise", today.exercise, Theme.exercise)
+                            ring("Stand", today.stand, Theme.stand)
+                        }
+                        .padding(16)
+                        .themePanel(cornerRadius: 16)
+                    }
                     SectionLabel("RINGSIDE")
-                    ForEach(lines(boss, score: score), id: \.self) { line in
-                        CampaignBubble.boss(boss, line)
+                    if let line {
+                        CampaignChat(lines: [line], movesInMinutes: model.movesInMinutes)
+                            .id(line.text)
                     }
                 }
-            } footer: {
-                EmptyView()
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .primaryAction) { menu } }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("campaign.match")
+            .task(id: score) {
+                if let event = model.ringside() {
+                    line = event
+                } else if line == nil {
+                    line = model.morningLine()
+                }
+            }
         }
     }
 
-    private func attemptOf(_ state: CampaignState) -> Int {
-        if case let .fight(_, attempt) = state.phase { return attempt }
-        return 1
+    @ViewBuilder
+    private var bonusCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("TODAY’S BONUS")
+            if let bonus = model.todayPick {
+                let progress = bonus.progress(model.todayDay) ?? 0
+                Text(bonus.detail(movesInMinutes: model.movesInMinutes))
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                Text(bonus.progressText(model.todayDay, movesInMinutes: model.movesInMinutes))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                GeometryReader { proxy in
+                    Capsule().fill(Theme.track)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.youFill)
+                                .frame(width: proxy.size.width * CGFloat(min(progress / max(bonus.target, 1), 1)))
+                        }
+                }
+                .frame(height: 8)
+                Text("Counts once the day ends. Under 30% of your average is a rest day: no bonus, no penalty.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("No bonus today. Normal scoring as always.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.youFill, lineWidth: model.todayPick == nil ? 0 : 1.5))
+        .themePanel(cornerRadius: 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("campaign.match.bonus")
     }
 
     private func side(_ name: String, _ points: Int, _ nameColor: Color, _ color: Color, _ alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
-            Text(name).font(.footnote.weight(.semibold)).foregroundStyle(nameColor)
+            Text(name).font(.footnote.weight(.semibold)).foregroundStyle(nameColor).lineLimit(1)
             Text(points.formatted()).font(.score(size: 52)).foregroundStyle(color)
+                .scoreRoll(Double(points), id: name)
         }
         .accessibilityElement(children: .combine)
     }
@@ -729,347 +659,91 @@ private struct CampaignMatchDay: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name) \(Int(percent)) percent")
     }
+}
 
-    private func moveNote(_ boss: CampaignBoss, score: CampaignFightScore, state: CampaignState) -> String? {
-        guard model.dayOrdinal >= 4 else { return nil }
-        switch boss {
-        case .mike:
-            return "Homework: \(state.baseline) points today. Beaten \(score.movesBeaten) of \(score.movesSet) so far."
-        case .jeff:
-            return score.weakRing.map { "Peer Review: protect your \($0.title) ring. Close it or he gets +50." }
-        case .greg:
-            let days = score.surgeDays.map { "day \($0)" }.joined(separator: " and ")
-            return "Surges on \(days). Day 7 counts double."
-        }
-    }
+struct CampaignMeter: View {
+    let you: Int
+    let them: Int
+    let tint: Color
 
-    private func lines(_ boss: CampaignBoss, score: CampaignFightScore) -> [String] {
-        var lines = [boss.morningLine]
-        if score.youTotal != score.bossTotal {
-            lines.insert(score.youTotal > score.bossTotal ? boss.behindLine : boss.aheadLine, at: 0)
-        }
-        if model.dayOrdinal >= 4 {
-            switch boss {
-            case .mike: lines.insert("Well within your recoverable volume. Probably.", at: 0)
-            case .jeff: if let ring = score.weakRing { lines.insert("I polled chat. 64% say it’s your \(ring.title) ring.", at: 0) }
-            case .greg: if score.surgeDays.contains(model.dayOrdinal) { lines.insert("I’M NOT EVEN WARM YET!", at: 0) }
+    var body: some View {
+        GeometryReader { proxy in
+            let total = max(you + them, 1)
+            let share = you + them == 0 ? 0.5 : CGFloat(you) / CGFloat(total)
+            HStack(spacing: 2) {
+                Rectangle().fill(Theme.youFill).frame(width: max(proxy.size.width - 2, 0) * share)
+                Rectangle().fill(tint)
             }
+            .clipShape(Capsule())
         }
-        return Array(lines.prefix(3))
+        .accessibilityHidden(true)
     }
 }
 
-private struct CampaignBossMoveSheet: View {
+private struct CampaignRest: View {
     let model: CampaignModel
-    let boss: CampaignBoss
-    let accept: () -> Void
 
     var body: some View {
-        let score = model.score()
-        CampaignScreen {
-            Text("\(boss.name.uppercased()) USED").themeLabel().foregroundStyle(boss.tint)
-            Text(boss.moveName.uppercased())
-                .font(.system(size: 52, weight: .heavy).width(.compressed))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(boss.moveDetail)
-                .font(.body)
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(panelLabel).font(.footnote.weight(.semibold))
-                Text(panelTitle(score)).font(.title3.weight(.semibold))
-                Text(panelNote).font(.footnote).foregroundStyle(Theme.secondary)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(boss.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-            CampaignBubble.boss(boss, bossLine(score))
-        } footer: {
-            Button(acceptTitle, action: accept)
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("campaign.bossmove.accept")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("campaign.bossmove")
-    }
-
-    private var panelLabel: String {
-        switch boss {
-        case .mike: "Today’s homework · ±50"
-        case .jeff: "Under review · +50 to him"
-        case .greg: "Surge days"
-        }
-    }
-
-    private func panelTitle(_ score: CampaignFightScore?) -> String {
-        switch boss {
-        case .mike: "\(model.state?.baseline ?? 0) points by midnight"
-        case .jeff: "Your \(score?.weakRing?.title ?? "weakest") ring"
-        case .greg: (score?.surgeDays ?? []).map { "Day \($0)" }.joined(separator: " and ")
-        }
-    }
-
-    private var panelNote: String {
-        switch boss {
-        case .mike: "Set from your own baseline. Not his."
-        case .jeff: "Picked from your first three days."
-        case .greg: "He scores more on surge days. Day 7 counts double for both of you."
-        }
-    }
-
-    private func bossLine(_ score: CampaignFightScore?) -> String {
-        switch boss {
-        case .mike: "Well within your recoverable volume. Probably."
-        case .jeff: "I polled chat. 64% say it’s your \(score?.weakRing?.title ?? "Exercise") ring."
-        case .greg: "I’M NOT EVEN WARM YET!"
-        }
-    }
-
-    private var acceptTitle: String {
-        switch boss {
-        case .mike: "Accept the Homework"
-        case .jeff: "Accept the Review"
-        case .greg: "Bring It On"
-        }
-    }
-}
-
-private struct CampaignFinalBell: View {
-    let model: CampaignModel
-    let next: () -> Void
-
-    var body: some View {
-        if let state = model.state, let result = state.results.last {
-            let boss = result.boss
+        if let state = model.state, case let .rest(next) = state.phase {
             CampaignScreen {
-                Text("FINAL BELL · CHAPTER \(boss.rawValue)").themeLabel().foregroundStyle(Theme.secondary)
-                VStack(spacing: 8) {
-                    Text("THE JUDGES’ DECISION").themeLabel().foregroundStyle(Theme.secondary)
-                    Text(result.won ? "YOU WIN" : "HE WINS")
-                        .font(.score(size: 64))
-                        .foregroundStyle(result.won ? Theme.youFill : Theme.ink)
-                    Text("\(result.you.formatted()) – \(result.them.formatted())")
-                        .font(.system(size: 30, weight: .heavy).width(.condensed))
-                        .foregroundStyle(Theme.ink)
-                    Text(summary(result))
-                        .font(.footnote)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("REST DAYS · \(model.restLeft) LEFT")
+                        .themeLabel()
                         .foregroundStyle(Theme.secondary)
+                    Text("Rest days")
+                        .font(CampaignStyle.title(40))
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(22)
-                .themePanel()
-                .environment(\.colorScheme, .dark)
+                HStack(spacing: 14) {
+                    CampaignAvatar(speaker: CampaignSpeaker(next), size: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Next · Fight \(next.rawValue)").font(.caption).foregroundStyle(Theme.secondary)
+                        Text(next.name).font(.title3.weight(.heavy).width(.condensed)).foregroundStyle(Theme.ink)
+                        Text("You’re \(state.rank.text) · \(state.wins)–\(state.losses)").font(.footnote).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .themePanel(cornerRadius: 16)
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("campaign.bell.result")
-                CampaignBubble.boss(boss, result.won ? boss.winLine : boss.loseLine)
-                if result.won {
-                    HStack(spacing: 14) {
-                        Image(systemName: "star.fill")
-                            .foregroundStyle(boss.tint)
-                            .frame(width: 52, height: 52)
-                            .background(boss.tint.opacity(0.12), in: Circle())
-                            .overlay(Circle().stroke(boss.tint, lineWidth: 3))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Medal: \(boss.medal)").font(.body.weight(.semibold))
-                            Text("\(boss.next.map { "Chapter \($0.rawValue) unlocked" } ?? "The title is yours") · record \(state.wins)–\(state.losses)")
-                                .font(.footnote)
-                                .foregroundStyle(Theme.secondary)
-                        }
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .themePanel(cornerRadius: 16)
-                    .accessibilityElement(children: .combine)
-                }
-                CampaignBubble.sal(salLine(result))
-            } footer: {
-                Button(nextTitle(result), action: next)
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("campaign.bell.next")
-            }
-            .navigationBarBackButtonHidden()
-        }
-    }
-
-    private func summary(_ result: CampaignResult) -> String {
-        let days = "Won \(result.daysWon) of 7 days"
-        switch result.boss {
-        case .mike: return "\(days) · homework beaten \(result.movesBeaten) of \(result.movesSet)"
-        case .jeff: return "\(days) · ring protected \(result.movesBeaten) of \(result.movesSet)"
-        case .greg: return days
-        }
-    }
-
-    private func salLine(_ result: CampaignResult) -> String {
-        guard result.won else { return "Shake it off, kid. The rematch starts tomorrow." }
-        switch result.boss {
-        case .mike: return "Not bad, kid. Camp starts tomorrow. The next guy reads studies."
-        case .jeff: return "Two down, kid. The last one yells."
-        case .greg: return "That’s the title, kid."
-        }
-    }
-
-    private func nextTitle(_ result: CampaignResult) -> String {
-        guard result.won else { return "Start the Rematch" }
-        return result.boss == .greg ? "Go to the Finale" : "Go to Training Camp"
-    }
-}
-
-private struct CampaignCamp: View {
-    let model: CampaignModel
-    let menu: CampaignMenu
-
-    var body: some View {
-        if let state = model.state, case let .camp(next) = state.phase {
-            let quests = CampaignState.sideQuests(model.campDays)
-            let unlocked = quests.contains(where: \.isDone)
-            let left = state.phaseStart + CampaignState.campLength - model.today
-            CampaignScreen {
-                HStack(alignment: .lastTextBaseline) {
-                    CampaignTitle(label: "Training camp · Day \(max(model.today, 0))", title: "Camp")
-                    Spacer()
-                    Text("\(next.name) in \(left) \(left == 1 ? "day" : "days")")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.exercise)
-                }
-                ForEach(posts(next), id: \.title) { post in
-                    HStack(spacing: 12) {
-                        Image(systemName: "text.bubble.fill")
-                            .foregroundStyle(.white)
-                            .frame(width: 72, height: 48)
-                            .background(post.boss.tint, in: RoundedRectangle(cornerRadius: 8))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(post.kind).font(.caption).foregroundStyle(Theme.secondary)
-                            Text(post.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(10)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.hairline))
-                    .accessibilityElement(children: .combine)
-                }
-                SectionLabel("SIDE QUESTS")
-                ForEach(quests, id: \.title) { quest in
-                    HStack {
-                        Text(quest.title)
-                        Spacer()
-                        Text(quest.isDone ? "Done" : "\(quest.progress) / \(quest.goal)")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(quest.isDone ? Theme.exercise : Theme.ink)
-                    }
-                    .font(.subheadline)
-                    .padding(14)
-                    .background(quest.isDone ? Theme.exercise.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(quest.isDone ? Color.clear : Theme.exercise, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                    .accessibilityElement(children: .combine)
-                }
-                SectionLabel("PICK 1 PERK FOR CHAPTER \(next.rawValue)")
-                if !unlocked {
-                    Text("Finish a side quest to pick a perk.").font(.footnote).foregroundStyle(Theme.secondary)
-                }
-                ForEach(CampaignPerk.allCases, id: \.self) { perk in
-                    let isPicked = state.perk == perk
-                    Button { model.choosePerk(perk) } label: {
-                        HStack {
-                            Text(perk.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                            Spacer()
-                            Text(perk.detail).font(.footnote).foregroundStyle(Theme.secondary)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 48)
-                        .background(isPicked ? Theme.ground : Theme.panel, in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(isPicked ? Theme.ink : Color.clear, lineWidth: 2))
-                    }
-                    .buttonStyle(CompetitionPressButtonStyle())
-                    .disabled(!unlocked)
-                    .accessibilityAddTraits(isPicked ? .isSelected : [])
-                    .accessibilityIdentifier("campaign.camp.perk.\(perk.rawValue)")
-                }
-            } footer: {
-                Text("Camp is optional. Skip it from the ••• menu and fight now.")
+                SectionLabel("THE WEEK AHEAD")
+                CampaignChat(lines: model.restLines())
+                    .id(model.today)
+                Text("Rest days are optional. Skip them from the ••• menu and fight now.")
                     .font(.caption)
                     .foregroundStyle(Theme.tertiary)
-                    .multilineTextAlignment(.center)
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .primaryAction) { menu } }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("campaign.camp")
+            .accessibilityIdentifier("campaign.rest")
         }
-    }
-
-    private struct Post {
-        let boss: CampaignBoss
-        let kind: String
-        let title: String
-    }
-
-    private func posts(_ next: CampaignBoss) -> [Post] {
-        let name = model.state?.fighterName ?? ""
-        if next == .jeff {
-            return [
-                Post(boss: .mike, kind: "Mr Mike posted · cope video", title: "Why I let you win: a science-based explanation"),
-                Post(boss: .jeff, kind: "Jeff Nippahd posted · diss", title: "A 2026 meta-analysis of \(name)"),
-            ]
-        }
-        return [
-            Post(boss: .jeff, kind: "Jeff Nippahd posted · cope", title: "I was wrong. Again."),
-            Post(boss: .greg, kind: "Coach Greg posted · roast", title: "Mr Mike eats 6,000 calories and calls it science. NOT A FAN."),
-        ]
     }
 }
 
-private struct CampaignFinale: View {
+private struct CampaignChampion: View {
     let model: CampaignModel
     let home: () -> Void
 
     var body: some View {
         if let state = model.state {
-            let points = state.results.reduce(0) { $0 + $1.you }
             CampaignScreen {
-                Text("FINALE · DAY \(max(model.today, 0))").themeLabel().foregroundStyle(Theme.secondary)
                 VStack(spacing: 12) {
-                    Image(systemName: "trophy")
-                        .font(.system(size: 64, weight: .regular))
-                        .foregroundStyle(Theme.youFill)
-                        .accessibilityHidden(true)
-                    Text("THE FRENCH TOAST TROPHY").themeLabel().foregroundStyle(Theme.secondary)
-                    Text("Champion of The Circuit")
-                        .font(.system(size: 44, weight: .heavy).width(.condensed))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Theme.ink)
-                    Text("Record \(state.wins)–\(state.losses) · \(max(model.today, 0)) days · \(points.formatted()) points")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
+                    CampaignBelt().frame(maxHeight: 180)
+                    Text("HFC champion")
+                        .font(CampaignStyle.title(44))
+                        .foregroundStyle(.white)
+                    Text("\(state.fighterName) · \(state.wins)–\(state.losses)")
+                        .themeLabel()
+                        .foregroundStyle(CampaignStyle.paleGold)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(24)
-                .themePanel()
-                .environment(\.colorScheme, .dark)
+                .padding(22)
+                .background(RadialGradient(colors: [Color(hex: 0x3A2A08), CampaignStyle.stage], center: .top, startRadius: 10, endRadius: 360), in: RoundedRectangle(cornerRadius: 20))
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("campaign.finale.trophy")
-                CampaignBubble.boss(.greg, CampaignBoss.greg.winLine)
-                SectionLabel("MEDALS")
-                HStack(spacing: 8) {
-                    ForEach(CampaignBoss.allCases, id: \.self) { boss in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Ch. \(boss.rawValue)").font(.footnote.weight(.bold)).foregroundStyle(boss.tint)
-                            Text(boss.medal).font(.footnote).foregroundStyle(Theme.ink)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-                        .background(boss.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                CampaignBubble.sal("Told you, kid.")
-            } footer: {
-                ShareLink(item: "I won The Circuit in HealthComp. Record \(state.wins)–\(state.losses), \(points.formatted()) points.") {
-                    Text("Share the Trophy")
+                .accessibilityIdentifier("campaign.champion")
+                CampaignChat(lines: [model.championLine()].compactMap { $0 })
+                ShareLink(item: "I won the HFC title in HealthComp’s Title Shot. Record \(state.wins)–\(state.losses).") {
+                    Text("Share")
                         .font(.headline.width(.condensed))
                         .foregroundStyle(Theme.onYouFill)
                         .frame(maxWidth: .infinity, minHeight: 54)
@@ -1077,131 +751,13 @@ private struct CampaignFinale: View {
                 }
                 Button("Back to Home", action: home)
                     .buttonStyle(QuietButtonStyle())
-                    .accessibilityIdentifier("campaign.finale.home")
+                    .accessibilityIdentifier("campaign.champion.home")
             }
-            .navigationBarBackButtonHidden()
         }
     }
 }
 
-
-struct CampaignCutscene: View {
-    let scene: CampaignScene
-    let finish: () -> Void
-
-    @State private var player: AVPlayer?
-    @State private var appeared = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let clip = scene.clip
-        let shown = appeared || reduceMotion
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let player {
-                CampaignVideo(player: player)
-                    .ignoresSafeArea()
-                    .scaleEffect(shown ? 1 : 1.08)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 1.2), value: appeared)
-            } else if let poster = clip?.poster {
-                Color.clear
-                    .overlay { Image(uiImage: poster).resizable().scaledToFill() }
-                    .clipped()
-                    .ignoresSafeArea()
-            } else {
-                LinearGradient(colors: [scene.boss.tint.opacity(0.6), .black], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-                    .overlay {
-                        Text(scene.boss.initials)
-                            .font(.system(size: 120, weight: .heavy).width(.compressed))
-                            .foregroundStyle(.white.opacity(0.25))
-                    }
-                    .accessibilityHidden(true)
-            }
-            VStack(spacing: 0) {
-                HStack {
-                    Text(scene.chip.uppercased())
-                        .themeLabel()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-                    Spacer()
-                    Button("Skip", action: finish)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .frame(minWidth: 44, minHeight: 36)
-                        .background(.white.opacity(0.18), in: Capsule())
-                        .accessibilityIdentifier("campaign.cutscene.skip")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                Spacer()
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Text((clip?.speaker ?? scene.speaker).uppercased())
-                            .font(.title3.weight(.heavy).width(.condensed))
-                        if player != nil {
-                            Image(systemName: "speaker.wave.3.fill")
-                                .font(.subheadline)
-                                .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .foregroundStyle(speakerTint)
-                    Text(clip?.line ?? scene.line)
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let clip, clip.real, let credit = clip.credit {
-                        Text("Real clip · \(credit)").font(.footnote).foregroundStyle(.white.opacity(0.7))
-                    }
-                    Button(action: finish) {
-                        Text("Continue")
-                            .font(.headline.width(.condensed))
-                            .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    .accessibilityIdentifier("campaign.cutscene.continue")
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 72)
-                .padding(.bottom, 16)
-                .background(LinearGradient(colors: [.clear, .black.opacity(0.92), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-                .offset(y: shown ? 0 : 80)
-                .opacity(shown ? 1 : 0)
-                .animation(reduceMotion ? nil : Motion.grow.delay(0.15), value: appeared)
-            }
-        }
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
-        .statusBarHidden()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("campaign.cutscene.\(scene.id)")
-        .task {
-            appeared = true
-#if DEBUG
-            CampaignModel.cue(scene.id)
-#endif
-            guard let url = clip?.url else { return }
-            let player = AVPlayer(url: url)
-            player.isMuted = Sounds.isMuted || Sounds.level(.versus) == nil
-            player.allowsExternalPlayback = false
-            self.player = player
-            player.play()
-        }
-        .onDisappear { player?.pause() }
-    }
-
-    private var speakerTint: Color {
-        switch scene.boss {
-        case .mike: Color(hex: 0x4DA8E8)
-        case .jeff: Theme.sleep
-        case .greg: Color(hex: 0xFF4D6D)
-        }
-    }
-}
-
-private struct CampaignVideo: UIViewRepresentable {
+struct CampaignVideo: UIViewRepresentable {
     final class PlayerView: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
     }
