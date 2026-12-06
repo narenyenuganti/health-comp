@@ -364,11 +364,20 @@ final class CampaignModel {
         else { return nil }
         let key = "reaction.\(boss.key).\(attempt).\(dayOrdinal)"
         guard !hasSeen(key) else { return nil }
-        markSeen(key)
         let standing = score.standing
         let pool = CampaignClip.pool(boss, standing)
-        let clip = pool.filter { !hasSeen("clip.\($0.id)") }.randomElement() ?? pool.randomElement()
-        if let clip { markSeen("clip.\(clip.id)") }
+        var fresh = pool.filter { !hasSeen("clip.\($0.id)") }
+        if fresh.isEmpty {
+            let yesterday = "reaction.\(boss.key).\(attempt).\(dayOrdinal - 1)."
+            for clip in pool { state?.seen.remove("clip.\(clip.id)") }
+            fresh = pool.filter { !hasSeen(yesterday + $0.id) }
+        }
+        let clip = fresh.randomElement() ?? pool.randomElement()
+        markSeen(key)
+        if let clip {
+            markSeen("clip.\(clip.id)")
+            markSeen("\(key).\(clip.id)")
+        }
         return .reaction(boss, standing, day: dayOrdinal, clip: clip)
     }
 
