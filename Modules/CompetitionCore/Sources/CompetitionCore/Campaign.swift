@@ -70,6 +70,18 @@ public struct CampaignFightScore: Equatable, Sendable {
     public var bossTotal: Int { boss.reduce(0, +) }
     public var movesBeaten: Int { bossMove.filter { $0 == true }.count }
     public var movesSet: Int { bossMove.compactMap { $0 }.count }
+
+    public enum Standing: String, CaseIterable, Sendable {
+        case playerLeading = "player_leading"
+        case close
+        case playerBehind = "player_behind"
+    }
+
+    public var standing: Standing {
+        let lead = youTotal - bossTotal
+        if abs(lead) <= max(50, max(youTotal, bossTotal) / 20) { return .close }
+        return lead > 0 ? .playerLeading : .playerBehind
+    }
 }
 
 public struct CampaignResult: Codable, Equatable, Sendable {

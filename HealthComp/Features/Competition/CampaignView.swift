@@ -118,7 +118,7 @@ struct CampaignView: View {
             .navigationDestination(for: CampaignRoute.self) { route in
                 switch route {
                 case .walkout:
-                    CampaignWalkout(model: model, replay: replayWalkout) {
+                    CampaignWalkout(model: model) {
                         if let key = walkoutKey { model.markSeen(key) }
                         path = [.match]
                     }
@@ -130,7 +130,7 @@ struct CampaignView: View {
                 case .bell:
                     CampaignFinalBell(model: model, next: afterBell)
                 case .camp:
-                    CampaignCamp(model: model, menu: menu, playCope: { play(.cope) {} })
+                    CampaignCamp(model: model, menu: menu)
                 case .finale:
                     CampaignFinale(model: model) {
                         model.markSeen("finale")
@@ -167,7 +167,6 @@ struct CampaignView: View {
         }
         .task {
             if model.state == nil {
-                play(.prologue) {}
                 await model.loadBaseline()
             }
             await model.refresh()
@@ -184,11 +183,6 @@ struct CampaignView: View {
         scene = next
     }
 
-    private func replayWalkout() {
-        guard case let .fight(boss, _)? = model.state?.phase else { return }
-        play(.walkout(boss)) {}
-    }
-
     private func mapAction() {
         guard let state = model.state else { return }
         if model.pendingBell != nil {
@@ -196,16 +190,16 @@ struct CampaignView: View {
             return
         }
         switch state.phase {
-        case let .fight(boss, _):
+        case .fight:
             if let key = walkoutKey, !model.hasSeen(key) {
-                play(.walkout(boss)) { path = [.walkout] }
+                path = [.walkout]
             } else {
                 path = [.match]
             }
         case .camp:
             path = [.camp]
         case .finished:
-            play(.finale) { path = [.finale] }
+            path = [.finale]
         }
     }
 
@@ -215,13 +209,12 @@ struct CampaignView: View {
             path = [.bell]
             return
         }
-        guard case let .fight(boss, attempt)? = model.state?.phase, let score = model.score() else { return }
-        if boss == .mike, score.youTotal > score.bossTotal, !model.hasSeen("scream") {
-            model.markSeen("scream")
-            play(.scream) { matchBeats() }
+        guard case let .fight(boss, attempt)? = model.state?.phase, model.score() != nil else { return }
+        if let reaction = model.dailyReaction() {
+            play(reaction) { matchBeats() }
         } else if model.dayOrdinal >= 4, !model.hasSeen("move.\(boss.key).\(attempt)") {
             model.markSeen("move.\(boss.key).\(attempt)")
-            play(.move(boss)) { bossMove = boss }
+            bossMove = boss
         }
     }
 
@@ -233,10 +226,7 @@ struct CampaignView: View {
             return
         }
         if result.boss == .greg {
-            play(.finale) { path = [.finale] }
-        } else if result.boss == .mike {
-            model.markSeen("cope")
-            play(.cope) { path = [.camp] }
+            path = [.finale]
         } else {
             path = [.camp]
         }
@@ -536,18 +526,16 @@ private struct CampaignMap: View {
 
 private struct CampaignWalkout: View {
     let model: CampaignModel
-    let replay: () -> Void
     let fight: () -> Void
 
     var body: some View {
         if let state = model.state, case let .fight(boss, attempt) = state.phase {
-            let scene = CampaignScene.walkout(boss)
             CampaignScreen {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("WALKOUT · CHAPTER \(boss.rawValue)\(attempt > 1 ? " · REMATCH" : "")")
                         .themeLabel()
                     HStack(spacing: 16) {
-                        CampaignPortrait(boss: boss, scene: scene)
+                        CampaignPortrait(boss: boss)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(boss.name.uppercased())
                                 .font(.system(size: 44, weight: .heavy).width(.compressed))
@@ -556,20 +544,12 @@ private struct CampaignWalkout: View {
                             Text(boss.tagline).font(.footnote)
                         }
                     }
-                    Text(scene.clip?.line ?? boss.morningLine)
+                    Text(boss.morningLine)
                         .font(.subheadline)
                         .foregroundStyle(Theme.ink)
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.ground, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
-                    Button(action: replay) {
-                        Label("Play Line", systemImage: "speaker.wave.2.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .overlay(Capsule().stroke(.white))
-                    }
-                    .accessibilityIdentifier("campaign.walkout.replay")
                 }
                 .foregroundStyle(.white)
                 .padding(20)
@@ -628,12 +608,11 @@ private struct CampaignWalkout: View {
 
 private struct CampaignPortrait: View {
     let boss: CampaignBoss
-    let scene: CampaignScene
 
     var body: some View {
         Group {
-            if let poster = scene.clip?.poster {
-                Image(uiImage: poster).resizable().scaledToFill()
+            if let photo = boss.avatar {
+                Image(uiImage: photo).resizable().scaledToFill()
             } else {
                 Text(boss.initials)
                     .font(.system(size: 34, weight: .heavy).width(.condensed))
@@ -941,7 +920,6 @@ private struct CampaignFinalBell: View {
 private struct CampaignCamp: View {
     let model: CampaignModel
     let menu: CampaignMenu
-    let playCope: () -> Void
 
     var body: some View {
         if let state = model.state, case let .camp(next) = state.phase {
@@ -957,27 +935,22 @@ private struct CampaignCamp: View {
                         .foregroundStyle(Theme.exercise)
                 }
                 ForEach(posts(next), id: \.title) { post in
-                    Button {
-                        if post.plays { playCope() }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: post.plays ? "play.fill" : "text.bubble.fill")
-                                .foregroundStyle(.white)
-                                .frame(width: 72, height: 48)
-                                .background(post.boss.tint, in: RoundedRectangle(cornerRadius: 8))
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(post.kind).font(.caption).foregroundStyle(Theme.secondary)
-                                Text(post.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            Spacer(minLength: 0)
+                    HStack(spacing: 12) {
+                        Image(systemName: "text.bubble.fill")
+                            .foregroundStyle(.white)
+                            .frame(width: 72, height: 48)
+                            .background(post.boss.tint, in: RoundedRectangle(cornerRadius: 8))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(post.kind).font(.caption).foregroundStyle(Theme.secondary)
+                            Text(post.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                                .multilineTextAlignment(.leading)
                         }
-                        .padding(10)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.hairline))
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(CompetitionPressButtonStyle())
-                    .disabled(!post.plays)
+                    .padding(10)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.hairline))
+                    .accessibilityElement(children: .combine)
                 }
                 SectionLabel("SIDE QUESTS")
                 ForEach(quests, id: \.title) { quest in
@@ -1033,14 +1006,13 @@ private struct CampaignCamp: View {
         let boss: CampaignBoss
         let kind: String
         let title: String
-        var plays = false
     }
 
     private func posts(_ next: CampaignBoss) -> [Post] {
         let name = model.state?.fighterName ?? ""
         if next == .jeff {
             return [
-                Post(boss: .mike, kind: "Mr Mike posted · cope video", title: "Why I let you win: a science-based explanation", plays: true),
+                Post(boss: .mike, kind: "Mr Mike posted · cope video", title: "Why I let you win: a science-based explanation"),
                 Post(boss: .jeff, kind: "Jeff Nippahd posted · diss", title: "A 2026 meta-analysis of \(name)"),
             ]
         }
@@ -1118,23 +1090,29 @@ struct CampaignCutscene: View {
     let finish: () -> Void
 
     @State private var player: AVPlayer?
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let clip = scene.clip
+        let shown = appeared || reduceMotion
         ZStack {
             Color.black.ignoresSafeArea()
             if let player {
-                CampaignVideo(player: player).ignoresSafeArea()
+                CampaignVideo(player: player)
+                    .ignoresSafeArea()
+                    .scaleEffect(shown ? 1 : 1.08)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 1.2), value: appeared)
             } else if let poster = clip?.poster {
                 Color.clear
                     .overlay { Image(uiImage: poster).resizable().scaledToFill() }
                     .clipped()
                     .ignoresSafeArea()
             } else {
-                LinearGradient(colors: [(scene.boss?.tint ?? Theme.youFill).opacity(0.6), .black], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [scene.boss.tint.opacity(0.6), .black], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
                     .overlay {
-                        Text(scene.boss?.initials ?? "SA")
+                        Text(scene.boss.initials)
                             .font(.system(size: 120, weight: .heavy).width(.compressed))
                             .foregroundStyle(.white.opacity(0.25))
                     }
@@ -1159,15 +1137,20 @@ struct CampaignCutscene: View {
                 .padding(.top, 8)
                 Spacer()
                 VStack(alignment: .leading, spacing: 10) {
-                    Text((clip?.speaker ?? scene.speaker).uppercased())
-                        .font(.title3.weight(.heavy).width(.condensed))
-                        .foregroundStyle(speakerTint)
+                    HStack(spacing: 8) {
+                        Text((clip?.speaker ?? scene.speaker).uppercased())
+                            .font(.title3.weight(.heavy).width(.condensed))
+                        if player != nil {
+                            Image(systemName: "speaker.wave.3.fill")
+                                .font(.subheadline)
+                                .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .foregroundStyle(speakerTint)
                     Text(clip?.line ?? scene.line)
                         .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    if let note = scene.note {
-                        Text(note).font(.subheadline).foregroundStyle(.white.opacity(0.7))
-                    }
                     if let clip, clip.real, let credit = clip.credit {
                         Text("Real clip · \(credit)").font(.footnote).foregroundStyle(.white.opacity(0.7))
                     }
@@ -1184,6 +1167,9 @@ struct CampaignCutscene: View {
                 .padding(.top, 72)
                 .padding(.bottom, 16)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.92), .black.opacity(0.92)], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+                .offset(y: shown ? 0 : 80)
+                .opacity(shown ? 1 : 0)
+                .animation(reduceMotion ? nil : Motion.grow.delay(0.15), value: appeared)
             }
         }
         .foregroundStyle(.white)
@@ -1192,6 +1178,7 @@ struct CampaignCutscene: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("campaign.cutscene.\(scene.id)")
         .task {
+            appeared = true
 #if DEBUG
             CampaignModel.cue(scene.id)
 #endif
@@ -1207,10 +1194,9 @@ struct CampaignCutscene: View {
 
     private var speakerTint: Color {
         switch scene.boss {
-        case .mike?: Color(hex: 0x4DA8E8)
-        case .jeff?: Theme.sleep
-        case .greg? where scene.id != CampaignScene.finale.id: Color(hex: 0xFF4D6D)
-        default: Theme.youFill
+        case .mike: Color(hex: 0x4DA8E8)
+        case .jeff: Theme.sleep
+        case .greg: Color(hex: 0xFF4D6D)
         }
     }
 }

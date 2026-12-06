@@ -14,7 +14,6 @@ final class CampaignUITests: XCTestCase {
     func testHomeCardSignsWithSalAndWalksOutToMrMike() {
         launch(step: "home")
         openFromHome()
-        finishCutscene("prologue")
         let sign = app.buttons["campaign.prologue.sign"]
         XCTAssertTrue(sign.waitForExistence(timeout: 5))
         XCTAssertTrue(text("All characters are parodies. Not affiliated with or endorsed by any real person.").exists)
@@ -25,13 +24,12 @@ final class CampaignUITests: XCTestCase {
         XCTAssertTrue(primary.waitForExistence(timeout: 5))
         XCTAssertEqual(primary.label, "Walk Out vs Mr Mike")
         primary.tap()
-        finishCutscene("walkout.mike")
         app.buttons["campaign.walkout.fight"].tap()
         XCTAssertTrue(element("campaign.match.day").waitForExistence(timeout: 5))
         XCTAssertEqual(element("campaign.match.day").label, "STARTS TOMORROW")
 
         nextDay()
-        finishCutscene("scream.mike")
+        finishReaction("mike")
         XCTAssertTrue(waitUntil { self.element("campaign.match.day").label == "DAY 1 OF 7" })
     }
 
@@ -53,7 +51,6 @@ final class CampaignUITests: XCTestCase {
         app.buttons["Skip Camp, Fight Now"].tap()
         XCTAssertTrue(waitUntil { primary.exists && primary.label == "Walk Out vs Jeff Nippahd" })
         primary.tap()
-        finishCutscene("walkout.jeff")
         XCTAssertTrue(text("Head start").waitForExistence(timeout: 5))
     }
 
@@ -80,10 +77,12 @@ final class CampaignUITests: XCTestCase {
         open.tap()
     }
 
-    private func finishCutscene(_ id: String) {
-        XCTAssertTrue(element("campaign.cutscene.\(id)").waitForExistence(timeout: 5), id)
+    private func finishReaction(_ boss: String) {
+        let reaction = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "campaign.cutscene.\(boss).")).firstMatch
+        XCTAssertTrue(reaction.waitForExistence(timeout: 5), boss)
         app.buttons["campaign.cutscene.continue"].tap()
-        XCTAssertTrue(element("campaign.cutscene.\(id)").waitForNonExistence(timeout: 5), id)
+        XCTAssertTrue(reaction.waitForNonExistence(timeout: 5), boss)
     }
 
     private func nextDay() {

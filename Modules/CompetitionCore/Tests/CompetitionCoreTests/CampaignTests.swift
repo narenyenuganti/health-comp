@@ -209,4 +209,16 @@ final class CampaignTests: XCTestCase {
         let data = try JSONEncoder().encode(campaign)
         XCTAssertEqual(try JSONDecoder().decode(CampaignState.self, from: data), campaign)
     }
+
+    func testStandingIsCloseWithinFiftyPointsOrFivePercent() {
+        func standing(_ you: Int, _ boss: Int) -> CampaignFightScore.Standing {
+            CampaignFightScore(you: [you], boss: [boss], bossMove: [], weakRing: nil, surgeDays: []).standing
+        }
+        XCTAssertEqual(standing(0, 0), .close)
+        XCTAssertEqual(standing(450, 400), .close)
+        XCTAssertEqual(standing(451, 400), .playerLeading)
+        XCTAssertEqual(standing(400, 451), .playerBehind)
+        XCTAssertEqual(standing(3000, 2860), .close)
+        XCTAssertEqual(standing(3000, 2840), .playerLeading)
+    }
 }

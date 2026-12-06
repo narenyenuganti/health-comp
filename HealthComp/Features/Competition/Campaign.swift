@@ -178,6 +178,10 @@ struct CampaignClip: Decodable, Identifiable, Equatable {
         else { return [:] }
         return Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }()
+
+    static func pool(_ boss: CampaignBoss, _ standing: CampaignFightScore.Standing) -> [CampaignClip] {
+        manifest.values.filter { $0.id.hasPrefix("\(boss.key).\(standing.rawValue).") }.sorted { $0.id < $1.id }
+    }
 }
 
 struct CampaignScene: Identifiable, Equatable {
@@ -185,50 +189,34 @@ struct CampaignScene: Identifiable, Equatable {
     let chip: String
     let speaker: String
     let line: String
-    var note: String? = nil
-    var boss: CampaignBoss? = nil
+    let boss: CampaignBoss
 
     var clip: CampaignClip? { CampaignClip.manifest[id] }
 
-    static let prologue = CampaignScene(
-        id: "prologue",
-        chip: "Prologue · Day 0",
-        speaker: "Sal",
-        line: "Kid, I got you three fights. Each one’s harder. Don’t embarrass me."
-    )
-
-    static func walkout(_ boss: CampaignBoss) -> Self {
-        Self(id: "walkout.\(boss.key)", chip: "Chapter \(boss.rawValue) · Walkout", speaker: boss.name, line: boss.morningLine, boss: boss)
+    static func reaction(_ boss: CampaignBoss, _ standing: CampaignFightScore.Standing, day: Int, clip: CampaignClip?) -> Self {
+        let chip = switch standing {
+        case .playerLeading: "Day \(day) · You’re ahead"
+        case .close: "Day \(day) · It’s close"
+        case .playerBehind: "Day \(day) · You’re behind"
+        }
+        return Self(
+            id: clip?.id ?? "\(boss.key).\(standing.rawValue)",
+            chip: chip,
+            speaker: boss.name,
+            line: clip?.line ?? standing.fallbackLine(boss),
+            boss: boss
+        )
     }
+}
 
-    static func move(_ boss: CampaignBoss) -> Self {
-        Self(id: "move.\(boss.key)", chip: "Chapter \(boss.rawValue) · Day 4 · Boss move", speaker: boss.name, line: boss.moveName, boss: boss)
+extension CampaignFightScore.Standing {
+    func fallbackLine(_ boss: CampaignBoss) -> String {
+        switch self {
+        case .playerLeading: "You’re ahead of \(boss.name)."
+        case .close: "You and \(boss.name) are neck and neck."
+        case .playerBehind: "\(boss.name) is ahead."
+        }
     }
-
-    static let scream = CampaignScene(
-        id: "scream.mike",
-        chip: "Chapter 1 · You passed him",
-        speaker: CampaignBoss.mike.name,
-        line: "AAAAAHHHH!!!",
-        note: "You just passed him. He took it out on leg extensions.",
-        boss: .mike
-    )
-
-    static let cope = CampaignScene(
-        id: "cope.mike",
-        chip: "Camp · Mr Mike posted",
-        speaker: CampaignBoss.mike.name,
-        line: "Why I let you win: a science-based explanation",
-        boss: .mike
-    )
-
-    static let finale = CampaignScene(
-        id: "finale",
-        chip: "Finale",
-        speaker: CampaignBoss.greg.name,
-        line: CampaignBoss.greg.winLine,
-        boss: .greg
-    )
 }
 
 @MainActor
@@ -368,6 +356,21 @@ final class CampaignModel {
     }
 
     func hasSeen(_ key: String) -> Bool { state?.seen.contains(key) == true }
+
+    func dailyReaction() -> CampaignScene? {
+        guard case let .fight(boss, attempt)? = state?.phase,
+              (1...CampaignState.fightLength).contains(dayOrdinal),
+              let score = score()
+        else { return nil }
+        let key = "reaction.\(boss.key).\(attempt).\(dayOrdinal)"
+        guard !hasSeen(key) else { return nil }
+        markSeen(key)
+        let standing = score.standing
+        let pool = CampaignClip.pool(boss, standing)
+        let clip = pool.filter { !hasSeen("clip.\($0.id)") }.randomElement() ?? pool.randomElement()
+        if let clip { markSeen("clip.\(clip.id)") }
+        return .reaction(boss, standing, day: dayOrdinal, clip: clip)
+    }
 
     func choosePerk(_ perk: CampaignPerk) {
         state?.choosePerk(perk)
