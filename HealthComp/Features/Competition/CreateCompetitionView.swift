@@ -29,6 +29,7 @@ struct CreateCompetitionView: View {
     @State private var entersLink = false
     @State private var picksBot = false
     @State private var botSelection: OpponentDifficulty = .pacer
+    @AppStorage(CoachCharactersBeta.enabledKey) private var coaches = false
     @State private var botMetrics: CompetitionMetrics = .threeRings
     @State private var shadowRivalID: String?
     @State private var hasAttemptedPractice = false
@@ -334,7 +335,7 @@ struct CreateCompetitionView: View {
 
     private var botPickerRow: some View {
         let blocker = PracticeMatch.startBlocker(in: competitions)
-        let detail = blocker ?? "Practice · Pacer, Chill, Erratic, Beast or Shadow"
+        let detail = blocker ?? "Practice · Chill, Pacer, Erratic, Beast or Shadow"
         let isDimmed = blocker != nil
         let stacks = dynamicTypeSize.isAccessibilitySize
         let layout = stacks
@@ -380,16 +381,7 @@ struct CreateCompetitionView: View {
     private var botPicker: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(spacing: 10) {
-                ForEach(PracticeMatchSheet.bots, id: \.0) { bot in
-                    PracticeBotOptionCard(
-                        difficulty: bot.0,
-                        detail: bot.1,
-                        bars: bot.2,
-                        isSelected: botSelection == bot.0
-                    ) {
-                        botSelection = bot.0
-                    }
-                }
+                PracticeCharacterPicker(selection: $botSelection, coaches: coaches)
                 PracticeShadowOptionCard(
                     activeRival: selectedShadowRival,
                     hasRivals: !shadowRivals.isEmpty,
@@ -433,7 +425,7 @@ struct CreateCompetitionView: View {
                     guard let rival = selectedShadowRival else { return }
                     practice.start(.shadow(rival, metrics: botMetrics))
                 } else {
-                    practice.start(.bot(botSelection, metrics: botMetrics))
+                    practice.start(.bot(botSelection, metrics: botMetrics, coaches: coaches))
                 }
             } label: {
                 BusyLabel("Start Tomorrow", isBusy: isPracticeBusy)

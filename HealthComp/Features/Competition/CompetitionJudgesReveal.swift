@@ -16,6 +16,7 @@ struct CompetitionJudgesBout: Equatable {
         let name: String
         var photo: UUID? = nil
         var isYou = false
+        var character: PracticeCharacter? = nil
         var isBot = false
         let side: Int
     }
@@ -77,7 +78,8 @@ extension CompetitionJudgesBout {
             format: .duel,
             fighters: [
                 Fighter(name: competition.ownerDisplayName, isYou: true, side: 0),
-                Fighter(name: competition.opponentDisplayName, photo: competition.opponentProfileID, side: 1),
+                Fighter(name: competition.opponentDisplayName, photo: competition.opponentProfileID,
+                        character: competition.practiceCharacter, side: 1),
             ],
             sides: [
                 Side(label: "YOU", isYours: true, place: decision.outcome == .loss ? 2 : 1,
@@ -568,7 +570,7 @@ struct CompetitionJudgesReveal: View {
             ForEach(Array(fighters.enumerated()), id: \.offset) { _, fighter in
                 PersonAvatar(
                     name: fighter.name, photo: fighter.photo, size: size,
-                    isYou: fighter.isYou, isBot: fighter.isBot,
+                    isYou: fighter.isYou, character: fighter.character, isBot: fighter.isBot,
                     initialFont: .score(size: size * 0.5)
                 )
             }
@@ -771,7 +773,7 @@ private struct CompetitionJudgesRing: View {
         let base = 44 * figure.scale
         let diameter = max(1, base + (big - base) * zoom)
         return PersonAvatar(name: fighter.name, photo: fighter.photo, size: diameter, isYou: fighter.isYou,
-                            isBot: fighter.isBot, initialFont: .score(size: diameter * 0.5))
+                            character: fighter.character, isBot: fighter.isBot, initialFont: .score(size: diameter * 0.5))
             .overlay { Circle().stroke(isYours ? Theme.youFill : Theme.ink.opacity(0.2), lineWidth: isYours ? 2 : 1) }
             .overlay { Circle().fill(Theme.beltWell.opacity(0.75 * Double(1 - figure.lit))) }
             .overlay(alignment: .bottom) {

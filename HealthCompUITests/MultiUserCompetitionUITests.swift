@@ -593,7 +593,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         let audit = XCUIAccessibilityAuditType.textClipped
             .union(.hitRegion)
             .union(.sufficientElementDescription)
-        launch(.practice)
+        launch(.practice, appearanceArguments: ["-healthcomp.coachCharactersBeta.enabled", "NO"])
         XCTAssertTrue(app.staticTexts["No matches yet"].waitForExistence(timeout: 8))
         XCTAssertTrue(
             app.staticTexts["Challenge someone to a 7-day match, or warm up against a pacer."].exists
@@ -608,12 +608,13 @@ final class MultiUserCompetitionUITests: XCTestCase {
         attachScreenshot("practice-sheet")
         try app.performAccessibilityAudit(for: audit)
         let beast = app.buttons["competition.practice.pace.beast"]
+        scrollToElement(beast)
         beast.tap()
         XCTAssertTrue(beast.isSelected)
         XCTAssertFalse(pacer.isSelected)
         app.buttons["competition.practice.start"].tap()
 
-        let card = sharingCard(state: "active", name: "Pacer")
+        let card = sharingCard(state: "active", name: "Beast")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertTrue(card.label.contains("Practice · Day 2 of 7"), card.label)
         expectation(
@@ -629,7 +630,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
 
         scrollToElement(card)
         card.tap()
-        XCTAssertTrue(app.navigationBars["Pacer"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Beast"].waitForExistence(timeout: 3))
         attachScreenshot("practice-match")
         XCTAssertTrue(moreMenu.waitForExistence(timeout: 3))
         moreMenu.tap()

@@ -44,3 +44,6 @@ Configuration/*.local.xcconfig
 .wrangler/
 node_modules/
 *.p8
+
+HealthComp/Resources/Characters/*
+!HealthComp/Resources/Characters/README.md

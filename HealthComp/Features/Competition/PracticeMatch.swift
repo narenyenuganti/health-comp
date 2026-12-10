@@ -32,12 +32,17 @@ struct PracticeShadowRival: Equatable, Identifiable, Sendable {
 }
 
 enum PracticeStartTarget: Equatable, Sendable {
-    case bot(OpponentDifficulty, metrics: CompetitionMetrics = .threeRings)
+    case bot(OpponentDifficulty, metrics: CompetitionMetrics = .threeRings, coaches: Bool = false)
     case shadow(PracticeShadowRival, metrics: CompetitionMetrics = .threeRings)
+
+    var coachName: String? {
+        guard case let .bot(difficulty, _, true) = self else { return nil }
+        return PracticeCharacter.roster(coaches: true).first { $0.id == difficulty }?.coach?.name
+    }
 
     var metrics: CompetitionMetrics {
         switch self {
-        case let .bot(_, metrics), let .shadow(_, metrics):
+        case let .bot(_, metrics, _), let .shadow(_, metrics):
             metrics.isEmpty ? .threeRings : metrics
         }
     }
@@ -167,7 +172,7 @@ enum PracticeMatch {
         let request: OpponentPlanGenerationRequest
         let chosenMetrics = target.metrics
         switch target {
-        case let .bot(difficulty, _):
+        case let .bot(difficulty, _, _):
             let baseline = baselineDailyPoints(
                 await readLastTwoWeeks(environment: environment, context: context)
             )
@@ -175,7 +180,8 @@ enum PracticeMatch {
                 seed: .random(in: .min ... .max),
                 generatorVersion: .v3,
                 difficulty: difficulty,
-                baselineDailyPoints: baseline
+                baselineDailyPoints: baseline,
+                opponentName: target.coachName
             )
         case let .shadow(rival, _):
             request = OpponentPlanGenerationRequest(

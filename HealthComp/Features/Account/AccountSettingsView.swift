@@ -152,6 +152,7 @@ struct AccountSettingsView: View {
     @AppStorage(AppAppearance.storageKey)
     private var appearance = AppAppearance.system
     @AppStorage(Sounds.enabledKey) private var soundsAreOn = true
+    @AppStorage(CoachCharactersBeta.enabledKey) private var coaches = false
     @AppStorage(SleepBeta.sourceKey) private var sleepSource = SleepSourcePreference.automatic.rawValue
     @AppStorage(CornerTimeoutStorage.untilKey) private var cornerTimeoutUntil: Double = 0
     @State private var challengeCodeItem: ChallengeCodeSheetItem?
@@ -528,6 +529,12 @@ struct AccountSettingsView: View {
                 }
             }
             .accessibilityIdentifier("account.sleep")
+
+            Toggle(isOn: $coaches) {
+                Label("Coach characters (Beta)", systemImage: "person.wave.2")
+            }
+            .tint(Theme.youFill)
+            .accessibilityIdentifier("account.coachCharacters.enabled")
 
             NavigationLink {
                 AccountPrivacyPage(

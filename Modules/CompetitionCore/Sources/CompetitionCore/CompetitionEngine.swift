@@ -45,7 +45,8 @@ public struct CompetitionEngine: Sendable {
             difficulty: request.difficulty,
             schedule: schedule,
             baselineDailyPoints: request.baselineDailyPoints,
-            shadowProfile: request.shadowProfile
+            shadowProfile: request.shadowProfile,
+            opponentName: request.opponentName
         )
         return event(
             for: competition,

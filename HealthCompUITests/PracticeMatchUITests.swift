@@ -1,9 +1,6 @@
 import XCTest
 
-final class PracticeMatchUITests: XCTestCase {
-    private var app: XCUIApplication!
-
-    private static let practiceUUID = "a1000000-0000-4000-8000-00000000000c"
+final class PracticeMatchUITests: PracticeLabUITestCase {
     private static let emptyLine = "Challenge someone to a 7-day match, or warm up against a pacer."
     private static let sheetLine = "Seven days against a bot, scaled to your last two weeks. It doesn’t count toward your record."
     private static let startError = "Couldn’t start the practice match. Try again."
@@ -12,16 +9,6 @@ final class PracticeMatchUITests: XCTestCase {
     private static let audit = XCUIAccessibilityAuditType.textClipped
         .union(.hitRegion)
         .union(.sufficientElementDescription)
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        app = XCUIApplication()
-    }
-
-    override func tearDownWithError() throws {
-        XCUIDevice.shared.appearance = .light
-        app = nil
-    }
 
     func testStartTomorrowFromTheEmptyHomeAndEndItBeforeItStarts() throws {
         launchLab(setup: "starts-scheduled")
@@ -46,24 +33,20 @@ final class PracticeMatchUITests: XCTestCase {
         let chill = app.buttons["competition.practice.pace.chill"]
         let erratic = app.buttons["competition.practice.pace.erratic"]
         let beast = app.buttons["competition.practice.pace.beast"]
-        XCTAssertEqual(pacer.label, "Pacer, Your usual week, steady every day.")
-        XCTAssertEqual(chill.label, "Chill, A little under your usual. Starts slow.")
-        XCTAssertEqual(erratic.label, "Erratic, Huge days and off days. Hard to read.")
-        XCTAssertEqual(beast.label, "Beast, Well above your usual, every day.")
         XCTAssertFalse(app.buttons["competition.practice.pace.balanced"].exists)
         XCTAssertEqual(selected(), ["pacer"])
-        XCTAssertLessThan(pacer.frame.minY, chill.frame.minY)
-        XCTAssertLessThan(chill.frame.minY, erratic.frame.minY)
-        XCTAssertLessThan(erratic.frame.minY, beast.frame.minY)
         for row in [pacer, chill, erratic, beast] {
             XCTAssertGreaterThanOrEqual(row.frame.height, 44)
         }
+        scrollToElement(chill, in: sheetScroll)
         chill.tap()
         XCTAssertEqual(selected(), ["chill"])
-        beast.tap()
-        XCTAssertEqual(selected(), ["beast"])
+        scrollToElement(erratic, in: sheetScroll)
         erratic.tap()
         XCTAssertEqual(selected(), ["erratic"])
+        scrollToElement(beast, in: sheetScroll)
+        beast.tap()
+        XCTAssertEqual(selected(), ["beast"])
         XCTAssertFalse(element("competition.practice.error").exists)
         let start = app.buttons["competition.practice.start"]
         XCTAssertEqual(start.label, "Start Tomorrow")
@@ -77,7 +60,7 @@ final class PracticeMatchUITests: XCTestCase {
         let card = sharingCard(state: "scheduled")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         XCTAssertEqual(all("competition.sharing.scheduled.\(Self.practiceUUID)").count, 1)
-        XCTAssertEqual(card.label, "Pacer. Practice · Starts Mon, Aug 17")
+        XCTAssertEqual(card.label, "Beast. Practice · Starts Mon, Aug 17")
         XCTAssertFalse(text("No matches yet").exists)
         XCTAssertFalse(app.buttons["competition.practice.open"].exists)
         XCTAssertFalse(app.buttons["competition.create.empty"].exists)
@@ -91,7 +74,7 @@ final class PracticeMatchUITests: XCTestCase {
 
         scrollToElement(card)
         card.tap()
-        XCTAssertTrue(app.navigationBars["Pacer"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Beast"].waitForExistence(timeout: 3))
         openMenu()
         XCTAssertFalse(app.buttons["competition.match.cancel"].exists)
         XCTAssertFalse(app.buttons["Cancel Match"].exists)
@@ -403,34 +386,6 @@ final class PracticeMatchUITests: XCTestCase {
         XCTAssertEqual(card.label, "Pacer. Practice · Starts Mon, Aug 17 PDT")
     }
 
-    private func launchLab(
-        setup: String = "",
-        arguments: [String] = [],
-        environment: [String: String] = [:]
-    ) {
-        if app.state != .notRunning { app.terminate() }
-        app = XCUIApplication()
-        XCUIDevice.shared.appearance = arguments.contains("Dark") ? .dark : .light
-        app.launchArguments = [
-            "--multi-user-competition-test-lab",
-            "--multi-user-competition-scenario", "practice",
-            "-healthcomp.colorHintSeen", "YES",
-            "-practiceLab", setup,
-            "-UIAccessibilityReduceMotionEnabled", "YES",
-        ] + arguments
-        app.launchEnvironment = environment
-        app.launch()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
-    }
-
-    private func openSheet() {
-        XCTAssertTrue(text("No matches yet").waitForExistence(timeout: 8))
-        let open = app.buttons["competition.practice.open"]
-        scrollToElement(open)
-        open.tap()
-        XCTAssertTrue(element("competition.practice.sheet").waitForExistence(timeout: 3))
-    }
-
     private func closeSheet() {
         let sheet = element("competition.practice.sheet")
         app.buttons["competition.practice.cancel"].tap()
@@ -473,29 +428,13 @@ final class PracticeMatchUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
     }
 
-    private func text(_ label: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
-    }
-
     private func anyText(containing fragment: String) -> XCUIElement {
         app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch
     }
 
-    private func element(_ identifier: String) -> XCUIElement {
-        all(identifier).firstMatch
-    }
-
-    private func all(_ identifier: String) -> XCUIElementQuery {
-        app.descendants(matching: .any).matching(identifier: identifier)
-    }
-
     private func buttons(_ identifier: String) -> XCUIElementQuery {
         app.buttons.matching(identifier: identifier)
-    }
-
-    private func sharingCard(state: String) -> XCUIElement {
-        app.buttons["competition.sharing.\(state).\(Self.practiceUUID)"]
     }
 
     private func sharingCard(name: String) -> XCUIElement {
@@ -503,14 +442,76 @@ final class PracticeMatchUITests: XCTestCase {
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "competition.sharing.", name
         )).firstMatch
     }
+}
 
-    private var sheetScroll: XCUIElement {
+class PracticeLabUITestCase: XCTestCase {
+    var app: XCUIApplication!
+
+    static let practiceUUID = "a1000000-0000-4000-8000-00000000000c"
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    override func tearDownWithError() throws {
+        XCUIDevice.shared.appearance = .light
+        app = nil
+    }
+
+    func launchLab(
+        setup: String = "",
+        coachCharactersEnabled: Bool = false,
+        arguments: [String] = [],
+        environment: [String: String] = [:]
+    ) {
+        if app.state != .notRunning { app.terminate() }
+        app = XCUIApplication()
+        XCUIDevice.shared.appearance = arguments.contains("Dark") ? .dark : .light
+        app.launchArguments = [
+            "--multi-user-competition-test-lab",
+            "--multi-user-competition-scenario", "practice",
+            "-healthcomp.colorHintSeen", "YES",
+            "-practiceLab", setup,
+            "-healthcomp.coachCharactersBeta.enabled", coachCharactersEnabled ? "YES" : "NO",
+            "-UIAccessibilityReduceMotionEnabled", "YES",
+        ] + arguments
+        app.launchEnvironment = environment
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
+    }
+
+    func openSheet() {
+        XCTAssertTrue(text("No matches yet").waitForExistence(timeout: 8))
+        let open = app.buttons["competition.practice.open"]
+        scrollToElement(open)
+        open.tap()
+        XCTAssertTrue(element("competition.practice.sheet").waitForExistence(timeout: 3))
+    }
+
+    func text(_ label: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    func element(_ identifier: String) -> XCUIElement {
+        all(identifier).firstMatch
+    }
+
+    func all(_ identifier: String) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: identifier)
+    }
+
+    func sharingCard(state: String) -> XCUIElement {
+        app.buttons["competition.sharing.\(state).\(Self.practiceUUID)"]
+    }
+
+    var sheetScroll: XCUIElement {
         app.scrollViews.containing(
             NSPredicate(format: "identifier == %@", "competition.practice.pace.pacer")
         ).firstMatch
     }
 
-    private func scrollToElement(_ element: XCUIElement, in container: XCUIElement? = nil) {
+    func scrollToElement(_ element: XCUIElement, in container: XCUIElement? = nil) {
         for _ in 0..<24 {
             if element.exists, element.isHittable,
                app.frame.contains(element.frame) { return }

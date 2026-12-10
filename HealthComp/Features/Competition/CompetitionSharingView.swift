@@ -640,10 +640,17 @@ struct CompetitionHeroCard: View {
     }
 
     private var statusLeading: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            titleText
-                .fixedSize(horizontal: false, vertical: true)
-            CompetitionMetricBadge(metrics: competition.metrics)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                titleText
+                    .fixedSize(horizontal: false, vertical: true)
+                CompetitionMetricBadge(metrics: competition.metrics)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                titleText
+                    .fixedSize(horizontal: false, vertical: true)
+                CompetitionMetricBadge(metrics: competition.metrics)
+            }
         }
     }
 
@@ -956,7 +963,8 @@ private struct CompetitionSharingRow: View {
             PersonAvatar(
                 name: competition.opponentDisplayName,
                 photo: competition.opponentProfileID,
-                size: badgeSize
+                size: badgeSize,
+                character: competition.practiceCharacter
             )
         }
     }
@@ -1158,7 +1166,8 @@ private struct CompetitionClosedChallengeRow: View {
                 PersonAvatar(
                     name: competition.opponentDisplayName,
                     photo: competition.opponentProfileID,
-                    size: badgeSize
+                    size: badgeSize,
+                    character: competition.practiceCharacter
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(text?.title ?? competition.opponentDisplayName)
