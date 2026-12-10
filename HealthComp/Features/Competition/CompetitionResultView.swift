@@ -34,6 +34,7 @@ struct CompetitionResultView: View {
     private var reactionsSeen = CompetitionReactionsSeen()
     @AppStorage(CompetitionMotionSeen.storageKey)
     private var motionSeen = CompetitionMotionSeen()
+    @AppStorage(CoachCharactersBeta.enabledKey) private var coaches = false
 
     var body: some View {
         ScrollView {
@@ -54,6 +55,11 @@ struct CompetitionResultView: View {
                     summaryLine
                 }
                 .verdictBeat(1, shown: isShown)
+
+                if coaches, let character = competition.practiceCharacter, let line = competition.resultPracticeLine {
+                    practiceCoachLine(character: character, line: line)
+                        .verdictBeat(2, shown: isShown)
+                }
 
                 if let text = beltText {
                     beltBanner(text)
@@ -240,6 +246,7 @@ struct CompetitionResultView: View {
             reactions?.failed.contains(.result) == true,
             competition.receivedReaction(.result) != nil,
             isArchived,
+            coaches && competition.resultPracticeLine != nil,
         ]
     }
 
@@ -364,7 +371,8 @@ struct CompetitionResultView: View {
             avatar: PersonAvatar(
                 name: competition.opponentDisplayName,
                 photo: competition.opponentProfileID,
-                size: 40
+                size: 40,
+                character: competition.practiceCharacter
             ),
             points: competition.opponentPoints,
             fractionDigits: digits,
@@ -400,6 +408,18 @@ struct CompetitionResultView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("competition.result.summary")
         }
+    }
+
+    private func practiceCoachLine(character: PracticeCharacter, line: PracticeLine) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            PersonAvatar(name: character.name, size: 36, character: character)
+            PracticeVoiceBubble(line: line.text, url: line.url, heardKey: "\(competition.id.rawValue.uuidString).result")
+                .accessibilityIdentifier("practice.opponent.line")
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var weekCard: some View {

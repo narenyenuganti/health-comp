@@ -542,6 +542,7 @@ public struct OpponentPlanGenerationRequest: Codable, Equatable, Sendable {
     public let generatorVersion: OpponentGeneratorVersion
     public let difficulty: OpponentDifficulty
     public let baselineDailyPoints: Int?
+    public let opponentName: String?
     public let shadowProfile: OpponentShadowProfile?
 
     public init(
@@ -549,12 +550,14 @@ public struct OpponentPlanGenerationRequest: Codable, Equatable, Sendable {
         generatorVersion: OpponentGeneratorVersion,
         difficulty: OpponentDifficulty,
         baselineDailyPoints: Int? = nil,
-        shadowProfile: OpponentShadowProfile? = nil
+        shadowProfile: OpponentShadowProfile? = nil,
+        opponentName: String? = nil
     ) {
         self.seed = seed
         self.generatorVersion = generatorVersion
         self.difficulty = difficulty
         self.baselineDailyPoints = baselineDailyPoints
+        self.opponentName = opponentName
         self.shadowProfile = shadowProfile
     }
 }
@@ -566,7 +569,8 @@ public enum OpponentPlanGenerator {
         difficulty: OpponentDifficulty,
         schedule: CompetitionSchedule,
         baselineDailyPoints: Int? = nil,
-        shadowProfile: OpponentShadowProfile? = nil
+        shadowProfile: OpponentShadowProfile? = nil,
+        opponentName: String? = nil
     ) throws -> OpponentPlan {
         let policy: OpponentDifficultyV1Policy
         switch generatorVersion {
@@ -596,7 +600,8 @@ public enum OpponentPlanGenerator {
                 seed: seed,
                 difficulty: difficulty,
                 schedule: schedule,
-                baselineDailyPoints: baselineDailyPoints
+                baselineDailyPoints: baselineDailyPoints,
+                opponentName: opponentName
             )
         case .v4:
             return try shadowWeekPlan(
@@ -691,7 +696,8 @@ public enum OpponentPlanGenerator {
         seed: UInt64,
         difficulty: OpponentDifficulty,
         schedule: CompetitionSchedule,
-        baselineDailyPoints: Int?
+        baselineDailyPoints: Int?,
+        opponentName: String?
     ) throws -> OpponentPlan {
         guard let mode = difficulty.botMode else {
             throw OpponentPlanError.invalidDifficultyPolicy(dayOrdinal: 1)
@@ -740,7 +746,8 @@ public enum OpponentPlanGenerator {
             seed: seed,
             difficulty: difficulty,
             schedule: schedule,
-            days: days
+            days: days,
+            opponentName: opponentName
         )
     }
 

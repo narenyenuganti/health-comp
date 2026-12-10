@@ -9,6 +9,21 @@ final class OpponentPlanTests: XCTestCase {
         UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
     )
 
+    func testBotNameRoundTripsAndPreservesScores() throws {
+        let week = try schedule()
+        let old = try OpponentPlanGenerator.generate(
+            seed: 42, generatorVersion: .v3, difficulty: .beast, schedule: week, baselineDailyPoints: 300
+        )
+        let named = try OpponentPlanGenerator.generate(
+            seed: 42, generatorVersion: .v3, difficulty: .beast, schedule: week,
+            baselineDailyPoints: 300, opponentName: "Coach Greg"
+        )
+        XCTAssertNil(old.opponentName)
+        XCTAssertEqual(old.days, named.days)
+        XCTAssertEqual(named.opponentName, "Coach Greg")
+        XCTAssertEqual(try JSONDecoder().decode(OpponentPlan.self, from: JSONEncoder().encode(named)), named)
+    }
+
     func testSHA256MatchesStandardVectors() {
         XCTAssertEqual(
             SHA256Digest.hexDigest(Data()),

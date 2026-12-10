@@ -33,6 +33,11 @@ targets:
     platform: iOS
     sources:
       - path: HealthComp
+        excludes:
+          - Resources/Characters
+      - path: HealthComp/Resources/Characters
+        type: folder
+        buildPhase: resources
     info:
       path: HealthComp/Resources/Info.plist
       properties:

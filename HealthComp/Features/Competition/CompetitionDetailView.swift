@@ -76,6 +76,9 @@ struct CompetitionDetailView: View {
     @State private var clappedDay: Int?
     @AppStorage(CornerTimeoutStorage.untilKey) private var cornerTimeoutUntil: Double = 0
     @Environment(\.profilePhotos) private var photos
+#if DEBUG
+    @Environment(\.practiceLabAdvanceDay) private var practiceLabAdvanceDay
+#endif
 
     private static let stripAnchorID = "competition.weekStrip"
 
@@ -225,6 +228,16 @@ struct CompetitionDetailView: View {
                         .disabled(cancelMatch.isInFlight)
                         .accessibilityIdentifier("competition.match.cancel")
                     }
+#if DEBUG
+                    if let practiceLabAdvanceDay, competition.isPractice, isLivePractice {
+                        Button {
+                            practiceLabAdvanceDay()
+                        } label: {
+                            Label("Next Day (Test Lab)", systemImage: "forward.fill")
+                        }
+                        .accessibilityIdentifier("competition.practice.nextDay")
+                    }
+#endif
                     if endPractice != nil {
                         Button(role: .destructive) {
                             showsEndPracticeConfirmation = true
@@ -518,6 +531,15 @@ struct CompetitionDetailView: View {
             )
         }
     }
+
+#if DEBUG
+    private var isLivePractice: Bool {
+        switch competition.lifecycle {
+        case .active, .endsToday: true
+        default: false
+        }
+    }
+#endif
 
     private var isTodayPausedOrResting: Bool {
         if CornerTimeoutStorage.isActive(
@@ -1200,6 +1222,7 @@ private struct CompetitionScoreboardPanel: View {
     let isProvisional: Bool
     let isMuted: Bool
 
+    @AppStorage(CoachCharactersBeta.enabledKey) private var coaches = false
     @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 56
     @ScaledMetric(relativeTo: .headline) private var avatarSize: CGFloat = 28
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1213,6 +1236,13 @@ private struct CompetitionScoreboardPanel: View {
                 if competitionShouldShowScores(competition.lifecycle) {
                     VStack(alignment: .leading, spacing: 16) {
                         scoreboard
+                        if coaches, let line = competition.dailyPracticeLine {
+                            PracticeVoiceBubble(
+                                line: line.text, url: line.url,
+                                heardKey: "\(competition.id.rawValue.uuidString).day.\(competition.practiceDayIndex)"
+                            )
+                            .accessibilityIdentifier("practice.opponent.line")
+                        }
                         ZStack {
                             if isProvisional {
                                 CompetitionProvisionalTag()
@@ -1320,7 +1350,8 @@ private struct CompetitionScoreboardPanel: View {
             avatar: PersonAvatar(
                 name: competition.opponentDisplayName,
                 photo: competition.opponentProfileID,
-                size: avatarSize
+                size: avatarSize,
+                character: competition.practiceCharacter
             ),
             today: todayDay?.opponentRevealedPoints,
             total: competition.opponentPoints,

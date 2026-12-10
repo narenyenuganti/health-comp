@@ -114,9 +114,17 @@ struct MultiUserCompetitionTestLabRootView: View {
         }
     }()
 
+    private static let resetCoachPreferences: Void = {
+        UserDefaults.standard.removeObject(forKey: PracticeVoiceHistory.storageKey)
+        if ProcessInfo.processInfo.arguments.contains("--reset-coach-characters-beta") {
+            UserDefaults.standard.set(false, forKey: CoachCharactersBeta.enabledKey)
+        }
+    }()
+
     init(configuration: MultiUserCompetitionTestLabConfiguration) {
         self.configuration = configuration
         _ = Self.resetDismissedChallenges
+        _ = Self.resetCoachPreferences
     }
 
     var body: some View {
@@ -1281,9 +1289,10 @@ private final class FriendsPracticeLabState: @unchecked Sendable {
         try? await Task.sleep(for: .milliseconds(80))
         lock.withLock {
             switch target {
-            case let .bot(difficulty, metrics):
+            case let .bot(difficulty, metrics, _):
                 var created = MultiUserCompetitionTestLabFixtures.practiceScheduledPresentation(
-                    difficulty: difficulty
+                    difficulty: difficulty,
+                    opponentName: target.coachName
                 )
                 created.metrics = metrics
                 practice = created
@@ -1870,8 +1879,32 @@ private final class MultiUserCompetitionReactionsTestLabServer: @unchecked Senda
     }
 }
 
+struct PracticeLabAdvanceDayAction: Equatable {
+    let id: UUID
+    private let perform: () -> Void
+
+    init(id: UUID = UUID(), perform: @escaping () -> Void) {
+        self.id = id
+        self.perform = perform
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func callAsFunction() {
+        perform()
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var practiceLabAdvanceDay: PracticeLabAdvanceDayAction?
+}
+
 private struct MultiUserCompetitionPracticeTestLabView: View {
     @State private var store: StoreOf<MainTabFeature>
+    @State private var accountStore: StoreOf<AccountFeature>
+    @State private var advanceDayAction: PracticeLabAdvanceDayAction
 
     init() {
         let hub = LocalCompetitionPublicationHub()
@@ -1884,10 +1917,16 @@ private struct MultiUserCompetitionPracticeTestLabView: View {
                     rawValue: defaults.string(forKey: "practiceLab") ?? ""
                 ) ?? .empty,
             failedStarts: defaults.integer(forKey: "practiceLabFailStarts"),
-            failedEnds: defaults.integer(forKey: "practiceLabFailEnds")
+            failedEnds: defaults.integer(forKey: "practiceLabFailEnds"),
+            startsAtDayOne: defaults.bool(forKey: "practiceLabWeek")
         )
         let asksNotifications = defaults.bool(forKey: "practiceLabNotifications")
-        _store = State(initialValue: Store(initialState: MainTabFeature.State()) {
+        var state = MainTabFeature.State()
+        state.competition.ownProfile = AuthenticatedProfile(
+            id: MultiUserCompetitionTestLabFixtures.ownProfileID,
+            displayName: "Beta Alice"
+        )
+        _store = State(initialValue: Store(initialState: state) {
             MainTabFeature()
         } withDependencies: {
             $0.competitionClient = CompetitionClient(
@@ -1909,8 +1948,18 @@ private struct MultiUserCompetitionPracticeTestLabView: View {
                 },
                 waitUntil: { _ in },
                 stop: { hub.finish() },
-                startPractice: { _ in await server.start() }
+                loadBlockedProfiles: { [] },
+                getFriendSettings: {
+                    FriendSettings(username: "beta_alice", showInSearch: true, challengePolicy: .friendsAndLink)
+                },
+                loadChallengeLinkCode: {
+                    CompetitionChallengeLinkCode(rawValue: MultiUserCompetitionTestLabFixtures.ownLinkCode)!
+                },
+                startPractice: { await server.start($0) }
             )
+            $0.competitionInviteLinkClient.makeChallengeLink = {
+                URL(string: "https://invites.ui.healthcomp.test/c/\($0.rawValue)")
+            }
             $0.competitionClient.readTodayActivity = {
                 try ActivitySnapshot(
                     moveMode: .activeEnergyKilocalories,
@@ -1936,10 +1985,21 @@ private struct MultiUserCompetitionPracticeTestLabView: View {
                 : .inert
             $0.date = .constant(MultiUserCompetitionTestLabFixtures.labNow)
         })
+        _accountStore = State(initialValue: Store(
+            initialState: AccountFeature.State(mode: .authenticated, displayName: "Beta Alice")
+        ) {
+            AccountFeature()
+        } withDependencies: {
+            $0.authenticationClient = .testValue
+        })
+        _advanceDayAction = State(initialValue: PracticeLabAdvanceDayAction {
+            server.advanceDay()
+        })
     }
 
     var body: some View {
-        MainTabView(store: store)
+        AuthenticatedRootView(mainStore: store, accountStore: accountStore)
+            .environment(\.practiceLabAdvanceDay, advanceDayAction)
             .accessibilityIdentifier("multiuser.practice.root")
     }
 }
@@ -1962,6 +2022,7 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
     private typealias Fixtures = MultiUserCompetitionTestLabFixtures
     private let hub: LocalCompetitionPublicationHub
     private let setup: Setup
+    private let startsAtDayOne: Bool
     private var others: [LocalCompetitionPresentation]
     private let lock = NSLock()
     private var revision: UInt64 = 0
@@ -1969,10 +2030,18 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
     private var failedStarts: Int
     private var failedEnds: Int
     private var rejected: CompetitionID?
+    private var currentEvaluatedAt: Date = Fixtures.labNow
 
-    init(hub: LocalCompetitionPublicationHub, setup: Setup, failedStarts: Int, failedEnds: Int) {
+    init(
+        hub: LocalCompetitionPublicationHub,
+        setup: Setup,
+        failedStarts: Int,
+        failedEnds: Int,
+        startsAtDayOne: Bool = false
+    ) {
         self.hub = hub
         self.setup = setup
+        self.startsAtDayOne = startsAtDayOne
         self.failedStarts = failedStarts
         self.failedEnds = failedEnds
         let real = Fixtures.publication(archivedIDs: [Fixtures.archivedID]).dashboard.competitions
@@ -2006,15 +2075,16 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
 
     @discardableResult
     func publish() -> LocalCompetitionPublication {
-        let (next, competitions, issues) = lock.withLock {
-            () -> (UInt64, [LocalCompetitionPresentation], [LocalCompetitionClientIssue]) in
+        let (next, competitions, issues, now) = lock.withLock {
+            () -> (UInt64, [LocalCompetitionPresentation], [LocalCompetitionClientIssue], Date) in
             revision += 1
             return (
                 revision,
                 ([practice].compactMap { $0 } + others).sorted {
                     $0.id.rawValue.uuidString < $1.id.rawValue.uuidString
                 },
-                rejected.map { [.commandRejected($0)] } ?? []
+                rejected.map { [.commandRejected($0)] } ?? [],
+                currentEvaluatedAt
             )
         }
         let publication = LocalCompetitionPublication(
@@ -2025,7 +2095,7 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
                 issues: issues,
                 hiddenTerminalCompetitionCount: 0
             ),
-            evaluatedAt: Fixtures.labNow,
+            evaluatedAt: now,
             timeZoneIdentifier: "America/Los_Angeles",
             source: .remoteParticipants
         )
@@ -2033,7 +2103,7 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
         return publication
     }
 
-    func start() async -> LocalCompetitionPublication {
+    func start(_ target: PracticeStartTarget) async -> LocalCompetitionPublication {
         try? await Task.sleep(for: .milliseconds(80))
         lock.withLock {
             if failedStarts > 0 {
@@ -2041,12 +2111,61 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
                 rejected = PracticeMatch.startCommandID
             } else {
                 rejected = nil
-                practice = setup == .startsScheduled
-                    ? Fixtures.practiceScheduledPresentation()
-                    : Fixtures.practicePresentation()
+                let name: String
+                switch target {
+                case let .bot(difficulty, _, _):
+                    name = target.coachName ?? PracticeMatch.opponentDisplayName(for: difficulty)
+                case let .shadow(rival, _):
+                    name = rival.shadowDisplayName
+                }
+                var created: LocalCompetitionPresentation
+                if setup == .startsScheduled {
+                    currentEvaluatedAt = Fixtures.labNow
+                    created = Fixtures.practiceScheduledPresentation(opponentName: name)
+                } else if startsAtDayOne {
+                    currentEvaluatedAt = Fixtures.practiceWeekDate(day: 1)
+                    created = Fixtures.practiceWeekPresentation(day: 1, opponentName: name)
+                } else {
+                    currentEvaluatedAt = Fixtures.labNow
+                    created = Fixtures.practicePresentation(opponentName: name)
+                }
+                created.metrics = target.metrics
+                practice = created
             }
         }
         return publish()
+    }
+
+    func advanceDay() {
+        let shouldPublish = lock.withLock { () -> Bool in
+            guard let current = practice else { return false }
+            let currentDay: Int
+            switch current.lifecycle {
+            case let .active(dayOrdinal):
+                currentDay = dayOrdinal
+            case .endsToday:
+                currentDay = 7
+            default:
+                return false
+            }
+            let name = current.opponentDisplayName
+            let metrics = current.metrics
+            var next: LocalCompetitionPresentation
+            if currentDay < 7 {
+                let nextDay = currentDay + 1
+                currentEvaluatedAt = Fixtures.practiceWeekDate(day: nextDay)
+                next = Fixtures.practiceWeekPresentation(day: nextDay, opponentName: name)
+            } else {
+                currentEvaluatedAt = Fixtures.practiceWeekCompletedDate
+                next = Fixtures.practiceWeekResultPresentation(opponentName: name)
+            }
+            next.metrics = metrics
+            practice = next
+            return true
+        }
+        if shouldPublish {
+            publish()
+        }
     }
 
     func delete(_ id: CompetitionID) async -> LocalCompetitionPublication {
@@ -2057,7 +2176,10 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
                 rejected = id
             } else {
                 rejected = nil
-                if practice?.id == id { practice = nil }
+                if practice?.id == id {
+                    practice = nil
+                    currentEvaluatedAt = Fixtures.labNow
+                }
             }
         }
         return publish()
@@ -3149,12 +3271,146 @@ enum MultiUserCompetitionTestLabFixtures {
         UUID(uuidString: "A1000000-0000-4000-8000-00000000000C")!
     )
 
-    static func practicePresentation() -> LocalCompetitionPresentation {
+    static let practiceWeekOwnerDaily: [Double] = [310, 490, 560, 210, 250, 360, 540]
+    static let practiceWeekOpponentDaily: [Double] = [300, 340, 330, 570, 500, 370, 280]
+
+    static func practiceWeekDate(day: Int) -> Date {
+        labNow.addingTimeInterval(Double(max(1, min(7, day)) - 1) * 86_400 + 14 * 3_600)
+    }
+
+    static var practiceWeekCompletedDate: Date {
+        labNow.addingTimeInterval(7 * 86_400 + 9 * 3_600)
+    }
+
+    private static func practiceWeekRingSplit(_ points: Double) -> [Double] {
+        let move = min(200, (points * 0.36).rounded())
+        let exercise = min(200, (points * 0.34).rounded())
+        let stand = max(0, points - move - exercise)
+        return [move, exercise, stand]
+    }
+
+    private static func practiceWeekSnapshot(_ points: Double) -> ActivitySnapshot {
+        let rings = practiceWeekRingSplit(points)
+        return ActivitySnapshot(
+            moveMode: .activeEnergyKilocalories,
+            standMode: .standHours,
+            move: try! ActivityRingReading(value: (rings[0] * 5).rounded(), goal: 500),
+            exercise: try! ActivityRingReading(value: (rings[1] * 0.3).rounded(), goal: 30),
+            standOrRoll: try! ActivityRingReading(value: (rings[2] * 0.12).rounded(), goal: 12),
+            pauseState: .running
+        )
+    }
+
+    static func practiceWeekPresentation(
+        day: Int,
+        opponentName: String = PracticeMatch.opponentDisplayName
+    ) -> LocalCompetitionPresentation {
+        let clamped = max(1, min(7, day))
+        let schedule = schedule(startDay: 16)
+        let window = try! schedule.calendar.sevenDayWindow(startingOn: schedule.startDay)
+        let days = window.enumerated().map { offset, competitionDay -> LocalCompetitionDayPresentation in
+            if offset < clamped {
+                let ownerPoints = practiceWeekOwnerDaily[offset]
+                let opponentPoints = practiceWeekOpponentDaily[offset]
+                let snap = practiceWeekSnapshot(ownerPoints)
+                var row = LocalCompetitionDayPresentation(
+                    day: competitionDay,
+                    ordinal: offset + 1,
+                    ownerAcceptedPoints: ownerPoints,
+                    ownerLatestAvailability: .observed,
+                    opponentRevealedPoints: opponentPoints,
+                    ownerAcceptedSnapshot: snap,
+                    ownerLatestSnapshot: snap,
+                    scoringPolicy: .healthKitCompatibility
+                )
+                row.ownerRingPoints = practiceWeekRingSplit(ownerPoints)
+                row.opponentRingPoints = practiceWeekRingSplit(opponentPoints)
+                return row
+            }
+            return LocalCompetitionDayPresentation(
+                day: competitionDay,
+                ordinal: offset + 1,
+                ownerAcceptedPoints: nil,
+                ownerLatestAvailability: .notYetOccurred,
+                opponentRevealedPoints: nil,
+                scoringPolicy: .healthKitCompatibility
+            )
+        }
+        let userPoints = practiceWeekOwnerDaily.prefix(clamped).reduce(0, +)
+        let opponentPoints = practiceWeekOpponentDaily.prefix(clamped).reduce(0, +)
+        return presentation(
+            id: practiceID,
+            opponentName: opponentName,
+            lifecycle: clamped == 7 ? .endsToday : .active(dayOrdinal: clamped),
+            userPoints: userPoints,
+            opponentPoints: opponentPoints,
+            days: days,
+            currentDayOrdinal: clamped,
+            terminal: nil,
+            startDay: 16,
+            opponentIdentity: PracticeMatch.opponentIdentity,
+            now: practiceWeekDate(day: clamped)
+        )
+    }
+
+    static func practiceWeekResultPresentation(
+        opponentName: String = PracticeMatch.opponentDisplayName
+    ) -> LocalCompetitionPresentation {
+        let schedule = schedule(startDay: 16)
+        let window = try! schedule.calendar.sevenDayWindow(startingOn: schedule.startDay)
+        let days = window.enumerated().map { offset, competitionDay -> LocalCompetitionDayPresentation in
+            let ownerPoints = practiceWeekOwnerDaily[offset]
+            let opponentPoints = practiceWeekOpponentDaily[offset]
+            let snap = practiceWeekSnapshot(ownerPoints)
+            var row = LocalCompetitionDayPresentation(
+                day: competitionDay,
+                ordinal: offset + 1,
+                ownerAcceptedPoints: ownerPoints,
+                ownerLatestAvailability: .observed,
+                opponentRevealedPoints: opponentPoints,
+                ownerAcceptedSnapshot: snap,
+                ownerLatestSnapshot: snap,
+                scoringPolicy: .healthKitCompatibility
+            )
+            row.ownerRingPoints = practiceWeekRingSplit(ownerPoints)
+            row.opponentRingPoints = practiceWeekRingSplit(opponentPoints)
+            return row
+        }
+        let userPoints = practiceWeekOwnerDaily.reduce(0, +)
+        let opponentPoints = practiceWeekOpponentDaily.reduce(0, +)
+        let completedAt = practiceWeekCompletedDate
+        let terminal = LocalCompetitionTerminalPresentation(
+            userPoints: userPoints,
+            opponentPoints: opponentPoints,
+            outcome: .win,
+            basis: .stableAcrossPostBoundaryReads,
+            completedAt: completedAt
+        )
+        return presentation(
+            id: practiceID,
+            opponentName: opponentName,
+            lifecycle: .completed(
+                outcome: .win,
+                basis: .stableAcrossPostBoundaryReads,
+                completedAt: completedAt
+            ),
+            userPoints: userPoints,
+            opponentPoints: opponentPoints,
+            days: days,
+            currentDayOrdinal: nil,
+            terminal: terminal,
+            startDay: 16,
+            opponentIdentity: PracticeMatch.opponentIdentity,
+            now: completedAt
+        )
+    }
+
+    static func practicePresentation(opponentName: String = PracticeMatch.opponentDisplayName) -> LocalCompetitionPresentation {
         let schedule = schedule(startDay: 15)
         let days = try! schedule.calendar.sevenDayWindow(startingOn: schedule.startDay)
         return presentation(
             id: practiceID,
-            opponentName: PracticeMatch.opponentDisplayName,
+            opponentName: opponentName,
             lifecycle: .active(dayOrdinal: 2),
             userPoints: 486,
             opponentPoints: 452,

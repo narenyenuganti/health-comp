@@ -195,7 +195,9 @@ final class ChallengeFriendUITests: XCTestCase {
     }
 
     func testDuelOffersPlayingABotAndBackReturnsToThePicker() throws {
-        launch(.challengeFriend, arguments: ["-UIAccessibilityReduceMotionEnabled", "YES"])
+        launch(.challengeFriend, arguments: [
+            "-UIAccessibilityReduceMotionEnabled", "YES", "-healthcomp.coachCharactersBeta.enabled", "NO",
+        ])
         XCTAssertTrue(waitUntil(5) { self.app.buttons["friends.open"].label == "Friends, 1 request" })
         let plus = app.buttons["competition.create.open"]
         XCTAssertTrue(plus.waitForExistence(timeout: 5))
@@ -212,7 +214,7 @@ final class ChallengeFriendUITests: XCTestCase {
         reveal(botRow)
         XCTAssertTrue(botRow.isEnabled)
         XCTAssertTrue(botRow.label.contains("Play a Bot"), botRow.label)
-        XCTAssertTrue(botRow.label.contains("Practice · Pacer, Chill, Erratic, Beast or Shadow"), botRow.label)
+        XCTAssertTrue(botRow.label.contains("Practice · Chill, Pacer, Erratic, Beast or Shadow"), botRow.label)
 
         botRow.tap()
         let backButton = app.buttons["competition.create.back"]
@@ -221,7 +223,7 @@ final class ChallengeFriendUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts["Seven days against a bot, scaled to your last two weeks. It doesn’t count toward your record."].exists
         )
-        for mode in ["pacer", "chill", "erratic", "beast", "shadow"] {
+        for mode in ["chill", "pacer", "erratic", "beast", "shadow"] {
             XCTAssertTrue(app.buttons["competition.practice.pace.\(mode)"].exists, mode)
         }
         XCTAssertTrue(app.buttons["competition.practice.pace.pacer"].isSelected)
@@ -233,7 +235,9 @@ final class ChallengeFriendUITests: XCTestCase {
     }
 
     func testStartingABotFromDuelShowsOnHomeDimsTheRowAndCanEndPractice() {
-        launch(.challengeFriend, arguments: ["-UIAccessibilityReduceMotionEnabled", "YES"])
+        launch(.challengeFriend, arguments: [
+            "-UIAccessibilityReduceMotionEnabled", "YES", "-healthcomp.coachCharactersBeta.enabled", "NO",
+        ])
         openSheet()
         let botRow = app.buttons["competition.create.bot"]
         reveal(botRow)
@@ -241,6 +245,7 @@ final class ChallengeFriendUITests: XCTestCase {
 
         let beast = app.buttons["competition.practice.pace.beast"]
         XCTAssertTrue(beast.waitForExistence(timeout: 3))
+        reveal(beast)
         beast.tap()
         XCTAssertTrue(beast.isSelected)
         app.buttons["competition.practice.start"].tap()
@@ -388,6 +393,15 @@ final class ChallengeFriendUITests: XCTestCase {
         reopenMenu { menuItem("friends.menu.add").exists }
         XCTAssertTrue(menuItem("friends.menu.add").exists)
         XCTAssertFalse(menuItem("friends.menu.remove").exists)
+    }
+
+    func testAccountShowsCoachCharactersBetaSwitch() {
+        launch(.challengeFriend, arguments: ["-healthcomp.coachCharactersBeta.enabled", "NO"])
+        openAccount()
+        let toggle = app.switches["account.coachCharacters.enabled"].firstMatch
+        scrollTo(toggle)
+        XCTAssertTrue(toggle.exists)
+        XCTAssertTrue(toggle.label.contains("Coach characters (Beta)"), toggle.label)
     }
 
     func testBlockFromAFriendsPageThenSeeThemInAccount() {

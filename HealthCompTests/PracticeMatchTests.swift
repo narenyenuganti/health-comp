@@ -6,6 +6,16 @@ final class PracticeMatchTests: XCTestCase {
     private let calendar = try! CompetitionCalendar(timeZoneIdentifier: "UTC")
     private let startedAt = Date(timeIntervalSince1970: 1_777_636_800)
 
+    func testVoiceHistoryRemembersEachOccurrenceOnce() throws {
+        var history = PracticeVoiceHistory()
+        for key in ["match.day.0", "match.day.0", "match.result", "jeff_s_tier"] {
+            history.keys.insert(key)
+        }
+        let restored = try XCTUnwrap(PracticeVoiceHistory(rawValue: history.rawValue))
+        XCTAssertEqual(restored.keys, ["match.day.0", "match.result", "jeff_s_tier"])
+        XCTAssertFalse(restored.keys.contains("match.day.1"))
+    }
+
     func testBaselineAveragesScoredDaysOverTwoWeeks() throws {
         let first = try read(startingDaysBefore: 14, points: [100, 200, 300, 400, 500, 600, nil])
         let second = try read(startingDaysBefore: 7, points: [nil, nil, 250, 350, nil, nil, nil])
@@ -69,6 +79,19 @@ final class PracticeMatchTests: XCTestCase {
         )
         let old = try await presentation(runtime, environment)
         XCTAssertEqual(old.opponentDisplayName, "Pacer")
+    }
+
+    func testCoachSelectionKeepsTheChosenFighterInTheJournal() async throws {
+        for (mode, name) in [
+            (OpponentDifficulty.chill, "Mr Mike"), (.pacer, "Jeff Nippahd"),
+            (.erratic, "Erratic"), (.beast, "Coach Greg"),
+        ] {
+            let (runtime, environment, _) = try makeRuntime(dailyPoints: 300)
+            _ = try await PracticeMatch.start(.bot(mode, coaches: true), runtime: runtime, environment: environment)
+            let shown = try await presentation(runtime, environment)
+            XCTAssertEqual(shown.opponentDisplayName, name)
+            XCTAssertEqual(shown.practiceCharacter?.coach?.name, mode == .erratic ? nil : name)
+        }
     }
 
     func testStartRefusesWhileAPracticeIsUnderwayAndReplacesAFinishedOne() async throws {
