@@ -557,7 +557,8 @@ struct CompetitionDetailView: View {
     @ViewBuilder
     private var liveNudge: some View {
         switch competition.lifecycle {
-        case .active, .endsToday where !isTodayPausedOrResting: nudgeControl
+        case .active, .endsToday:
+            if !isTodayPausedOrResting { nudgeControl }
         default: EmptyView()
         }
     }
@@ -700,7 +701,6 @@ struct CompetitionDetailView: View {
         if let panel = competitionRingPanel(day, locale: locale) {
             ActivityRingsView(
                 panel: panel,
-                opponentName: competition.opponentDisplayName,
                 hourlyPace: hourlyPace,
                 isToday: day.ordinal == competition.currentDayOrdinal,
                 openNight: competition.isSleepMatch ? { drawer = .night(day.ordinal) } : nil
