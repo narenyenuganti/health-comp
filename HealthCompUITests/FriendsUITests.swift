@@ -200,7 +200,10 @@ final class FriendsUITests: XCTestCase {
         launch(.friends)
         let hero = app.buttons[Self.mayaHero]
         XCTAssertTrue(hero.waitForExistence(timeout: 5))
-        hero.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.18)).tap()
+        hero.tap()
+        let theirs = element("competition.scoreHeader.alex")
+        XCTAssertTrue(theirs.waitForExistence(timeout: 5))
+        theirs.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.1)).tap()
         XCTAssertTrue(element("friends.person").waitForExistence(timeout: 5))
         XCTAssertEqual(element("friends.person.name").label, "Maya Chen")
         XCTAssertTrue(element("friends.person.prize").exists, "The belt is on offer")
@@ -208,8 +211,9 @@ final class FriendsUITests: XCTestCase {
         shot("profile-first-match")
         back()
 
-        XCTAssertTrue(hero.waitForExistence(timeout: 5))
-        hero.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.18)).tap()
+        let yours = element("competition.scoreHeader.naren")
+        XCTAssertTrue(yours.waitForExistence(timeout: 5))
+        yours.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
         XCTAssertTrue(element("competition.ownProfile").waitForExistence(timeout: 5))
         XCTAssertEqual(element("competition.ownProfile.record").label, "1–0")
         let share = app.switches["competition.ownProfile.share"]
@@ -220,9 +224,7 @@ final class FriendsUITests: XCTestCase {
         shot("profile-you")
         back()
 
-        XCTAssertTrue(hero.waitForExistence(timeout: 5))
-        hero.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
-        XCTAssertTrue(element("competition.scoreHeader.alex").waitForExistence(timeout: 5))
+        XCTAssertTrue(theirs.waitForExistence(timeout: 5))
     }
 
     func testProfilesFromFriendsAtTheLargestText() throws {
