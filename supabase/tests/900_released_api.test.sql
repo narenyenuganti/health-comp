@@ -1,4 +1,4 @@
--- Callable catalogue for build 1.0.9 (9).
+-- Callable catalogue for build 1.0.10 (10).
 begin;
 
 set local role postgres;
@@ -110,7 +110,7 @@ select is_empty($released$
         and array(select split_part(x, ' ', 1) from unnest(c.required) x)
           <@ array(select split_part(x, ' ', 1) from unnest(r.args) x)) <> 1
 $released$,
-  'builds up to 1.0.9 (9) can still call every function they shipped with; if not, keep the old function and add the change as optional arguments or a new overload');
+  'builds up to 1.0.10 (10) can still call every function they shipped with; if not, keep the old function and add the change as optional arguments or a new overload');
 
 select * from finish();
 rollback;
