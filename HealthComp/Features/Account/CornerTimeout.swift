@@ -80,24 +80,15 @@ enum CornerTimeoutStorage {
 }
 
 struct CompetitionPausedRingsBanner: View {
-    var opponentName: String? = nil
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("RINGS PAUSED IN APPLE FITNESS")
                 .themeLabel(tracking: 1.0)
                 .foregroundStyle(Theme.youFill)
-            Text("Today scores 0 while paused")
+            Text("Resume ring tracking in Apple Fitness.")
                 .font(.headline)
                 .foregroundStyle(Theme.onInk)
-            Text(
-                opponentName.map {
-                    "Automated nudges with \($0) are held until your rings resume."
-                } ?? "Automated nudges are held until your rings resume."
-            )
-            .font(.subheadline)
-            .foregroundStyle(Theme.onInk.opacity(0.78))
-            .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -135,7 +126,7 @@ struct AccountCornerTimeoutPage: View {
                     Text(
                         CornerTimeoutStorage.summaryText(
                             until: untilDate, now: .now, locale: locale, timeZone: timeZone
-                        ) ?? "Hold automated nudges and pause new rematch prompts while you recover or travel. Resume anytime."
+                        ) ?? "Set a rest window to hide the nudge button on live match screens on this iPhone. Resume anytime."
                     )
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondary)

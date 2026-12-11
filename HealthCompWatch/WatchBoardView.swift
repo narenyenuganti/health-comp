@@ -346,7 +346,11 @@ private struct WatchMatchPagerView: View {
             case .summary:
                 WatchWeeklySummarySheet(match: match, date: date)
             case .trophies:
-                WatchTrophySheet(trophies: displayTrophies)
+                if displayTrophies.isEmpty {
+                    Text("No trophies to show")
+                } else {
+                    WatchTrophySheet(trophies: displayTrophies)
+                }
             case .ring:
                 if let first = match.activeTodayRings(at: date)?.rows.first {
                     WatchFocusedRingSheet(row: first)

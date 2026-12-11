@@ -282,6 +282,9 @@ final class HealthCompWatchUITests: XCTestCase {
         XCTAssertTrue(trophies.label.contains("Title Belt"), trophies.label)
         shoot(trophyApp, "watch-trophies")
 
+        let emptyTrophiesApp = launch("live", "--watch-sheet", "trophies")
+        XCTAssertTrue(emptyTrophiesApp.staticTexts["No trophies to show"].waitForExistence(timeout: 15))
+
         let ringApp = launch("beltLive", "--watch-sheet", "ring")
         XCTAssertTrue(element(ringApp, "watch.focusedRing").waitForExistence(timeout: 15))
         shoot(ringApp, "watch-focused-ring")
