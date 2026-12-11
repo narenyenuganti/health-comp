@@ -384,6 +384,7 @@ final class ChallengeFriendUITests: XCTestCase {
         element("friends.search.clear").tap()
         let priya = app.buttons["friends.friend.\(Person.priya)"]
         XCTAssertTrue(priya.waitForExistence(timeout: 5))
+        scrollTo(priya, above: app.buttons["friends.invite"])
         priya.tap()
         XCTAssertTrue(element("friends.person").waitForExistence(timeout: 5))
         openMenu()
@@ -644,17 +645,21 @@ final class ChallengeFriendUITests: XCTestCase {
         app.navigationBars.element(boundBy: app.navigationBars.count - 1).buttons.element(boundBy: 0).tap()
     }
 
-    private func scrollTo(_ target: XCUIElement) {
+    private func scrollTo(_ target: XCUIElement, above pinnedButton: XCUIElement? = nil) {
         let window = app.windows.firstMatch
         for _ in 0..<16 {
+            let bottom = pinnedButton.flatMap { $0.exists ? $0.frame.minY : nil } ?? app.frame.maxY - 34
             if target.exists, target.isHittable,
                target.frame.minY >= app.frame.minY + 60,
-               target.frame.maxY <= app.frame.maxY - 34 {
+               target.frame.maxY <= bottom {
                 break
             }
             window.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(target.isHittable, "\(target)")
+        if let pinnedButton, pinnedButton.exists {
+            XCTAssertLessThanOrEqual(target.frame.maxY, pinnedButton.frame.minY)
+        }
     }
 
     private func reveal(_ target: XCUIElement, requireHittable: Bool = true) {
