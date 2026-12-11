@@ -361,7 +361,6 @@ struct CompetitionDayRingPairPanel: View {
 
 struct ActivityRingsView: View {
     let panel: CompetitionRingPanel
-    var opponentName: String? = nil
     var hourlyPace: [Double] = []
     var isToday: Bool = false
     var openNight: (() -> Void)? = nil
@@ -380,7 +379,7 @@ struct ActivityRingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if panel.isPaused {
-                CompetitionPausedRingsBanner(opponentName: opponentName)
+                CompetitionPausedRingsBanner()
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(panel.rows.enumerated()), id: \.offset) { offset, row in
