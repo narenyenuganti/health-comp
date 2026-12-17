@@ -33,7 +33,8 @@ extension CompetitionClient {
             },
             observerDeliveryReceiptFactory: { _ in .processLifetime() },
             widgetSnapshots: .liveValue,
-            liveActivities: CompetitionLiveActivities(client: .live)
+            liveActivities: CompetitionLiveActivities(client: .live),
+            switchedOffNotificationChoices: { CompetitionNotificationChoice.switchedOff() }
         )
     }
 
@@ -58,6 +59,7 @@ extension CompetitionClient {
         },
         widgetSnapshots: CompetitionWidgetSnapshotClient = .noop,
         liveActivities: CompetitionLiveActivities? = nil,
+        switchedOffNotificationChoices: @escaping @Sendable () -> Set<CompetitionNotificationChoice> = { [] },
         lifecycleInvalidationObserver: @escaping @Sendable () -> Void = {}
     ) -> Self {
         let router = RemoteCompetitionPublicationRouter()
@@ -103,6 +105,10 @@ extension CompetitionClient {
             reconcileNotifications: {
                 await coordinator.reconcileNotifications()
             },
+            setAppIconBadgeCount: { count in
+                await notificationClient?.setBadgeCount(count)
+            },
+            switchedOffNotificationChoices: switchedOffNotificationChoices,
             loadMutedOpponentIdentities: {
                 try await coordinator.loadMutedOpponentIdentities()
             },

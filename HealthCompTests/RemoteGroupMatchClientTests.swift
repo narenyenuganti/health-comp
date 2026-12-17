@@ -1579,6 +1579,22 @@ extension RemoteGroupMatchClientTests {
             .registerInstallation(request)
         let offSent = await off.sent
         XCTAssertEqual(offSent.map { $0.body as NSDictionary }, [current as NSDictionary])
+
+        let badgeTransport = StubTransport([.response(200, active), .response(404, notFound), .response(200, active)])
+        let badgeAPI = SupabaseCompetitionRemoteAPI.make(
+            transport: badgeTransport.transport,
+            supportsGroupMatches: true,
+            supportsBadge: true
+        )
+        _ = try await badgeAPI.registerInstallation(request)
+        _ = try await badgeAPI.registerInstallation(request)
+        let badgeSent = await badgeTransport.sent
+        XCTAssertEqual(badgeSent.count, 3)
+        let withGroup = current.merging(["supports_group_matches": true]) { $1 }
+        let withBadge = withGroup.merging(["supports_badge": true]) { $1 }
+        XCTAssertEqual(badgeSent[0].body as NSDictionary, withBadge as NSDictionary)
+        XCTAssertEqual(badgeSent[1].body as NSDictionary, withBadge as NSDictionary)
+        XCTAssertEqual(badgeSent[2].body as NSDictionary, withGroup as NSDictionary)
     }
 
     func testARetriedCreateReusesItsKeyAndEverySuccessRefreshesTheList() async throws {

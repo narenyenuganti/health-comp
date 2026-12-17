@@ -1529,4 +1529,173 @@ extension CompetitionFeatureTests {
         await store.finish()
         XCTAssertEqual(targets.value, [.bot(.challenging)])
     }
+
+    func testAppIconBadgeCountsPendingIncomingChallengesAndOptionalFriendRequests() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        let future = now.addingTimeInterval(3_600)
+        let past = now.addingTimeInterval(-60)
+
+        func duel(_ lifecycle: LocalCompetitionLifecyclePresentation) -> LocalCompetitionPresentation {
+            LocalCompetitionPresentation(
+                id: CompetitionID(),
+                ownerDisplayName: "You",
+                opponentDisplayName: "Opponent",
+                lifecycle: lifecycle,
+                acceptedConfiguration: nil,
+                userPoints: 0,
+                opponentPoints: 0,
+                days: [],
+                currentDayOrdinal: nil,
+                lastRefresh: nil,
+                tally: nil,
+                terminalResult: nil,
+                evaluatedAt: now
+            )
+        }
+
+        func group(
+            lifecycle: LocalCompetitionLifecyclePresentation,
+            viewerInvite: GroupMatchInviteState
+        ) throws -> GroupMatchPresentation {
+            let viewerSeatID = UUID()
+            return try GroupMatchPresentation(
+                id: CompetitionID(),
+                lifecycle: lifecycle,
+                format: .threeWay,
+                seats: [
+                    GroupMatchSeat(id: UUID(), number: 1, name: "Host", occupant: .person(profileID: UUID(), invite: .accepted)),
+                    GroupMatchSeat(id: viewerSeatID, number: 2, name: "You", occupant: .person(profileID: UUID(), invite: viewerInvite)),
+                    GroupMatchSeat(id: UUID(), number: 3, name: "Third", occupant: .person(profileID: UUID(), invite: .invited)),
+                ],
+                viewerSeatID: viewerSeatID
+            )
+        }
+
+        let publication = LocalCompetitionPublication(
+            publicationRevision: 1,
+            dashboard: LocalCompetitionDashboard(
+                competitions: [
+                    duel(.pending(direction: .incoming, createdAt: past, expiresAt: future)),
+                    duel(.pending(direction: .incoming, createdAt: past, expiresAt: past)),
+                    duel(.pending(direction: .outgoing, createdAt: past, expiresAt: future)),
+                    duel(.scheduled),
+                ],
+                awards: [],
+                issues: [],
+                hiddenTerminalCompetitionCount: 0,
+                groupMatches: [
+                    try group(lifecycle: .pending(direction: .incoming, createdAt: past, expiresAt: future), viewerInvite: .invited),
+                    try group(lifecycle: .pending(direction: .incoming, createdAt: past, expiresAt: future), viewerInvite: .accepted),
+                    try group(lifecycle: .pending(direction: .incoming, createdAt: past, expiresAt: past), viewerInvite: .invited),
+                    try group(lifecycle: .pending(direction: .outgoing, createdAt: past, expiresAt: future), viewerInvite: .accepted),
+                ]
+            ),
+            evaluatedAt: now,
+            source: .remoteParticipants
+        )
+
+        XCTAssertEqual(
+            CompetitionAppIconBadge.count(
+                publication: publication,
+                incomingFriendRequests: 3,
+                switchedOffChoices: []
+            ),
+            5
+        )
+        XCTAssertEqual(
+            CompetitionAppIconBadge.count(
+                publication: publication,
+                incomingFriendRequests: 3,
+                switchedOffChoices: [.friendRequest]
+            ),
+            2
+        )
+    }
+
+    @MainActor
+    func testAppIconBadgeWaitsForFriendsAndUpdatesOnToggleAndChanges() async {
+        let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        let incomingChallenge = LocalCompetitionPresentation(
+            id: CompetitionID(),
+            ownerDisplayName: "You",
+            opponentDisplayName: "Alex",
+            lifecycle: .pending(direction: .incoming, createdAt: now, expiresAt: now.addingTimeInterval(3_600)),
+            acceptedConfiguration: nil,
+            userPoints: 0,
+            opponentPoints: 0,
+            days: [],
+            currentDayOrdinal: nil,
+            lastRefresh: nil,
+            tally: nil,
+            terminalResult: nil,
+            evaluatedAt: now
+        )
+        let remoteWithChallenge = LocalCompetitionPublication(
+            publicationRevision: 1,
+            dashboard: LocalCompetitionDashboard(
+                competitions: [incomingChallenge],
+                awards: [],
+                issues: [],
+                hiddenTerminalCompetitionCount: 0
+            ),
+            evaluatedAt: now,
+            source: .remoteParticipants
+        )
+        let remoteEmpty = LocalCompetitionPublication(
+            publicationRevision: 2,
+            dashboard: LocalCompetitionDashboard(
+                competitions: [],
+                awards: [],
+                issues: [],
+                hiddenTerminalCompetitionCount: 0
+            ),
+            evaluatedAt: now,
+            source: .remoteParticipants
+        )
+        let requester = FriendPerson(id: UUID(), displayName: "Sam", username: "sam", relationship: .incoming)
+        let badges = LockIsolated<[Int]>([])
+        let switchedOff = LockIsolated<Set<CompetitionNotificationChoice>>([])
+        var client = CompetitionReducerClientRecorder().client(returning: remoteWithChallenge)
+        client.setAppIconBadgeCount = { count in
+            badges.withValue { $0.append(count) }
+        }
+        client.switchedOffNotificationChoices = { switchedOff.value }
+        client.listFriends = { FriendsList(incoming: [requester]) }
+
+        let store = TestStore(initialState: CompetitionFeature.State()) {
+            CompetitionFeature()
+        } withDependencies: {
+            $0.competitionClient = client
+        }
+
+        await store.send(.publication(remoteWithChallenge)) {
+            $0.publication = remoteWithChallenge
+        }
+        await store.finish()
+        XCTAssertEqual(badges.value, [])
+
+        await store.send(.friends(.loaded(FriendsList(incoming: [requester])))) {
+            $0.friends.merge(FriendsList(incoming: [requester]))
+        }
+        await store.finish()
+        XCTAssertEqual(badges.value, [2])
+
+        switchedOff.setValue([.friendRequest])
+        await store.send(.notificationChoicesChanged)
+        await store.finish()
+        XCTAssertEqual(badges.value, [2, 1])
+
+        switchedOff.setValue([])
+        await store.send(.notificationChoicesChanged)
+        await store.finish()
+        XCTAssertEqual(badges.value, [2, 1, 2])
+
+        await store.send(.publication(remoteEmpty)) {
+            $0.publication = remoteEmpty
+        }
+        await store.receive(.friends(.requested))
+        await store.receive(.friends(.loaded(FriendsList(incoming: [requester]))))
+        await store.finish()
+        XCTAssertEqual(badges.value.last, 1)
+    }
 }

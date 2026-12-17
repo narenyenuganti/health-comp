@@ -289,6 +289,7 @@ struct AppFeature {
                     becomeSignedOut(state: &state, message: nil)
                     return .run { _ in
                         try? await competitionWidgetSnapshotClient.clear()
+                        await competitionClient.setAppIconBadgeCount(0)
                     }
 
                 case .success(.some):
@@ -1047,6 +1048,7 @@ struct AppFeature {
                     do {
                         try await profileTransitionGate.run {
                             try await competitionWidgetSnapshotClient.clear()
+                            await competitionClient.setAppIconBadgeCount(0)
                             await CompetitionNotificationClient.deleteDonatedInteractions()
                             UserDefaults.standard.removeObject(forKey: CompetitionReactionsSeen.storageKey)
                             UserDefaults.standard.removeObject(forKey: CompetitionMotionSeen.storageKey)

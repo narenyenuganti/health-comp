@@ -446,6 +446,7 @@ struct CompetitionNotificationClient: Sendable {
     var removeDelivered: @Sendable (_ identifiers: [String]) async -> Void = {
         _ in
     }
+    var setBadgeCount: @Sendable (_ count: Int) async -> Void = { _ in }
 
 }
 
@@ -522,6 +523,10 @@ extension CompetitionNotificationClient: DependencyKey {
         removeDelivered: { identifiers in
             UNUserNotificationCenter.current()
                 .removeDeliveredNotifications(withIdentifiers: identifiers)
+        },
+        setBadgeCount: { count in
+            try? await UNUserNotificationCenter.current()
+                .setBadgeCount(max(0, count))
         }
     )
 
@@ -601,3 +606,32 @@ extension CompetitionNotificationClient: DependencyKey {
     }
 }
 #endif
+
+enum CompetitionAppIconBadge {
+    static func count(
+        publication: CompetitionPublication,
+        incomingFriendRequests: Int,
+        switchedOffChoices: Set<CompetitionNotificationChoice>,
+        asOf: Date? = nil
+    ) -> Int {
+        let now = max(publication.evaluatedAt, asOf ?? publication.evaluatedAt)
+        let incomingDuels = publication.dashboard.competitions.filter { competition in
+            guard case let .pending(.incoming, _, expiresAt) = competition.lifecycle else {
+                return false
+            }
+            return expiresAt.map { $0 > now } ?? true
+        }.count
+        let incomingGroups = publication.dashboard.groupMatches.filter { match in
+            guard case let .pending(.incoming, _, expiresAt) = match.lifecycle,
+                  match.viewer.invite == .invited
+            else {
+                return false
+            }
+            return expiresAt.map { $0 > now } ?? true
+        }.count
+        let friendRequests = switchedOffChoices.contains(.friendRequest)
+            ? 0
+            : max(0, incomingFriendRequests)
+        return incomingDuels + incomingGroups + friendRequests
+    }
+}

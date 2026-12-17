@@ -334,6 +334,7 @@ struct CompetitionFeature {
         case reaction
         case profilePhotos
         case ownPhoto
+        case appIconBadge
     }
 
     var body: some ReducerOf<Self> {
@@ -353,11 +354,15 @@ struct CompetitionFeature {
                 return .merge(
                     state.blockedPeople == nil ? .send(.blockedPeopleRequested) : .none,
                     reconcile(trigger: .pullToRefresh),
-                    owners.isEmpty ? .none : .send(.profilePhotosNeeded(owners))
+                    owners.isEmpty ? .none : .send(.profilePhotosNeeded(owners)),
+                    syncAppIconBadge(state: state)
                 )
 
             case .friends(.blockFinished(_, .failure)):
                 return .send(.blockedPeopleRequested)
+
+            case .friends(.loaded), .friends(.changeFinished):
+                return syncAppIconBadge(state: state)
 
             case let .group(.delegate(.published(publication))):
                 return .send(.publication(publication))
@@ -407,9 +412,10 @@ struct CompetitionFeature {
                     state.commandIDsInFlight.remove(id)
                     state.commandExpectedPublicationRevisions[id] = nil
                 }
+                let badge = syncAppIconBadge(state: state)
                 let friendsInUse = state.friends.list != nil || state.friends.loadFailed
-                guard publication.source == .remoteParticipants, friendsInUse else { return .none }
-                return .send(.friends(.requested))
+                guard publication.source == .remoteParticipants, friendsInUse else { return badge }
+                return .merge(badge, .send(.friends(.requested)))
 
             case let .inviteRecipientCodeChanged(code):
                 guard !state.isChallengeSheetLocked,
@@ -1027,12 +1033,19 @@ struct CompetitionFeature {
 
             case let .notificationAuthorizationLoaded(authorization):
                 state.notificationAuthorizationState = authorization
-                return .none
+                return syncAppIconBadge(state: state)
 
             case .notificationChoicesChanged:
-                return .run { _ in
-                    await competitionClient.reconcileNotifications()
-                }
+                let needsFriends = state.publication?.source == .remoteParticipants
+                    && state.friends.list == nil
+                    && !competitionClient.switchedOffNotificationChoices().contains(.friendRequest)
+                return .merge(
+                    .run { _ in
+                        await competitionClient.reconcileNotifications()
+                    },
+                    syncAppIconBadge(state: state),
+                    needsFriends ? .send(.friends(.requested)) : .none
+                )
 
             case .enableNotificationsTapped:
                 guard state.notificationAuthorizationState
@@ -1056,7 +1069,7 @@ struct CompetitionFeature {
             ):
                 state.notificationAuthorizationState = authorization
                 state.notificationAuthorizationRequestIsInFlight = false
-                return .none
+                return syncAppIconBadge(state: state)
 
             case let .commandFinished(id, expectedRevision):
                 if (state.publication?.publicationRevision ?? 0)
@@ -1081,6 +1094,7 @@ struct CompetitionFeature {
                     loadNotificationAuthorization(
                         current: state.notificationAuthorizationState
                     ),
+                    syncAppIconBadge(state: state),
                     state.challengeLink == nil ? .none : .send(.challengeLinkRequested)
                 )
 
@@ -1135,6 +1149,7 @@ struct CompetitionFeature {
                         .cancel(id: CancelID.challengeLinkReset),
                         .cancel(id: CancelID.blockedPeople),
                         .cancel(id: CancelID.nudge),
+                        .cancel(id: CancelID.appIconBadge),
                         .cancel(id: GroupMatchFeature.CancelID.commands)
                     ),
                     .run { _ in await competitionClient.stop() }
@@ -1355,6 +1370,28 @@ struct CompetitionFeature {
             }
             await send(.notificationAuthorizationLoaded(loaded))
         }
+    }
+
+    private func syncAppIconBadge(state: State) -> Effect<Action> {
+        guard let publication = state.publication,
+              publication.source == .remoteParticipants
+        else {
+            return .none
+        }
+        let switchedOff = competitionClient.switchedOffNotificationChoices()
+        let countsFriends = !switchedOff.contains(.friendRequest)
+        guard !countsFriends || state.friends.list != nil else {
+            return .none
+        }
+        let count = CompetitionAppIconBadge.count(
+            publication: publication,
+            incomingFriendRequests: state.friends.requestCount,
+            switchedOffChoices: switchedOff
+        )
+        return .run { [competitionClient] _ in
+            await competitionClient.setAppIconBadgeCount(count)
+        }
+        .cancellable(id: CancelID.appIconBadge, cancelInFlight: true)
     }
 
     private func reconcile(
