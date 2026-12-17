@@ -2938,7 +2938,8 @@ private extension CompetitionClient {
         stop: @escaping @Sendable () async -> Void,
         prepareForProfileTeardown: @escaping @Sendable (
             Bool
-        ) async throws -> Void = { _ in }
+        ) async throws -> Void = { _ in },
+        setAppIconBadgeCount: @escaping @Sendable (Int) async -> Void = { _ in }
     ) -> Self {
         let publication = CompetitionPublication(
             publicationRevision: 0,
@@ -2958,9 +2959,110 @@ private extension CompetitionClient {
             archive: { _ in publication },
             rematch: { _ in publication },
             reinvite: { publication },
+            setAppIconBadgeCount: setAppIconBadgeCount,
             waitUntil: { _ in },
             stop: stop,
             prepareForProfileTeardown: prepareForProfileTeardown
         )
+    }
+}
+
+extension AppFeatureTests {
+    @MainActor
+    func testSignedOutLaunchAndSignOutClearAppIconBadge() async {
+        let clearedCounts = LockIsolated<[Int]>([])
+        let signedOutStore = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.authenticationClient = .test(restoreSession: { nil })
+            $0.competitionClient = .test(
+                stop: {},
+                setAppIconBadgeCount: { count in
+                    clearedCounts.withValue { $0.append(count) }
+                }
+            )
+        }
+
+        await signedOutStore.send(.task) {
+            $0.authEpoch = 1
+            $0.isAuthenticationMonitoring = true
+        }
+        await signedOutStore.receive(.restoreSessionResponse(epoch: 1, .success(nil))) {
+            $0.phase = .signedOut
+            $0.account = AccountFeature.State(mode: .signedOut)
+        }
+        await signedOutStore.finish()
+        XCTAssertEqual(clearedCounts.value, [0])
+
+        let storage = profileStorageFixture(for: profile)
+        let signOutStore = TestStore(
+            initialState: .authenticated(profile: profile, epoch: 3)
+        ) {
+            AppFeature()
+        } withDependencies: {
+            $0.authenticationClient = .test(signOut: {})
+            $0.authenticatedProfileStorage = storage.client
+            $0.competitionClient = .test(
+                stop: {},
+                setAppIconBadgeCount: { count in
+                    clearedCounts.withValue { $0.append(count) }
+                }
+            )
+        }
+
+        await signOutStore.send(.account(.signOutButtonTapped)) {
+            $0.account.isRequestInFlight = true
+        }
+        await signOutStore.receive(.account(.delegate(.signOutRequested))) {
+            $0.authEpoch = 4
+            $0.phase = .tearingDown
+            $0.mainTab = nil
+            $0.pendingTeardown = AppFeature.PendingTeardown(
+                reason: .userRequested,
+                profileID: self.profile.id,
+                stopRuntime: true,
+                stage: .prepareRuntime,
+                isRunning: true
+            )
+        }
+        await signOutStore.receive(
+            .teardownStageCompleted(
+                epoch: 4,
+                reason: .userRequested,
+                stage: .prepareRuntime
+            )
+        ) {
+            $0.pendingTeardown?.stage = .removeProfileStorage
+        }
+        await signOutStore.receive(
+            .teardownStageCompleted(
+                epoch: 4,
+                reason: .userRequested,
+                stage: .removeProfileStorage
+            )
+        ) {
+            $0.pendingTeardown?.stage = .finishUserSignOut
+        }
+        await signOutStore.receive(
+            .teardownStageCompleted(
+                epoch: 4,
+                reason: .userRequested,
+                stage: .finishUserSignOut
+            )
+        )
+        await signOutStore.receive(
+            .teardownCompleted(
+                epoch: 4,
+                reason: .userRequested
+            )
+        ) {
+            $0.phase = .signedOut
+            $0.profile = nil
+            $0.profileStoragePaths = nil
+            $0.pendingTeardown = nil
+            $0.account = AccountFeature.State(mode: .signedOut)
+        }
+        await signOutStore.finish()
+        XCTAssertEqual(clearedCounts.value, [0, 0])
     }
 }

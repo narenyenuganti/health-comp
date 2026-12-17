@@ -51,6 +51,8 @@ struct CompetitionClient: Sendable {
     var reinvite: @Sendable () async -> CompetitionPublication
     var delete: @Sendable (CompetitionID) async -> CompetitionPublication
     var reconcileNotifications: @Sendable () async -> Void
+    var setAppIconBadgeCount: @Sendable (Int) async -> Void
+    var switchedOffNotificationChoices: @Sendable () -> Set<CompetitionNotificationChoice>
     var loadMutedOpponentIdentities: @Sendable () async throws -> Set<String>
     var setNotificationMuted: @Sendable (
         _ opponentIdentity: String,
@@ -157,6 +159,8 @@ struct CompetitionClient: Sendable {
             CompetitionID
         ) async -> CompetitionPublication = { _ in .inert },
         reconcileNotifications: @escaping @Sendable () async -> Void = {},
+        setAppIconBadgeCount: @escaping @Sendable (Int) async -> Void = { _ in },
+        switchedOffNotificationChoices: @escaping @Sendable () -> Set<CompetitionNotificationChoice> = { [] },
         loadMutedOpponentIdentities: @escaping @Sendable () async throws ->
             Set<String> = { [] },
         setNotificationMuted: @escaping @Sendable (
@@ -315,6 +319,8 @@ struct CompetitionClient: Sendable {
         self.reinvite = reinvite
         self.delete = delete
         self.reconcileNotifications = reconcileNotifications
+        self.setAppIconBadgeCount = setAppIconBadgeCount
+        self.switchedOffNotificationChoices = switchedOffNotificationChoices
         self.loadMutedOpponentIdentities = loadMutedOpponentIdentities
         self.setNotificationMuted = setNotificationMuted
         self.loadNotificationAuthorizationState =

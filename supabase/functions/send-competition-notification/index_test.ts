@@ -619,7 +619,12 @@ Deno.test("successful APNs post resolves durable work without leaking identifier
   assertEquals(calls, [
     {
       name: "lease_competition_notification_work",
-      args: { batch_size: 10, lease_seconds: 180, supports_friends: true },
+      args: {
+        batch_size: 10,
+        lease_seconds: 180,
+        supports_friends: true,
+        supports_badge: true,
+      },
     },
     {
       name: "resolve_competition_notification_work",
@@ -921,23 +926,156 @@ Deno.test("new sender falls back only for a missing lease overload before migrat
     const client: NotificationRpcClient = {
       rpc: (_name, args) => {
         calls.push(args);
-        return Promise.resolve(
-          calls.length === 1
-            ? { data: null, error: { code, message: "unavailable" } }
-            : {
-              data: calls.length === 2 ? { items: [item] } : true,
-              error: null,
-            },
-        );
+        if (calls.length <= 2) {
+          return Promise.resolve({
+            data: null,
+            error: { code, message: "unavailable" },
+          });
+        }
+        return Promise.resolve({
+          data: calls.length === 3 ? { items: [item] } : true,
+          error: null,
+        });
       },
     };
     const deps = dependencies(client);
     deps.payload = competitionNotificationPayload;
     const response = await sendCompetitionNotificationHandler(request(), deps);
     assertEquals(response.status, code === "PGRST202" ? 200 : 502);
-    assertEquals(calls.length, code === "PGRST202" ? 3 : 1);
+    assertEquals(calls.length, code === "PGRST202" ? 4 : 1);
     if (code === "PGRST202") {
-      assertEquals(calls[1], { batch_size: 25, lease_seconds: 180 });
+      assertEquals(calls[0], {
+        batch_size: 25,
+        lease_seconds: 180,
+        supports_friends: true,
+        supports_badge: true,
+      });
+      assertEquals(calls[1], {
+        batch_size: 25,
+        lease_seconds: 180,
+        supports_friends: true,
+      });
+      assertEquals(calls[2], { batch_size: 25, lease_seconds: 180 });
     }
+  }
+});
+
+Deno.test("badgeCount attaches aps.badge for supported installations and omits it for legacy ones", async () => {
+  assertEquals(
+    competitionNotificationPayload({
+      competitionId: item.competitionId,
+      kind: "challenge_received",
+      badgeCount: 2,
+    }),
+    {
+      aps: {
+        alert: {
+          title: "New challenge",
+          body: "Open HealthComp to accept or decline.",
+        },
+        sound: "default",
+        "thread-id": `competition:${item.competitionId}`,
+        badge: 2,
+      },
+      "healthcomp.route.v": 1,
+      "healthcomp.route.kind": "competition",
+      "healthcomp.route.competitionID": item.competitionId,
+    },
+  );
+  assertEquals(
+    competitionNotificationPayload({
+      competitionId: item.competitionId,
+      kind: "match_cancelled",
+      badgeCount: 0,
+    }),
+    {
+      aps: {
+        alert: { title: "Match cancelled" },
+        sound: "default",
+        "thread-id": `competition:${item.competitionId}`,
+        badge: 0,
+      },
+      "healthcomp.route.v": 1,
+      "healthcomp.route.kind": "competition",
+      "healthcomp.route.competitionID": item.competitionId,
+    },
+  );
+  assertEquals(
+    competitionNotificationPayload({
+      competitionId: null,
+      kind: "friend_request",
+      badgeCount: 3,
+    }),
+    {
+      aps: {
+        alert: { title: "You have a new friend request." },
+        sound: "default",
+        "thread-id": "friends",
+        badge: 3,
+      },
+      "healthcomp.route.v": 1,
+      "healthcomp.route.kind": "friends",
+    },
+  );
+
+  const sentBodies: Record<string, unknown>[] = [];
+  const client: NotificationRpcClient = {
+    rpc: (name) =>
+      Promise.resolve({
+        data: name === "lease_competition_notification_work"
+          ? {
+            items: [
+              { ...item, kind: "challenge_received", badgeCount: 4 },
+              {
+                ...item,
+                workId: "22222222-2222-4222-8222-222222222222",
+                semanticId:
+                  "healthcomp.server-notification:v1:friend-request:1",
+                competitionId: null,
+                kind: "friend_request",
+                supportsFriends: true,
+                badgeCount: 1,
+              },
+            ],
+          }
+          : true,
+        error: null,
+      }),
+  };
+  const deps = dependencies(client, async (req) => {
+    sentBodies.push(await req.json());
+    return new Response(null, { status: 200 });
+  });
+  deps.payload = competitionNotificationPayload;
+  const response = await sendCompetitionNotificationHandler(request(), deps);
+  assertEquals(response.status, 200);
+  assertEquals((sentBodies[0].aps as Record<string, unknown>).badge, 4);
+  assertEquals((sentBodies[1].aps as Record<string, unknown>).badge, 1);
+});
+
+Deno.test("invalid badgeCount values fail closed before APNs", async () => {
+  for (const badBadge of [-1, 1.5, "2", null, 10_001]) {
+    let sends = 0;
+    const client: NotificationRpcClient = {
+      rpc: () =>
+        Promise.resolve({
+          data: {
+            items: [{
+              ...item,
+              kind: "challenge_received",
+              badgeCount: badBadge,
+            }],
+          },
+          error: null,
+        }),
+    };
+    const deps = dependencies(client, () => {
+      sends++;
+      return Promise.resolve(new Response(null, { status: 200 }));
+    });
+    deps.payload = competitionNotificationPayload;
+    const response = await sendCompetitionNotificationHandler(request(), deps);
+    assertEquals(response.status, 502);
+    assertEquals(sends, 0);
   }
 });

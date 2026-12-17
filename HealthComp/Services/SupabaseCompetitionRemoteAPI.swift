@@ -5,7 +5,8 @@ import Supabase
 enum SupabaseCompetitionRemoteAPI {
     static func make(
         transport: CompetitionRemoteTransport,
-        supportsGroupMatches: Bool = false
+        supportsGroupMatches: Bool = false,
+        supportsBadge: Bool = false
     ) -> CompetitionRemoteAPI {
         CompetitionRemoteAPI(
             bootstrapProfile: { suggestedDisplayName in
@@ -247,13 +248,17 @@ enum SupabaseCompetitionRemoteAPI {
             },
             registerInstallation: { request in
                 let current = try encodeWire(request, contract: .installationRequest)
-                let bodies = (supportsGroupMatches ? [try groupInstallationBody(current)] : []) + [
-                    current,
-                    try encode(MutedKindsInstallationParameters(request)),
-                    try encode(ReactionInstallationParameters(request)),
-                    try encode(ChallengeInstallationParameters(request)),
-                    try encode(LegacyInstallationParameters(request)),
-                ]
+                let bodies = (supportsBadge
+                    ? [try badgeInstallationBody(current, supportsGroupMatches: supportsGroupMatches)]
+                    : [])
+                    + (supportsGroupMatches ? [try groupInstallationBody(current)] : [])
+                    + [
+                        current,
+                        try encode(MutedKindsInstallationParameters(request)),
+                        try encode(ReactionInstallationParameters(request)),
+                        try encode(ChallengeInstallationParameters(request)),
+                        try encode(LegacyInstallationParameters(request)),
+                    ]
                 var response: CompetitionRemoteTransportResponse?
                 for (index, body) in bodies.enumerated() {
                     let isLast: Bool = index == bodies.count - 1
@@ -818,6 +823,18 @@ enum SupabaseCompetitionRemoteAPI {
         )
     }
 
+    private static func badgeInstallationBody(
+        _ current: Data,
+        supportsGroupMatches: Bool
+    ) throws -> Data {
+        guard var object = try? JSONSerialization.jsonObject(with: current) as? [String: Any] else {
+            throw CompetitionRemoteFailure.serverContractMismatch
+        }
+        object["supports_group_matches"] = supportsGroupMatches
+        object["supports_badge"] = true
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+    }
+
     private static func groupInstallationBody(_ current: Data) throws -> Data {
         guard var object = try? JSONSerialization.jsonObject(with: current) as? [String: Any] else {
             throw CompetitionRemoteFailure.serverContractMismatch
@@ -941,7 +958,11 @@ enum SupabaseCompetitionRemoteAPI {
     static func live(
         provider: SupabaseClientProvider
     ) -> CompetitionRemoteAPI {
-        make(transport: .live(provider: provider), supportsGroupMatches: GroupMatchRollout.showsFormatPicker)
+        make(
+            transport: .live(provider: provider),
+            supportsGroupMatches: GroupMatchRollout.showsFormatPicker,
+            supportsBadge: true
+        )
     }
 
     private static func sendReadOnly(

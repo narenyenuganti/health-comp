@@ -37,6 +37,7 @@ interface NotificationWorkItem {
   semanticId: string;
   competitionId: string | null;
   supportsFriends?: true;
+  badgeCount?: number;
   kind: typeof workKinds[number];
   apnsToken: string;
   environment: "sandbox" | "production";
@@ -166,9 +167,19 @@ function parseWorkItem(value: unknown): NotificationWorkItem | null {
   const isFriend = value.kind === "friend_request" ||
     value.kind === "friend_accepted";
   if (isFriend) keys.push("supportsFriends");
+  const hasBadgeCount = "badgeCount" in value;
+  if (hasBadgeCount) keys.push("badgeCount");
   if (!hasExactKeys(value, keys)) return null;
   if (
     isFriend && (value.competitionId !== null || value.supportsFriends !== true)
+  ) return null;
+  if (
+    hasBadgeCount && (
+      typeof value.badgeCount !== "number" ||
+      !Number.isInteger(value.badgeCount) ||
+      value.badgeCount < 0 ||
+      value.badgeCount > 10_000
+    )
   ) return null;
   if (
     typeof value.workId !== "string" || !uuidPattern.test(value.workId) ||
@@ -316,13 +327,14 @@ const genericAlerts: Partial<
 };
 
 export function competitionNotificationPayload(
-  item: Pick<NotificationWorkItem, "competitionId" | "kind">,
+  item: Pick<NotificationWorkItem, "competitionId" | "kind" | "badgeCount">,
 ): Record<string, unknown> | null {
   const alert = genericAlerts[item.kind];
   if (!alert) return null;
+  const badge = item.badgeCount === undefined ? {} : { badge: item.badgeCount };
   if (item.kind === "friend_request" || item.kind === "friend_accepted") {
     return {
-      aps: { alert, sound: "default", "thread-id": "friends" },
+      aps: { alert, sound: "default", "thread-id": "friends", ...badge },
       "healthcomp.route.v": 1,
       "healthcomp.route.kind": "friends",
     };
@@ -332,6 +344,7 @@ export function competitionNotificationPayload(
       alert,
       sound: "default",
       "thread-id": `competition:${item.competitionId}`,
+      ...badge,
     },
     "healthcomp.route.v": 1,
     "healthcomp.route.kind": "competition",
@@ -477,7 +490,15 @@ export async function sendCompetitionNotificationHandler(
     batch_size: batchSize,
     lease_seconds: leaseSeconds,
     supports_friends: true,
+    supports_badge: true,
   });
+  if (leased.error?.code === "PGRST202") {
+    leased = await client.rpc("lease_competition_notification_work", {
+      batch_size: batchSize,
+      lease_seconds: leaseSeconds,
+      supports_friends: true,
+    });
+  }
   if (leased.error?.code === "PGRST202") {
     leased = await client.rpc("lease_competition_notification_work", {
       batch_size: batchSize,
