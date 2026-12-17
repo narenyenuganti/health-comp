@@ -2987,7 +2987,7 @@ extension AppFeatureTests {
             $0.authEpoch = 1
             $0.isAuthenticationMonitoring = true
         }
-        await signedOutStore.receive(.sessionRestored(epoch: 1, .success(nil))) {
+        await signedOutStore.receive(.restoreSessionResponse(epoch: 1, .success(nil))) {
             $0.phase = .signedOut
             $0.account = AccountFeature.State(mode: .signedOut)
         }

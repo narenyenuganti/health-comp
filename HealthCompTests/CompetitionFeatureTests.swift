@@ -1537,7 +1537,7 @@ extension CompetitionFeatureTests {
 
         func duel(_ lifecycle: LocalCompetitionLifecyclePresentation) -> LocalCompetitionPresentation {
             LocalCompetitionPresentation(
-                id: CompetitionID(),
+                id: CompetitionID(UUID()),
                 ownerDisplayName: "You",
                 opponentDisplayName: "Opponent",
                 lifecycle: lifecycle,
@@ -1559,7 +1559,7 @@ extension CompetitionFeatureTests {
         ) throws -> GroupMatchPresentation {
             let viewerSeatID = UUID()
             return try GroupMatchPresentation(
-                id: CompetitionID(),
+                id: CompetitionID(UUID()),
                 lifecycle: lifecycle,
                 format: .threeWay,
                 seats: [
@@ -1616,7 +1616,7 @@ extension CompetitionFeatureTests {
     func testAppIconBadgeWaitsForFriendsAndUpdatesOnToggleAndChanges() async {
         let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
         let incomingChallenge = LocalCompetitionPresentation(
-            id: CompetitionID(),
+            id: CompetitionID(UUID()),
             ownerDisplayName: "You",
             opponentDisplayName: "Alex",
             lifecycle: .pending(direction: .incoming, createdAt: now, expiresAt: now.addingTimeInterval(3_600)),
