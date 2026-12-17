@@ -1373,7 +1373,8 @@ private actor FailingPostNotificationCenter {
             pendingIDs: { _ in [] },
             deliveredIDs: { _ in [] },
             removePending: { _ in },
-            removeDelivered: { _ in }
+            removeDelivered: { _ in },
+            setBadgeCount: { _ in }
         )
     }
 
@@ -1421,7 +1422,8 @@ private actor CleanupOperationRecorder {
             },
             removeDelivered: { [weak self] identifiers in
                 await self?.removeDelivered(identifiers)
-            }
+            },
+            setBadgeCount: { _ in }
         )
     }
 
@@ -1528,7 +1530,8 @@ private actor NotificationOperationRecorder {
             pendingIDs: { _ in [] },
             deliveredIDs: { _ in [] },
             removePending: { _ in },
-            removeDelivered: { _ in }
+            removeDelivered: { _ in },
+            setBadgeCount: { _ in }
         )
     }
 }
@@ -1557,7 +1560,8 @@ private actor StatefulNotificationCenterRecorder {
             removePending: { [weak self] identifiers in
                 await self?.removePending(identifiers)
             },
-            removeDelivered: { _ in }
+            removeDelivered: { _ in },
+            setBadgeCount: { _ in }
         )
     }
 

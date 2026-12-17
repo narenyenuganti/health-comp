@@ -5863,7 +5863,8 @@ private actor RemoteCompetitionNotificationProbe {
             removePending: { [weak self] identifiers in
                 await self?.removePending(identifiers)
             },
-            removeDelivered: { _ in }
+            removeDelivered: { _ in },
+            setBadgeCount: { _ in }
         )
     }
 
@@ -6141,7 +6142,8 @@ private actor RemoteNotificationAuthorizationProbe {
             pendingIDs: { _ in [] },
             deliveredIDs: { _ in [] },
             removePending: { _ in },
-            removeDelivered: { _ in }
+            removeDelivered: { _ in },
+            setBadgeCount: { _ in }
         )
     }
 

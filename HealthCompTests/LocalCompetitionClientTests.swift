@@ -1979,7 +1979,8 @@ private actor ClientNotificationCenterRecorder {
             pendingIDs: { _ in [] },
             deliveredIDs: { _ in [] },
             removePending: { _ in },
-            removeDelivered: { _ in }
+            removeDelivered: { _ in },
+            setBadgeCount: { _ in }
         )
     }
 
