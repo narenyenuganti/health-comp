@@ -15,7 +15,6 @@ struct PracticeMatchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selection: OpponentDifficulty = .pacer
-    @AppStorage(CoachCharactersBeta.enabledKey) private var coaches = false
     @State private var metrics: CompetitionMetrics = .threeRings
     @State private var shadowRivalID: String?
     @State private var hasAttempted = false
@@ -46,7 +45,7 @@ struct PracticeMatchSheet: View {
                 }
 
                 VStack(spacing: 10) {
-                    PracticeCharacterPicker(selection: $selection, coaches: coaches)
+                    PracticePacePicker(selection: $selection)
                     if !practice.shadowRivals.isEmpty {
                         PracticeShadowOptionCard(
                             activeRival: selectedShadowRival,
@@ -131,7 +130,7 @@ struct PracticeMatchSheet: View {
                 if selection == .shadow, let rival = selectedShadowRival {
                     practice.start(.shadow(rival, metrics: metrics))
                 } else {
-                    practice.start(.bot(selection, metrics: metrics, coaches: coaches))
+                    practice.start(.bot(selection, metrics: metrics))
                 }
             } label: {
                 BusyLabel("Start Tomorrow", isBusy: isBusy)
@@ -145,16 +144,15 @@ struct PracticeMatchSheet: View {
     }
 }
 
-struct PracticeCharacterPicker: View {
+struct PracticePacePicker: View {
     @Binding var selection: OpponentDifficulty
-    let coaches: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 44
 
     var body: some View {
-        let roster = PracticeCharacter.roster(coaches: coaches)
+        let roster = PracticePace.options
         VStack(spacing: 12) {
             if let selected = roster.first(where: { $0.id == selection }) {
                 detail(selected)
@@ -170,19 +168,19 @@ struct PracticeCharacterPicker: View {
         }
     }
 
-    private func detail(_ character: PracticeCharacter) -> some View {
+    private func detail(_ pace: PracticePace) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 0) {
-                        heroArt(character)
+                        heroArt(pace)
                             .frame(height: 152)
-                        billing(character)
+                        billing(pace)
                             .padding(16)
                     }
                 } else {
                     HStack(spacing: 0) {
-                        billing(character)
+                        billing(pace)
                             .padding(.leading, 16)
                             .padding(.vertical, 16)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -191,7 +189,7 @@ struct PracticeCharacterPicker: View {
                     .frame(minHeight: 176)
                     .background {
                         GeometryReader { proxy in
-                            heroArt(character)
+                            heroArt(pace)
                                 .frame(width: proxy.size.width * 0.47)
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         }
@@ -201,75 +199,68 @@ struct PracticeCharacterPicker: View {
             .background(Theme.beltWell)
             .clipped()
 
-            Group {
-                if let coach = character.coach, let url = PracticeCharacter.clipURL(coach.voiceFile) {
-                    PracticeVoiceBubble(line: coach.signature, url: url, heardKey: coach.voiceFile)
-                        .accessibilityIdentifier("competition.practice.character.voice")
-                } else {
-                    Text(character.tagline)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 4)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(pace.tagline)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.panel)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("competition.practice.character.detail")
+        .accessibilityIdentifier("competition.practice.pace.detail")
     }
 
-    private func heroArt(_ character: PracticeCharacter) -> some View {
+    private func heroArt(_ pace: PracticePace) -> some View {
         ZStack {
-            PracticePortrait(character: character)
-                .id(character.id)
+            PracticePaceArt(pace: pace)
+                .id(pace.id)
                 .transition(reduceMotion ? .opacity : .offset(x: 5, y: -24).combined(with: .opacity))
         }
-        .animation(reduceMotion ? Motion.fade : Motion.settle, value: character.id)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: pace.id)
         .clipShape(SlantedBar())
         .padding(.leading, 10)
-        .background(character.tint, in: SlantedBar())
+        .background(pace.tint, in: SlantedBar())
         .padding(.leading, 3)
         .background(.white.opacity(0.8), in: SlantedBar())
         .padding(.trailing, -20)
         .accessibilityHidden(true)
     }
 
-    private func billing(_ character: PracticeCharacter) -> some View {
+    private func billing(_ pace: PracticePace) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(character.name.uppercased())
+            Text(pace.name.uppercased())
                 .font(dynamicTypeSize.isAccessibilitySize ? .title.weight(.black).width(.compressed) : .score(size: nameSize))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(character.name)
+                .accessibilityLabel(pace.name)
                 .accessibilityAddTraits(.isHeader)
-                .id(character.id)
+                .id(pace.id)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.88, anchor: .leading).combined(with: .opacity))
             VStack(alignment: .leading, spacing: 4) {
-                Text(character.coach == nil ? "7-day pace" : "\(character.id.rawValue.capitalized) pace")
+                Text("7-day pace")
                     .font(.footnote.weight(.bold).width(.condensed))
                     .textCase(.uppercase)
                     .fixedSize(horizontal: false, vertical: true)
-                PracticePaceBars(heights: character.bars)
+                PracticePaceBars(heights: pace.bars)
                     .frame(width: 76, height: 20)
                     .accessibilityHidden(true)
             }
-            .foregroundStyle(character.tint)
+            .foregroundStyle(pace.tint)
         }
-        .animation(reduceMotion ? Motion.fade : Motion.settle, value: character.id)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: pace.id)
     }
 
-    private func card(_ character: PracticeCharacter) -> some View {
-        let selected = selection == character.id
+    private func card(_ pace: PracticePace) -> some View {
+        let selected = selection == pace.id
         let shape = RoundedRectangle(cornerRadius: 10)
         return Button {
-            selection = character.id
+            selection = pace.id
         } label: {
             HStack(spacing: 8) {
-                PracticePortrait(character: character)
+                PracticePaceArt(pace: pace)
                     .frame(width: 42, height: 46)
                     .clipShape(SlantedBar())
                     .overlay(alignment: .bottomTrailing) {
@@ -280,7 +271,7 @@ struct PracticeCharacterPicker: View {
                                 .foregroundStyle(Theme.onYouFill, Theme.youFill)
                         }
                     }
-                Text(character.name.uppercased())
+                Text(pace.name.uppercased())
                     .font(.headline.weight(.heavy).width(.condensed))
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -297,10 +288,10 @@ struct PracticeCharacterPicker: View {
         .offset(y: selected && !reduceMotion ? -2 : 0)
         .moving(Motion.press, value: selected)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(character.name)
-        .accessibilityValue(character.tagline)
+        .accessibilityLabel(pace.name)
+        .accessibilityValue(pace.tagline)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("competition.practice.pace.\(character.id.rawValue)")
+        .accessibilityIdentifier("competition.practice.pace.\(pace.id.rawValue)")
     }
 }
 
