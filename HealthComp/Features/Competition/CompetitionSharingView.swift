@@ -963,8 +963,7 @@ private struct CompetitionSharingRow: View {
             PersonAvatar(
                 name: competition.opponentDisplayName,
                 photo: competition.opponentProfileID,
-                size: badgeSize,
-                character: competition.practiceCharacter
+                size: badgeSize
             )
         }
     }
@@ -1166,8 +1165,7 @@ private struct CompetitionClosedChallengeRow: View {
                 PersonAvatar(
                     name: competition.opponentDisplayName,
                     photo: competition.opponentProfileID,
-                    size: badgeSize,
-                    character: competition.practiceCharacter
+                    size: badgeSize
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text(text?.title ?? competition.opponentDisplayName)
