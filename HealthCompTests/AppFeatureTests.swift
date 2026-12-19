@@ -5,6 +5,25 @@ import XCTest
 @testable import HealthComp
 
 final class AppFeatureTests: XCTestCase {
+    @MainActor
+    func testRetiredPreferencesAreClearedWithoutAffectingOtherSettings() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "healthcomp.coachCharactersBeta.enabled")
+        defaults.set("[]", forKey: "healthcomp.practiceVoiceNotesHeard")
+        defaults.set(Date.distantFuture.timeIntervalSince1970, forKey: "healthcomp.cornerTimeoutUntil")
+        defaults.set(false, forKey: Sounds.enabledKey)
+
+        HealthCompAppDelegate.removeRetiredPreferences(from: defaults)
+        HealthCompAppDelegate.removeRetiredPreferences(from: defaults)
+
+        XCTAssertNil(defaults.object(forKey: "healthcomp.coachCharactersBeta.enabled"))
+        XCTAssertNil(defaults.object(forKey: "healthcomp.practiceVoiceNotesHeard"))
+        XCTAssertNil(defaults.object(forKey: "healthcomp.cornerTimeoutUntil"))
+        XCTAssertEqual(defaults.object(forKey: Sounds.enabledKey) as? Bool, false)
+    }
+
     func testOnlyARealSignOutIsToldItIsSigningOut() {
         for reason: AppFeature.TeardownReason? in [nil, .restoredWithoutSession, .cancelledAuthentication] {
             XCTAssertEqual(AppRootView.progressTitle(reason), "Connecting…")
