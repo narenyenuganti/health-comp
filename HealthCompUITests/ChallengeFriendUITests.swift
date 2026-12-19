@@ -196,7 +196,7 @@ final class ChallengeFriendUITests: XCTestCase {
 
     func testDuelOffersPlayingABotAndBackReturnsToThePicker() throws {
         launch(.challengeFriend, arguments: [
-            "-UIAccessibilityReduceMotionEnabled", "YES", "-healthcomp.coachCharactersBeta.enabled", "NO",
+            "-UIAccessibilityReduceMotionEnabled", "YES",
         ])
         XCTAssertTrue(waitUntil(5) { self.app.buttons["friends.open"].label == "Friends, 1 request" })
         let plus = app.buttons["competition.create.open"]
@@ -236,7 +236,7 @@ final class ChallengeFriendUITests: XCTestCase {
 
     func testStartingABotFromDuelShowsOnHomeDimsTheRowAndCanEndPractice() {
         launch(.challengeFriend, arguments: [
-            "-UIAccessibilityReduceMotionEnabled", "YES", "-healthcomp.coachCharactersBeta.enabled", "NO",
+            "-UIAccessibilityReduceMotionEnabled", "YES",
         ])
         openSheet()
         let botRow = app.buttons["competition.create.bot"]
@@ -396,13 +396,13 @@ final class ChallengeFriendUITests: XCTestCase {
         XCTAssertFalse(menuItem("friends.menu.remove").exists)
     }
 
-    func testAccountShowsCoachCharactersBetaSwitch() {
-        launch(.challengeFriend, arguments: ["-healthcomp.coachCharactersBeta.enabled", "NO"])
+    func testAccountOmitsRetiredPracticeAndRestSettings() {
+        launch(.challengeFriend)
         openAccount()
-        let toggle = app.switches["account.coachCharacters.enabled"].firstMatch
-        scrollTo(toggle)
-        XCTAssertTrue(toggle.exists)
-        XCTAssertTrue(toggle.label.contains("Coach characters (Beta)"), toggle.label)
+        scrollTo(element("account.privacy"))
+        XCTAssertFalse(element("account.coachCharacters.enabled").exists)
+        scrollTo(element("account.tour"))
+        XCTAssertFalse(element("account.corner-timeout").exists)
     }
 
     func testBlockFromAFriendsPageThenSeeThemInAccount() {
