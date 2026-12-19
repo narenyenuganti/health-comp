@@ -17,12 +17,23 @@ final class HealthCompAppDelegate: NSObject,
         super.init()
     }
 
+    static func removeRetiredPreferences(from defaults: UserDefaults) {
+        for key in [
+            "healthcomp.coachCharactersBeta.enabled",
+            "healthcomp.practiceVoiceNotesHeard",
+            "healthcomp.cornerTimeoutUntil",
+        ] where defaults.object(forKey: key) != nil {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [
             UIApplication.LaunchOptionsKey: Any
         ]? = nil
     ) -> Bool {
+        Self.removeRetiredPreferences(from: .standard)
         CompetitionWatchSync.shared.activate()
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--judges-decision") {
