@@ -114,17 +114,9 @@ struct MultiUserCompetitionTestLabRootView: View {
         }
     }()
 
-    private static let resetCoachPreferences: Void = {
-        UserDefaults.standard.removeObject(forKey: PracticeVoiceHistory.storageKey)
-        if ProcessInfo.processInfo.arguments.contains("--reset-coach-characters-beta") {
-            UserDefaults.standard.set(false, forKey: CoachCharactersBeta.enabledKey)
-        }
-    }()
-
     init(configuration: MultiUserCompetitionTestLabConfiguration) {
         self.configuration = configuration
         _ = Self.resetDismissedChallenges
-        _ = Self.resetCoachPreferences
     }
 
     var body: some View {
@@ -1289,10 +1281,9 @@ private final class FriendsPracticeLabState: @unchecked Sendable {
         try? await Task.sleep(for: .milliseconds(80))
         lock.withLock {
             switch target {
-            case let .bot(difficulty, metrics, _):
+            case let .bot(difficulty, metrics):
                 var created = MultiUserCompetitionTestLabFixtures.practiceScheduledPresentation(
-                    difficulty: difficulty,
-                    opponentName: target.coachName
+                    difficulty: difficulty
                 )
                 created.metrics = metrics
                 practice = created
@@ -2113,8 +2104,8 @@ private final class MultiUserCompetitionPracticeTestLabServer: @unchecked Sendab
                 rejected = nil
                 let name: String
                 switch target {
-                case let .bot(difficulty, _, _):
-                    name = target.coachName ?? PracticeMatch.opponentDisplayName(for: difficulty)
+                case let .bot(difficulty, _):
+                    name = PracticeMatch.opponentDisplayName(for: difficulty)
                 case let .shadow(rival, _):
                     name = rival.shadowDisplayName
                 }

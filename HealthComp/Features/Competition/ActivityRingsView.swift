@@ -359,6 +359,25 @@ struct CompetitionDayRingPairPanel: View {
     }
 }
 
+private struct CompetitionPausedRingsBanner: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("RINGS PAUSED IN APPLE FITNESS")
+                .themeLabel(tracking: 1.0)
+                .foregroundStyle(Theme.youFill)
+            Text("Resume ring tracking in Apple Fitness.")
+                .font(.headline)
+                .foregroundStyle(Theme.onInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("competition.paused.banner")
+    }
+}
+
 struct ActivityRingsView: View {
     let panel: CompetitionRingPanel
     var hourlyPace: [Double] = []

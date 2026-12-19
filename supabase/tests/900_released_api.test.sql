@@ -1,4 +1,4 @@
--- Callable catalogue for build 1.0.10 (10).
+-- Callable catalogue for build 1.0.11 (11).
 begin;
 
 set local role postgres;
@@ -72,6 +72,7 @@ select is_empty($released$
     ('register_current_device_installation', 'jsonb', '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","muted_push_kinds text[]","supports_group_matches boolean"}'::text[], '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","muted_push_kinds text[]","supports_group_matches boolean"}'::text[]),
     ('register_current_device_installation', 'jsonb', '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","supports_friends boolean","muted_push_kinds text[]"}'::text[], '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","supports_friends boolean","muted_push_kinds text[]"}'::text[]),
     ('register_current_device_installation', 'jsonb', '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","supports_friends boolean","muted_push_kinds text[]","supports_group_matches boolean"}'::text[], '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","supports_friends boolean","muted_push_kinds text[]","supports_group_matches boolean"}'::text[]),
+    ('register_current_device_installation', 'jsonb', '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","supports_friends boolean","muted_push_kinds text[]","supports_group_matches boolean","supports_badge boolean"}'::text[], '{"installation_id uuid","apns_token text","environment text","supports_challenges boolean","supports_reactions boolean","supports_friends boolean","muted_push_kinds text[]","supports_group_matches boolean","supports_badge boolean"}'::text[]),
     ('remove_current_device_installation', 'jsonb', '{"installation_id uuid"}'::text[], '{"installation_id uuid"}'::text[]),
     ('remove_friend', 'jsonb', '{"profile_id uuid"}'::text[], '{"profile_id uuid"}'::text[]),
     ('report_profile', 'jsonb', '{"profile_id uuid"}'::text[], '{"profile_id uuid"}'::text[]),
@@ -110,7 +111,7 @@ select is_empty($released$
         and array(select split_part(x, ' ', 1) from unnest(c.required) x)
           <@ array(select split_part(x, ' ', 1) from unnest(r.args) x)) <> 1
 $released$,
-  'builds up to 1.0.10 (10) can still call every function they shipped with; if not, keep the old function and add the change as optional arguments or a new overload');
+  'builds up to 1.0.11 (11) can still call every function they shipped with; if not, keep the old function and add the change as optional arguments or a new overload');
 
 select * from finish();
 rollback;

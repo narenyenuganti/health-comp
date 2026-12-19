@@ -128,33 +128,6 @@ final class AppleFitnessFeaturesTests: XCTestCase {
         XCTAssertEqual(byMargin.map(\.displayName), ["Jordan", "Maya"])
     }
 
-    func testCornerTimeoutPresetsAndSummary() {
-        var calendar = Calendar(identifier: .gregorian)
-        let tz = TimeZone(identifier: zone)!
-        calendar.timeZone = tz
-        let friday = calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 15))!
-
-        let todayEnd = CornerTimeoutPreset.forToday.endDate(from: friday, calendar: calendar)
-        XCTAssertEqual(calendar.component(.day, from: todayEnd), 21)
-        XCTAssertTrue(CornerTimeoutStorage.isActive(at: friday, until: todayEnd))
-        XCTAssertEqual(
-            CornerTimeoutStorage.summaryText(until: todayEnd, now: friday, locale: locale, timeZone: tz),
-            "Resting today"
-        )
-
-        let mondayEnd = CornerTimeoutPreset.untilMonday.endDate(from: friday, calendar: calendar)
-        XCTAssertEqual(calendar.component(.day, from: mondayEnd), 23)
-        XCTAssertEqual(calendar.component(.weekday, from: mondayEnd), 2)
-        XCTAssertTrue(
-            CornerTimeoutStorage.summaryText(until: mondayEnd, now: friday, locale: locale, timeZone: tz)?
-                .hasPrefix("Resting until ") == true
-        )
-
-        let nextMonthEnd = CornerTimeoutPreset.untilNextMonth.endDate(from: friday, calendar: calendar)
-        XCTAssertEqual(calendar.component(.month, from: nextMonthEnd), 12)
-        XCTAssertEqual(calendar.component(.day, from: nextMonthEnd), 1)
-    }
-
     func testCompetitionDayRingsCoversAllFifteenMetricCombinations() throws {
         let day = try CompetitionDay(era: 1, year: 2026, month: 8, day: 10, timeZoneIdentifier: zone)
         let snapshot = try ActivitySnapshot(

@@ -593,7 +593,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         let audit = XCUIAccessibilityAuditType.textClipped
             .union(.hitRegion)
             .union(.sufficientElementDescription)
-        launch(.practice, appearanceArguments: ["-healthcomp.coachCharactersBeta.enabled", "NO"])
+        launch(.practice)
         XCTAssertTrue(app.staticTexts["No matches yet"].waitForExistence(timeout: 8))
         XCTAssertTrue(
             app.staticTexts["Challenge someone to a 7-day match, or warm up against a pacer."].exists

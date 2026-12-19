@@ -74,7 +74,6 @@ struct CompetitionDetailView: View {
     @State private var showsEndPracticeConfirmation = false
     @State private var showsReportPhotoConfirmation = false
     @State private var clappedDay: Int?
-    @AppStorage(CornerTimeoutStorage.untilKey) private var cornerTimeoutUntil: Double = 0
     @Environment(\.profilePhotos) private var photos
 #if DEBUG
     @Environment(\.practiceLabAdvanceDay) private var practiceLabAdvanceDay
@@ -541,13 +540,7 @@ struct CompetitionDetailView: View {
     }
 #endif
 
-    private var isTodayPausedOrResting: Bool {
-        if CornerTimeoutStorage.isActive(
-            at: competition.evaluatedAt,
-            until: cornerTimeoutUntil > 0 ? Date(timeIntervalSince1970: cornerTimeoutUntil) : nil
-        ) {
-            return true
-        }
+    private var areRingsPausedToday: Bool {
         guard let day = activityDay, let panel = competitionRingPanel(day, locale: locale) else {
             return false
         }
@@ -558,7 +551,7 @@ struct CompetitionDetailView: View {
     private var liveNudge: some View {
         switch competition.lifecycle {
         case .active, .endsToday:
-            if !isTodayPausedOrResting { nudgeControl }
+            if !areRingsPausedToday { nudgeControl }
         default: EmptyView()
         }
     }
@@ -1222,7 +1215,6 @@ private struct CompetitionScoreboardPanel: View {
     let isProvisional: Bool
     let isMuted: Bool
 
-    @AppStorage(CoachCharactersBeta.enabledKey) private var coaches = false
     @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 56
     @ScaledMetric(relativeTo: .headline) private var avatarSize: CGFloat = 28
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1236,13 +1228,6 @@ private struct CompetitionScoreboardPanel: View {
                 if competitionShouldShowScores(competition.lifecycle) {
                     VStack(alignment: .leading, spacing: 16) {
                         scoreboard
-                        if coaches, let line = competition.dailyPracticeLine {
-                            PracticeVoiceBubble(
-                                line: line.text, url: line.url,
-                                heardKey: "\(competition.id.rawValue.uuidString).day.\(competition.practiceDayIndex)"
-                            )
-                            .accessibilityIdentifier("practice.opponent.line")
-                        }
                         ZStack {
                             if isProvisional {
                                 CompetitionProvisionalTag()
@@ -1350,8 +1335,7 @@ private struct CompetitionScoreboardPanel: View {
             avatar: PersonAvatar(
                 name: competition.opponentDisplayName,
                 photo: competition.opponentProfileID,
-                size: avatarSize,
-                character: competition.practiceCharacter
+                size: avatarSize
             ),
             today: todayDay?.opponentRevealedPoints,
             total: competition.opponentPoints,

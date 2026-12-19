@@ -41,7 +41,6 @@ struct PersonAvatar: View {
     var photo: UUID? = nil
     let size: CGFloat
     var isYou = false
-    var character: PracticeCharacter? = nil
     var isBot = false
     var initialFont: Font = .headline.weight(.heavy).width(.condensed)
 
@@ -49,18 +48,8 @@ struct PersonAvatar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let character {
-            PracticePortrait(character: character)
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-        } else {
-            profileAvatar
-        }
-    }
-
-    private var profileAvatar: some View {
         let shown = photos.photo(isYou ? photos.ownID : photo)
-        return ZStack {
+        ZStack {
             Text(name.first.map { String($0).uppercased() } ?? "")
                 .font(initialFont)
                 .lineLimit(1)

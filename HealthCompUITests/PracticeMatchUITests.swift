@@ -461,7 +461,6 @@ class PracticeLabUITestCase: XCTestCase {
 
     func launchLab(
         setup: String = "",
-        coachCharactersEnabled: Bool = false,
         arguments: [String] = [],
         environment: [String: String] = [:]
     ) {
@@ -473,7 +472,6 @@ class PracticeLabUITestCase: XCTestCase {
             "--multi-user-competition-scenario", "practice",
             "-healthcomp.colorHintSeen", "YES",
             "-practiceLab", setup,
-            "-healthcomp.coachCharactersBeta.enabled", coachCharactersEnabled ? "YES" : "NO",
             "-UIAccessibilityReduceMotionEnabled", "YES",
         ] + arguments
         app.launchEnvironment = environment
