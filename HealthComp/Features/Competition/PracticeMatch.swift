@@ -32,17 +32,12 @@ struct PracticeShadowRival: Equatable, Identifiable, Sendable {
 }
 
 enum PracticeStartTarget: Equatable, Sendable {
-    case bot(OpponentDifficulty, metrics: CompetitionMetrics = .threeRings, coaches: Bool = false)
+    case bot(OpponentDifficulty, metrics: CompetitionMetrics = .threeRings)
     case shadow(PracticeShadowRival, metrics: CompetitionMetrics = .threeRings)
-
-    var coachName: String? {
-        guard case let .bot(difficulty, _, true) = self else { return nil }
-        return PracticeCharacter.roster(coaches: true).first { $0.id == difficulty }?.coach?.name
-    }
 
     var metrics: CompetitionMetrics {
         switch self {
-        case let .bot(_, metrics, _), let .shadow(_, metrics):
+        case let .bot(_, metrics), let .shadow(_, metrics):
             metrics.isEmpty ? .threeRings : metrics
         }
     }
@@ -90,7 +85,8 @@ enum PracticeMatch {
     }
 
     static func opponentDisplayName(for plan: OpponentPlan?) -> String {
-        if let custom = plan?.opponentName?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let plan, plan.difficulty == .shadow,
+           let custom = plan.opponentName,
            !custom.isEmpty {
             return custom
         }
@@ -172,7 +168,7 @@ enum PracticeMatch {
         let request: OpponentPlanGenerationRequest
         let chosenMetrics = target.metrics
         switch target {
-        case let .bot(difficulty, _, _):
+        case let .bot(difficulty, _):
             let baseline = baselineDailyPoints(
                 await readLastTwoWeeks(environment: environment, context: context)
             )
@@ -180,8 +176,7 @@ enum PracticeMatch {
                 seed: .random(in: .min ... .max),
                 generatorVersion: .v3,
                 difficulty: difficulty,
-                baselineDailyPoints: baseline,
-                opponentName: target.coachName
+                baselineDailyPoints: baseline
             )
         case let .shadow(rival, _):
             request = OpponentPlanGenerationRequest(
