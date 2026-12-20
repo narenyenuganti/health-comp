@@ -3079,6 +3079,10 @@ enum RemoteCompetitionProjector {
                 ownerLatestSnapshot: activityDay?.latestSnapshot,
                 scoringPolicy: .remoteWireV1
             )
+            if terminal == nil, let pending = activityDay?.pendingClientRevision,
+               pending > (owner?.clientRevision ?? 0), activityDay?.pendingSnapshot != nil {
+                presentation.hasPendingRingUpload = true
+            }
             presentation.ownerRingPoints = competitionRingPoints(owner, backfill: ringBackfill)
             presentation.opponentRingPoints = future && terminal == nil
                 ? nil

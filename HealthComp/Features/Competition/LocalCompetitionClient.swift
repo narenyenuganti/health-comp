@@ -95,6 +95,7 @@ struct LocalCompetitionDayPresentation: Equatable, Sendable {
     let ownerAcceptedSnapshot: ActivitySnapshot?
     let ownerLatestSnapshot: ActivitySnapshot?
     let scoringPolicy: ActivityScoringPolicy
+    var hasPendingRingUpload = false
     var ownerRingPoints: [Double]? = nil
     var opponentRingPoints: [Double]? = nil
     var ownerSleepPoints: Double? = nil

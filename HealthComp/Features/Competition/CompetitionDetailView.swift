@@ -823,6 +823,11 @@ struct CompetitionDetailView: View {
     private var activitySyncDrawer: some View {
         CompetitionDrawer(title: "Sync status") {
             VStack(alignment: .leading, spacing: 8) {
+                if competition.hasPendingRingUpload {
+                    Text("Your rings were read on this iPhone. Some points are waiting to upload. HealthComp will retry automatically.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                }
                 ForEach(
                     Array(
                         competitionRefreshTimelineText(
@@ -1700,6 +1705,12 @@ func competitionRefreshTimelineText(
     return lines
 }
 
+private extension LocalCompetitionPresentation {
+    var hasPendingRingUpload: Bool {
+        metrics.includesActivityRings && days.contains(where: \.hasPendingRingUpload)
+    }
+}
+
 func competitionFreshnessText(
     _ competition: LocalCompetitionPresentation,
     locale: Locale = .current,
@@ -1711,6 +1722,9 @@ func competitionFreshnessText(
     let you = competition.lastSuccessfulFullWindowRefreshAt.map(time)
     let them = competition.opponentUpdatedAt.map(time)
     let name = competition.opponentDisplayName
+    if competition.hasPendingRingUpload {
+        return "Your points are waiting to sync" + (them.map { " · \(name): updated \($0)" } ?? "")
+    }
     switch (you, them) {
     case let (you?, them?): return "You: updated \(you) · \(name): updated \(them)"
     case let (you?, nil): return "Updated \(you)"
