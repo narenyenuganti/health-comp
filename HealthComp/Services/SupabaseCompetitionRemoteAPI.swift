@@ -1009,6 +1009,9 @@ enum SupabaseCompetitionRemoteAPI {
             guard (200..<300).contains(response.statusCode)
                     || acceptConflict && response.statusCode == 409
             else {
+                if response.statusCode == 429, context == .appAttestChallenge || context == .appAttestSubmission {
+                    throw AppAttestRateLimit()
+                }
                 let envelope: RemoteErrorEnvelope? = try? JSONDecoder().decode(
                     RemoteErrorEnvelope.self,
                     from: response.data
@@ -1025,6 +1028,8 @@ enum SupabaseCompetitionRemoteAPI {
             return response
         } catch let failure as CompetitionRemoteFailure {
             throw failure
+        } catch let limit as AppAttestRateLimit {
+            throw limit
         } catch let missing as MissingRPCFunction {
             throw missing
         } catch is CancellationError {
@@ -1036,6 +1041,9 @@ enum SupabaseCompetitionRemoteAPI {
             case .network, .relay:
                 throw CompetitionRemoteFailure.retryableTransport
             case let .server(statusCode, code, message, detail, hint):
+                if statusCode == 429, context == .appAttestChallenge || context == .appAttestSubmission {
+                    throw AppAttestRateLimit()
+                }
                 if isMissingRPCFunction(code: code, context: context) {
                     throw MissingRPCFunction()
                 }

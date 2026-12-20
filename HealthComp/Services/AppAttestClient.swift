@@ -2,6 +2,12 @@ import CryptoKit
 import Darwin
 import Foundation
 
+struct AppAttestRateLimit: Error {}
+
+struct ScoreUploadDeferred: Error, Equatable, Sendable {
+    let retryAt: Date
+}
+
 enum AppAttestServiceFailure: Error, Equatable, Sendable {
     case serverUnavailable
     case invalidKey
@@ -232,7 +238,7 @@ actor AppAttestStateStore {
 
     func load() throws -> AppAttestLocalState {
         try validateDirectory()
-        guard let data = try readData() else {
+        guard let data = try readData(from: fileURL) else {
             return AppAttestLocalState(profileID: profileID, keyID: nil)
         }
         guard let raw = try? JSONSerialization.jsonObject(with: data)
@@ -309,7 +315,7 @@ actor AppAttestStateStore {
             throw AppAttestStateStoreFailure.invalidDocument
         }
         try validateDirectory()
-        try rejectUnsafeDestination()
+        try rejectUnsafeDestination(fileURL)
         let pendingDocument: PendingDocument?
         if let pending = state.pendingChallenge {
             let expiresAt: String
@@ -343,7 +349,7 @@ actor AppAttestStateStore {
         else {
             throw AppAttestStateStoreFailure.invalidDocument
         }
-        try writeAtomically(data)
+        try writeAtomically(data, to: fileURL)
     }
 
     private func validateDirectory() throws {
@@ -374,7 +380,23 @@ actor AppAttestStateStore {
         }
     }
 
-    private func readData() throws -> Data? {
+    private var retryFile: URL {
+        directory.appendingPathComponent("score-retry.json")
+    }
+
+    func retryDeadline() throws -> Date? {
+        try validateDirectory()
+        guard let data = try readData(from: retryFile) else { return nil }
+        return try JSONDecoder().decode(Date.self, from: data)
+    }
+
+    func deferUploads(until deadline: Date) throws {
+        try validateDirectory()
+        try rejectUnsafeDestination(retryFile)
+        try writeAtomically(JSONEncoder().encode(deadline), to: retryFile)
+    }
+
+    private func readData(from fileURL: URL) throws -> Data? {
         let descriptor = fileURL.path.withCString { path in
             Darwin.open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
         }
@@ -424,7 +446,7 @@ actor AppAttestStateStore {
         return data
     }
 
-    private func writeAtomically(_ data: Data) throws {
+    private func writeAtomically(_ data: Data, to fileURL: URL) throws {
         let temporaryURL = directory.appendingPathComponent(
             ".app-attest-state.\(UUID().uuidString.lowercased()).tmp"
         )
@@ -490,7 +512,7 @@ actor AppAttestStateStore {
         }
     }
 
-    private func rejectUnsafeDestination() throws {
+    private func rejectUnsafeDestination(_ fileURL: URL) throws {
         var metadata = stat()
         let result = fileURL.path.withCString { Darwin.lstat($0, &metadata) }
         if result != 0 {
@@ -551,6 +573,9 @@ private actor AppAttestClientCoordinator {
     ) async throws -> CompetitionScoreRevisionResponse
     private let now: @Sendable () -> Date
     private var ephemeralProof: EphemeralProof?
+    private var retryAt: Date?
+    private var loadedRetryDeadline = false
+    private var failedAssertionKey: String?
     private var operationIsInProgress = false
     private var operationWaiters: [CheckedContinuation<Void, Never>] = []
 
@@ -580,8 +605,31 @@ private actor AppAttestClientCoordinator {
         _ score: CompetitionScoreRevisionRequest
     ) async throws -> CompetitionScoreRevisionResponse {
         try await withOperationGate {
-            try await performAppendScoreRevision(score)
+            if !loadedRetryDeadline {
+                retryAt = try? await stateStore.retryDeadline()
+                loadedRetryDeadline = true
+            }
+            let current = now()
+            if let retryAt, retryAt > current, retryAt.timeIntervalSince(current) <= 301 {
+                throw ScoreUploadDeferred(retryAt: retryAt)
+            }
+            do {
+                return try await performAppendScoreRevision(score)
+            } catch is AppAttestRateLimit {
+                throw await postponeUploads(seconds: 301)
+            } catch AppAttestServiceFailure.serverUnavailable {
+                throw await postponeUploads(seconds: 30)
+            } catch AppAttestServiceFailure.operationFailed {
+                throw await postponeUploads(seconds: 60)
+            }
         }
+    }
+
+    private func postponeUploads(seconds: TimeInterval) async -> ScoreUploadDeferred {
+        let deadline = now().addingTimeInterval(seconds)
+        retryAt = deadline
+        try? await stateStore.deferUploads(until: deadline)
+        return ScoreUploadDeferred(retryAt: deadline)
     }
 
     private func performAppendScoreRevision(
@@ -829,15 +877,21 @@ private actor AppAttestClientCoordinator {
                 )
             }
         } catch AppAttestServiceFailure.serverUnavailable {
-            throw CompetitionRemoteFailure.retryableTransport
+            throw AppAttestServiceFailure.serverUnavailable
         } catch AppAttestServiceFailure.invalidKey {
             throw Control.replaceKey
         } catch {
+            try Task.checkCancellation()
             if challenge.proofKind == .attestation {
                 try await resetKey()
+            } else if failedAssertionKey == keyID {
+                throw Control.replaceKey
+            } else {
+                failedAssertionKey = keyID
             }
-            throw CompetitionRemoteFailure.appAttestUnavailable
+            throw AppAttestServiceFailure.operationFailed
         }
+        failedAssertionKey = nil
         do {
             return try CompetitionAppAttestProof(
                 challengeID: challenge.challengeID,
@@ -862,6 +916,7 @@ private actor AppAttestClientCoordinator {
     }
 
     private func resetKey() async throws {
+        failedAssertionKey = nil
         ephemeralProof = nil
         try await save(
             AppAttestLocalState(profileID: profileID, keyID: nil)
