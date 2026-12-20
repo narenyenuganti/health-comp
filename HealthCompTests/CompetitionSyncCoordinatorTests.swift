@@ -503,6 +503,14 @@ final class CompetitionSyncCoordinatorTests: XCTestCase {
     func testRetryableFailureSchedulesOneAutomaticRetryAtRetryDate()
         async throws
     {
+        try await checkAutomaticRetry(delay: 1, deferred: false)
+    }
+
+    func testAppAttestDeferralRetriesAutomaticallyAfterTheFullCooldown() async throws {
+        try await checkAutomaticRetry(delay: 301, deferred: true)
+    }
+
+    private func checkAutomaticRetry(delay: TimeInterval, deferred: Bool) async throws {
         let root = makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = JSONCompetitionOutboxStore(
@@ -526,6 +534,9 @@ final class CompetitionSyncCoordinatorTests: XCTestCase {
                         durableEntries: try await store.entries()
                     )
                     if await probe.remoteCallCount() == 1 {
+                        if deferred {
+                            throw ScoreUploadDeferred(retryAt: clock.value.addingTimeInterval(delay))
+                        }
                         throw CompetitionRemoteFailure.retryableTransport
                     }
                     return response
@@ -549,7 +560,7 @@ final class CompetitionSyncCoordinatorTests: XCTestCase {
 
         let recordedDeadlines = await sleeper.deadlines()
         let scheduled = try XCTUnwrap(recordedDeadlines.only)
-        XCTAssertEqual(scheduled, clock.value.addingTimeInterval(1))
+        XCTAssertEqual(scheduled, clock.value.addingTimeInterval(delay))
         clock.value = scheduled
         await sleeper.releaseFirst()
         await probe.waitForRemoteCallCount(2)

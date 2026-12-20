@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import CompetitionCore
 import Foundation
 import XCTest
@@ -1689,6 +1690,84 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
         XCTAssertEqual(activity.days.first?.latestSnapshot, snapshot)
         XCTAssertEqual(activity.days.first?.acceptedSnapshot, snapshot)
         XCTAssertEqual(activity.days.first?.acceptedClientRevision, 1)
+    }
+
+    func testFourPendingRingDaysRecoverForBothPlayersWithoutSleepOrDuplicateScores() async throws {
+        let harness = try ownerActivityHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let date = harness.dayOneNoon.addingTimeInterval(3 * 86_400)
+        let snapshots = try Dictionary(uniqueKeysWithValues: (1...4).map {
+            ($0, try harness.snapshot(move: Double($0 * 150)))
+        })
+        let started = Date()
+        let clock = LockIsolated(started)
+        let attempts = LockIsolated(0)
+        let owner = profileID
+        let server = harness.server
+        let service = AppAttestServiceProbe(
+            assertionResults: Array(repeating: .success(Data("assertion".utf8)), count: 4)
+        )
+        let uploader = AppAttestClient.live(
+            profileID: owner, installationID: UUID(), service: service,
+            stateStore: AppAttestStateStore(
+                profileID: owner, directory: harness.root,
+                fileProtection: JSONCompetitionEventStoreFileProtection { _, _ in }
+            ),
+            issueChallenge: { _ in
+                attempts.withValue { $0 += 1 }
+                guard clock.value > started else { throw AppAttestRateLimit() }
+                return try CompetitionAppAttestChallenge(
+                    challengeID: UUID(), challenge: Data(repeating: 1, count: 32),
+                    expiresAt: clock.value.addingTimeInterval(300), proofKind: .assertion
+                )
+            },
+            submit: { try await server.appendScoreRevision(for: owner, request: $0.score) },
+            now: { clock.value }
+        )
+        let runtime = ownerRuntime(harness, at: date, snapshots: snapshots, uploader: uploader)
+        let sleep = CompetitionSleepMatch(competitionID: competitionID, nights: [])
+        for _ in 1...3 {
+            let run = await runtime.synchronizeAll()
+            XCTAssertEqual(run.failures, [])
+            let match = try XCTUnwrap(project(run.successfulCompetitions, at: date).first)
+                .addingSleep(sleep, viewer: owner)
+            XCTAssertEqual(match.days.filter(\.hasPendingRingUpload).count, 4)
+            XCTAssertEqual(match.days.compactMap(\.ownerLatestSnapshot).count, 4)
+            XCTAssertTrue(match.days.compactMap(\.ownerAcceptedPoints).isEmpty)
+            XCTAssertEqual(competitionFreshnessText(match)?.hasPrefix("Your points are waiting to sync"), true)
+        }
+        XCTAssertEqual(attempts.value, 1)
+        clock.setValue(started.addingTimeInterval(302))
+        _ = await runtime.synchronizeAll()
+        let run = await runtime.synchronizeAll()
+        await runtime.stop()
+        XCTAssertEqual(run.failures, [])
+        let match = try XCTUnwrap(project(run.successfulCompetitions, at: date).first)
+            .addingSleep(sleep, viewer: owner)
+        XCTAssertFalse(match.days.contains(where: \.hasPendingRingUpload))
+        let scores = match.days.compactMap(\.ownerAcceptedPoints)
+        XCTAssertEqual(scores.count, 4)
+        let accepted = await server.appendedScoreCount()
+        XCTAssertEqual(accepted, 4)
+        XCTAssertEqual(attempts.value, 5)
+
+        let opponent = harness.creatorID
+        let root = harness.root.appendingPathComponent("opponent")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let other = RemoteCompetitionRuntime(
+            profileID: opponent, store: makeStore(root: root),
+            remoteAPI: remoteAPI(
+                listCompetitions: { try await server.listCompetitions(for: opponent) },
+                fetchChanges: { try await server.fetchChanges(for: opponent, cursor: $0, pageSize: $1) }
+            ),
+            now: { date }
+        )
+        let received = await other.synchronizeAll()
+        await other.stop()
+        XCTAssertEqual(received.failures, [])
+        let mirror = try XCTUnwrap(project(received.successfulCompetitions, at: date, viewer: opponent).first)
+            .addingSleep(sleep, viewer: opponent)
+        XCTAssertEqual(mirror.days.compactMap(\.opponentRevealedPoints), scores)
     }
 
     func testUnsyncedReadKeepsEarlierAcceptedSnapshot() async throws {
@@ -4151,6 +4230,7 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
         failure: CompetitionRemoteFailure = .retryableTransport,
         readFailure: CompetitionActivitySourceError? = nil,
         offline: Bool = false,
+        uploader: AppAttestClient? = nil,
         beforeList: @escaping @Sendable () async -> Void = {},
         beforeAppend: @escaping @Sendable (CompetitionScoreRevisionRequest) async -> Void = { _ in },
         afterList: @escaping @Sendable () async -> Void = {}
@@ -4170,6 +4250,7 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
                 try await server.fetchChanges(for: ownerID, cursor: cursor, pageSize: pageSize)
             },
             appendScoreRevision: { request in
+                if let uploader { return try await uploader.appendScoreRevision(request) }
                 await beforeAppend(request)
                 guard acceptsAppend(request) else { throw failure }
                 return try await server.appendScoreRevision(for: ownerID, request: request)
@@ -4211,11 +4292,12 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
 
     private func project(
         _ materializations: [RemoteCompetitionMaterialization],
-        at date: Date
+        at date: Date,
+        viewer: UUID? = nil
     ) -> [CompetitionPresentation] {
         RemoteCompetitionProjector.dashboard(
             materializations: materializations,
-            profile: AuthenticatedProfile(id: profileID, displayName: "Beta Bob"),
+            profile: AuthenticatedProfile(id: viewer ?? profileID, displayName: "Beta Bob"),
             context: CompetitionEnvironmentContext(
                 instant: EnvironmentInstant(
                     wallDate: date,
