@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import CryptoKit
 import Foundation
 import XCTest
@@ -93,6 +94,117 @@ final class AppAttestClientTests: XCTestCase {
         )
     }
 
+    func testChallengeLimitSurvivesRefreshOtherScoresAndRelaunch() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let remote = AppAttestRemoteProbe(expiresAt: now.addingTimeInterval(600))
+        let service = AppAttestServiceProbe()
+        let attempts = LockIsolated(0)
+        let api = SupabaseCompetitionRemoteAPI.make(transport: CompetitionRemoteTransport { _ in
+            attempts.withValue { $0 += 1 }
+            return CompetitionRemoteTransportResponse(statusCode: 429, data: Data())
+        })
+        func client(at instant: Date, limited: Bool) -> AppAttestClient {
+            AppAttestClient.live(
+                profileID: profileID, installationID: installationID, service: service,
+                stateStore: AppAttestStateStore(profileID: profileID, directory: directory, fileProtection: .testNoop),
+                issueChallenge: { request in
+                    if limited { return try await api.issueAppAttestChallenge(request) }
+                    return try await remote.issue(request)
+                },
+                submit: { try await remote.submit($0) },
+                now: { instant }
+            )
+        }
+        let first = client(at: now, limited: true)
+        for revision in 1...4 {
+            await XCTAssertThrowsErrorAsync(try await first.appendScoreRevision(scoreRequest(revision: Int64(revision)))) {
+                XCTAssertEqual(($0 as? ScoreUploadDeferred)?.retryAt, self.now.addingTimeInterval(301))
+            }
+        }
+        let reopened = client(at: now.addingTimeInterval(299), limited: true)
+        await XCTAssertThrowsErrorAsync(try await reopened.appendScoreRevision(scoreRequest(revision: 1))) {
+            XCTAssertEqual(($0 as? ScoreUploadDeferred)?.retryAt, self.now.addingTimeInterval(301))
+        }
+        let count = attempts.value
+        XCTAssertEqual(count, 1)
+        let recovered = client(at: now.addingTimeInterval(301), limited: false)
+        _ = try await recovered.appendScoreRevision(scoreRequest(revision: 1))
+        let submissions = await remote.submissions()
+        XCTAssertEqual(submissions.count, 1)
+    }
+
+    func testSubmissionRateLimitRetriesTheSameScoreWithAFreshProofAfterExpiry() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let clock = LockIsolated(now)
+        let count = LockIsolated(0)
+        let remote = AppAttestRemoteProbe()
+        let api = SupabaseCompetitionRemoteAPI.make(transport: CompetitionRemoteTransport { _ in
+            count.withValue { $0 += 1 }
+            return CompetitionRemoteTransportResponse(statusCode: 429, data: Data())
+        })
+        let service = AppAttestServiceProbe(
+            assertionResults: Array(repeating: .success(Data("assertion".utf8)), count: 2)
+        )
+        let client = AppAttestClient.live(
+            profileID: profileID, installationID: installationID, service: service,
+            stateStore: AppAttestStateStore(profileID: profileID, directory: directory, fileProtection: .testNoop),
+            issueChallenge: { _ in
+                try CompetitionAppAttestChallenge(
+                    challengeID: UUID(), challenge: Data(repeating: 1, count: 32),
+                    expiresAt: clock.value.addingTimeInterval(300), proofKind: .assertion
+                )
+            },
+            submit: { request in
+                if clock.value == self.now { return try await api.submitAttestedScoreRevision(request) }
+                return try await remote.submit(request)
+            },
+            now: { clock.value }
+        )
+        let score = try scoreRequest(revision: 1)
+        for _ in 1...2 {
+            await XCTAssertThrowsErrorAsync(try await client.appendScoreRevision(score)) {
+                XCTAssertEqual(($0 as? ScoreUploadDeferred)?.retryAt, self.now.addingTimeInterval(301))
+            }
+        }
+        XCTAssertEqual(count.value, 1)
+        clock.setValue(now.addingTimeInterval(301))
+        _ = try await client.appendScoreRevision(score)
+        let assertions = await service.assertionAttempts()
+        let submissions = await remote.submissions()
+        XCTAssertEqual(assertions.count, 2)
+        XCTAssertEqual(submissions.map(\.score), [score])
+    }
+
+    func testRepeatedLocalAssertionFailureReenrollsOnceAndUploads() async throws {
+        let clock = LockIsolated(now)
+        let service = AppAttestServiceProbe(
+            generatedKeyResults: [.success(keyA), .success(keyB)],
+            assertionResults: [.failure(.operationFailed), .failure(.operationFailed)]
+        )
+        let remote = AppAttestRemoteProbe(
+            challengeIDs: [challengeID, replacementChallengeID],
+            proofKinds: [.assertion, .attestation]
+        )
+        let fixture = try makeFixture(service: service, remote: remote, clock: clock)
+        let score = try scoreRequest(revision: 1)
+        for _ in 1...3 {
+            await XCTAssertThrowsErrorAsync(try await fixture.client.appendScoreRevision(score)) {
+                XCTAssertEqual(($0 as? ScoreUploadDeferred)?.retryAt, self.now.addingTimeInterval(60))
+            }
+        }
+        let firstAttempts = await remote.challengeRequests()
+        XCTAssertEqual(firstAttempts.count, 1)
+        clock.setValue(now.addingTimeInterval(60))
+        _ = try await fixture.client.appendScoreRevision(score)
+        let keys = await service.generatedKeys()
+        let submissions = await remote.submissions()
+        XCTAssertEqual(keys, [keyA, keyB])
+        XCTAssertEqual(submissions.map(\.score), [score])
+        XCTAssertEqual(submissions.first?.appAttest.keyID, keyB)
+    }
+
     func testUnsupportedServiceFailsClosedBeforeChallengeRequest() async throws {
         let fixture = try makeFixture(service: AppAttestServiceProbe(supported: false))
 
@@ -117,17 +229,16 @@ final class AppAttestClientTests: XCTestCase {
                 .success(Data("attestation-object".utf8)),
             ]
         )
-        let fixture = try makeFixture(service: service)
+        let clock = LockIsolated(now)
+        let fixture = try makeFixture(service: service, clock: clock)
         let score = try scoreRequest(revision: 1)
 
         await XCTAssertThrowsErrorAsync(
             try await fixture.client.appendScoreRevision(score)
         ) { error in
-            XCTAssertEqual(
-                error as? CompetitionRemoteFailure,
-                .retryableTransport
-            )
+            XCTAssertEqual((error as? ScoreUploadDeferred)?.retryAt, self.now.addingTimeInterval(30))
         }
+        clock.setValue(now.addingTimeInterval(30))
         _ = try await fixture.client.appendScoreRevision(score)
 
         let generatedKeys = await service.generatedKeys()
@@ -334,7 +445,8 @@ final class AppAttestClientTests: XCTestCase {
 
     private func makeFixture(
         service: AppAttestServiceProbe,
-        remote: AppAttestRemoteProbe = AppAttestRemoteProbe()
+        remote: AppAttestRemoteProbe = AppAttestRemoteProbe(),
+        clock: LockIsolated<Date>? = nil
     ) throws -> (
         client: AppAttestClient,
         remote: AppAttestRemoteProbe,
@@ -354,7 +466,7 @@ final class AppAttestClientTests: XCTestCase {
             stateStore: store,
             issueChallenge: { try await remote.issue($0) },
             submit: { try await remote.submit($0) },
-            now: { self.now }
+            now: { clock?.value ?? self.now }
         )
         return (
             client,
@@ -425,7 +537,7 @@ final class AppAttestClientTests: XCTestCase {
     private let keyB = Data(repeating: 0x42, count: 32).base64EncodedString()
 }
 
-private actor AppAttestServiceProbe: AppAttestServiceProtocol {
+actor AppAttestServiceProbe: AppAttestServiceProtocol {
     struct Attempt: Equatable, Sendable {
         let keyID: String
         let clientDataHash: Data
@@ -490,6 +602,7 @@ private actor AppAttestRemoteProbe {
     private var submissionFailures: [CompetitionRemoteFailure]
     private var requests: [CompetitionAppAttestChallengeRequest] = []
     private var submitted: [CompetitionAttestedScoreRevisionRequest] = []
+    private let expiresAt: Date
     private let pauseFirstChallenge: Bool
     private var firstChallengeContinuation: CheckedContinuation<Void, Never>?
     private var firstChallengeWaiters: [CheckedContinuation<Void, Never>] = []
@@ -500,11 +613,13 @@ private actor AppAttestRemoteProbe {
         ],
         proofKinds: [CompetitionAppAttestProofKind] = [.attestation],
         submissionFailures: [CompetitionRemoteFailure] = [],
+        expiresAt: Date = Date(timeIntervalSince1970: 1_700_000_300),
         pauseFirstChallenge: Bool = false
     ) {
         self.challengeIDs = challengeIDs
         self.proofKinds = proofKinds
         self.submissionFailures = submissionFailures
+        self.expiresAt = expiresAt
         self.pauseFirstChallenge = pauseFirstChallenge
     }
 
@@ -525,7 +640,7 @@ private actor AppAttestRemoteProbe {
         return try CompetitionAppAttestChallenge(
             challengeID: challengeID,
             challenge: Data((0..<32).map(UInt8.init)),
-            expiresAt: Date(timeIntervalSince1970: 1_700_000_300),
+            expiresAt: expiresAt,
             proofKind: proofKind
         )
     }

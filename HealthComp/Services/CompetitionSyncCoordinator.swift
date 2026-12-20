@@ -405,6 +405,17 @@ actor CompetitionSyncCoordinator {
         let response: CompetitionScoreRevisionResponse
         do {
             response = try await remoteAPI.appendScoreRevision(request)
+        } catch let deferred as ScoreUploadDeferred {
+            let deadline = max(deferred.retryAt, now().addingTimeInterval(1))
+            let state: CompetitionOutboxState = isAppAttestRejectionRecovery
+                ? .appAttestRejectionRecovery(attemptCount: attemptCount, retryAt: deadline)
+                : .pending(attemptCount: attemptCount, retryAt: deadline)
+            if entry.state != state {
+                _ = try await outboxStore.update(
+                    entry.semanticEventID, expectedGeneration: entry.generation, state: state
+                )
+            }
+            return deadline
         } catch CompetitionRemoteFailure.retryableTransport {
             let updated = try await outboxStore.update(
                 entry.semanticEventID,
