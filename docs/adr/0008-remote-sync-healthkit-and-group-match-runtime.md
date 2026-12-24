@@ -26,7 +26,7 @@ Score synchronization spans process-rooted HealthKit observer callbacks, wake-up
   - `JSONCompetitionEventStore` keeps each journal it has fully verified and returns it again while the inode, size, and modification time of both copies are unchanged. A replay costs time in proportion to the match's events, and one refresh reads a match several times. A journal recovered from its previous copy is not kept, so the next load verifies the recovered file.
   - `JSONCompetitionOutboxStore` validates canonical wire bytes for whole-second timestamps rather than requiring lossy in-memory `Date` equality.
   - `CompetitionEnvironmentClient` guards `rounded < Double(UInt64.max)` before `UInt64` conversion because `Double(UInt64.max)` rounds up to `2^64` and traps.
-  - `LocalCompetitionClient` derives deterministic `opponentSeed` (FNV-1a 64 over domain + RFC-4122 UUID bytes) and `rematchID` (UUID v5 over domain + UUID bytes) as stable persistence formats, and delivers publications inside an `NSRecursiveLock` so subscribers observe publications, replay, and finish in one total order.
+  - `LocalCompetitionPublicationHub` delivers publications inside an `NSRecursiveLock` so subscribers observe publications, replay, and finish in one total order.
 
 ### 3. Outbox Ordering, Revision Non-Reuse, and Partitioning
 - `CompetitionSyncCoordinator.swift`, `RemoteCompetitionRuntime.swift`, `RemoteGroupMatchClient.swift`:

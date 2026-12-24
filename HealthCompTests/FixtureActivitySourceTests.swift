@@ -3,57 +3,19 @@ import XCTest
 @testable import HealthComp
 
 final class FixtureActivitySourceTests: XCTestCase {
-    func testFixtureDeclaresUTCByDefaultAndRecordsSetSynchronizationNoOps() async throws {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let firstStart = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 9,
-            day: 1,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let secondStart = try calendar.day(after: firstStart)
-        let first = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: firstStart
-        )
-        let second = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: secondStart
-        )
+    func testFixtureDeclaresUTCByDefault() async throws {
         let source = FixtureActivitySource(
             fixture: try ActivityFixture(
                 initialInstant: EnvironmentInstant(
-                    wallDate: try calendar.startOfDay(firstStart),
-                    monotonic: MonotonicInstant(
-                        epochID: "fixture-subscriptions",
-                        nanoseconds: 0
-                    )
+                    wallDate: Date(timeIntervalSinceReferenceDate: 0),
+                    monotonic: MonotonicInstant(epochID: "fixture-zone", nanoseconds: 0)
                 ),
                 initialDays: [],
                 changes: []
             )
         )
-
         let timeZoneIdentifier = await source.timeZoneIdentifier()
         XCTAssertEqual(timeZoneIdentifier, "UTC")
-        await source.synchronizeSummarySubscriptions(to: [first])
-        await source.synchronizeSummarySubscriptions(to: [first])
-        await source.synchronizeSummarySubscriptions(to: [first, second])
-        await source.synchronizeSummarySubscriptions(to: [])
-
-        let desired = await source.desiredSummarySubscriptionWindows()
-        let synchronizations = await source.summarySubscriptionSynchronizations()
-        XCTAssertEqual(desired, [])
-        XCTAssertEqual(
-            synchronizations,
-            [
-                .changed(to: [first]),
-                .noOp(desired: [first]),
-                .changed(to: [first, second]),
-                .changed(to: []),
-            ]
-        )
     }
 
     func testExtremeFiniteAdvanceSaturatesMonotonicNanoseconds() async throws {

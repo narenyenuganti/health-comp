@@ -23,7 +23,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
     let requestAuthorization: @Sendable (Set<HKObjectType>) async throws -> Void
     let readActivitySummaries: @Sendable (CompetitionActivityWindow) async throws -> [HKActivitySummary]
     let resolveStandMode: @Sendable () throws -> ActivityStandMode
-    let summaryUpdates: @Sendable (CompetitionActivityWindow) -> AsyncStream<[HKActivitySummary]>
     let observerUpdates: @Sendable () -> AsyncStream<HealthKitObserverWakeup>
     let stopObserverUpdates: @Sendable () async -> Void
     let enableBackgroundDelivery: @Sendable (HKSampleType) async throws -> Void
@@ -35,7 +34,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
         requestAuthorization: @escaping @Sendable (Set<HKObjectType>) async throws -> Void,
         readActivitySummaries: @escaping @Sendable (CompetitionActivityWindow) async throws -> [HKActivitySummary],
         resolveStandMode: @escaping @Sendable () throws -> ActivityStandMode,
-        summaryUpdates: @escaping @Sendable (CompetitionActivityWindow) -> AsyncStream<[HKActivitySummary]>,
         observerUpdates: @escaping @Sendable () -> AsyncStream<HealthKitObserverWakeup>,
         stopObserverUpdates: @escaping @Sendable () async -> Void,
         enableBackgroundDelivery: @escaping @Sendable (HKSampleType) async throws -> Void = { _ in },
@@ -46,7 +44,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
         self.requestAuthorization = requestAuthorization
         self.readActivitySummaries = readActivitySummaries
         self.resolveStandMode = resolveStandMode
-        self.summaryUpdates = summaryUpdates
         self.observerUpdates = observerUpdates
         self.stopObserverUpdates = stopObserverUpdates
         self.enableBackgroundDelivery = enableBackgroundDelivery
@@ -63,7 +60,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
             requestAuthorization: { _ in },
             readActivitySummaries: { _ in summaries },
             resolveStandMode: { standMode },
-            summaryUpdates: { _ in AsyncStream { $0.finish() } },
             observerUpdates: { AsyncStream { $0.finish() } },
             stopObserverUpdates: {}
         )
@@ -240,15 +236,6 @@ final class HealthKitProvider: @unchecked Sendable {
                     .snapshot(day: day, snapshot: $0)
                 } ?? .missing(day: day)
             }
-        )
-    }
-
-    func synchronizeSummarySubscriptions(
-        to desiredWindows: Set<CompetitionActivityWindow>
-    ) async {
-        await signalState.synchronizeSummarySubscriptions(
-            to: desiredWindows,
-            makeStream: competitionDependencies.summaryUpdates
         )
     }
 
@@ -549,28 +536,6 @@ final class HealthKitProvider: @unchecked Sendable {
                     return .unknown
                 @unknown default:
                     return .unknown
-                }
-            },
-            summaryUpdates: { window in
-                AsyncStream { continuation in
-                    let task = Task {
-                        do {
-                            let descriptor = HKActivitySummaryQueryDescriptor(
-                                predicate: try activitySummaryPredicate(
-                                    for: window
-                                )
-                            )
-                            for try await summaries in descriptor.results(
-                                for: healthStore
-                            ) {
-                                guard !Task.isCancelled else { break }
-                                continuation.yield(summaries)
-                            }
-                        } catch {
-                        }
-                        continuation.finish()
-                    }
-                    continuation.onTermination = { _ in task.cancel() }
                 }
             },
             observerUpdates: { observerController.stream() },
@@ -932,12 +897,6 @@ final class HealthKitSignalOwnershipRegistry: @unchecked Sendable {
 }
 
 private actor HealthKitProviderSignalState {
-    private struct SummarySubscription {
-        let generation: UUID
-        let ownershipScope: EnvironmentSignalOwnershipScope?
-        let task: Task<Void, Never>
-    }
-
     private enum BackgroundDeliveryState {
         case registering(id: UUID, task: Task<Bool, Never>)
         case enabled
@@ -952,10 +911,6 @@ private actor HealthKitProviderSignalState {
     private var pendingCompletionSignals: [EnvironmentSignal] = []
     private var observerTask: Task<Void, Never>?
     private var stopObserverProduction: (@Sendable () async -> Void)?
-    private var summarySubscriptions: [
-        CompetitionActivityWindow: SummarySubscription
-    ] = [:]
-    private var desiredSummaryWindows = Set<CompetitionActivityWindow>()
     private var backgroundDeliveryStates: [HKSampleType: BackgroundDeliveryState] = [:]
 
     init(ownershipRegistry: HealthKitSignalOwnershipRegistry) {
@@ -964,9 +919,6 @@ private actor HealthKitProviderSignalState {
 
     deinit {
         observerTask?.cancel()
-        for subscription in summarySubscriptions.values {
-            subscription.task.cancel()
-        }
     }
 
     func stream() -> AsyncStream<EnvironmentSignal> {
@@ -1023,12 +975,6 @@ private actor HealthKitProviderSignalState {
         }
         observerTask = nil
         stopObserverProduction = nil
-
-        let summaryTasks = summarySubscriptions.values.map(\.task)
-        summarySubscriptions = [:]
-        desiredSummaryWindows = []
-        for task in summaryTasks { task.cancel() }
-        for task in summaryTasks { await task.value }
 
         return pendingCompletionSignals.filter {
             $0.ownershipScope == ownershipScope
@@ -1089,69 +1035,6 @@ private actor HealthKitProviderSignalState {
                 }
             }
         }
-    }
-
-    func synchronizeSummarySubscriptions(
-        to desiredWindows: Set<CompetitionActivityWindow>,
-        makeStream: @escaping @Sendable (CompetitionActivityWindow) -> AsyncStream<[HKActivitySummary]>
-    ) {
-        guard ownershipRegistry.allowsSignalProduction() else { return }
-        let removedWindows = Set(summarySubscriptions.keys)
-            .subtracting(desiredWindows)
-        for window in removedWindows {
-            let removed = summarySubscriptions.removeValue(forKey: window)
-            removed?.task.cancel()
-        }
-        self.desiredSummaryWindows = desiredWindows
-
-        let activeOwnershipScope = ownershipRegistry.activeScope()
-        for window in desiredWindows
-        where summarySubscriptions[window]?.ownershipScope
-            != activeOwnershipScope {
-            summarySubscriptions.removeValue(forKey: window)?.task.cancel()
-        }
-        for window in desiredWindows where summarySubscriptions[window] == nil {
-            startSummaryUpdates(window: window, makeStream: makeStream)
-        }
-    }
-
-    private func startSummaryUpdates(
-        window: CompetitionActivityWindow,
-        makeStream: @escaping @Sendable (CompetitionActivityWindow) -> AsyncStream<[HKActivitySummary]>
-    ) {
-        let generation = UUID()
-        let ownershipScope = ownershipRegistry.activeScope()
-        let updates = makeStream(window)
-        let task = Task { [weak self] in
-            for await _ in updates {
-                guard !Task.isCancelled else { break }
-                await self?.emit(
-                    trigger: .summaryUpdate,
-                    completion: nil,
-                    ownershipScope: ownershipScope
-                )
-            }
-            await self?.summaryUpdatesFinished(
-                generation: generation,
-                window: window
-            )
-        }
-        summarySubscriptions[window] = SummarySubscription(
-            generation: generation,
-            ownershipScope: ownershipScope,
-            task: task
-        )
-    }
-
-    private func summaryUpdatesFinished(
-        generation: UUID,
-        window: CompetitionActivityWindow
-    ) {
-        guard summarySubscriptions[window]?.generation == generation
-        else {
-            return
-        }
-        summarySubscriptions[window] = nil
     }
 
     func completeSignal(_ id: String) -> Bool {

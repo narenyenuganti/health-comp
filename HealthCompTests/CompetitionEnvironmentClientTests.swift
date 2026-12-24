@@ -138,51 +138,6 @@ final class CompetitionEnvironmentClientTests: XCTestCase {
         XCTAssertNil(nextDay)
     }
 
-    func testAcceleratedEnvironmentForwardsSetDrivenSummarySubscriptionSynchronization() async throws {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let start = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 8,
-            day: 1,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let window = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: start
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: try calendar.startOfDay(start),
-                    monotonic: MonotonicInstant(
-                        epochID: "environment-subscriptions",
-                        nanoseconds: 0
-                    )
-                ),
-                initialDays: [],
-                changes: []
-            )
-        )
-        let environment = CompetitionEnvironmentClient.accelerated(
-            source: source
-        )
-
-        await environment.synchronizeSummarySubscriptions(to: [window])
-        await environment.synchronizeSummarySubscriptions(to: [window])
-        await environment.synchronizeSummarySubscriptions(to: [])
-
-        let synchronizations = await source.summarySubscriptionSynchronizations()
-        XCTAssertEqual(
-            synchronizations,
-            [
-                .changed(to: [window]),
-                .noOp(desired: [window]),
-                .changed(to: []),
-            ]
-        )
-    }
-
     func testCompetitionActivityWindowUsesStoredZoneAndAlwaysContainsSevenOrderedDays() throws {
         let calendar = try CompetitionCalendar(
             timeZoneIdentifier: "Pacific/Kiritimati"

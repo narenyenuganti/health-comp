@@ -3,66 +3,6 @@ import XCTest
 @testable import HealthComp
 
 final class LocalCompetitionRuntimeTests: XCTestCase {
-    func testDesiredWindowsShareOneWindowUntilLastCompetitionIsTerminal() async throws {
-        let first = try await makeAcceptedCompetition(conflictOnce: false)
-        let second = try await makeAcceptedCompetition(
-            conflictOnce: false,
-            store: first.store,
-            competitionUUID: UUID(
-                uuidString: "01000000-0000-0000-0000-000000000002"
-            )!
-        )
-        let endBoundary = try first.window.calendar.startOfDay(
-            first.window.calendar.day(after: first.window.days[6])
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: endBoundary.addingTimeInterval(1),
-                    monotonic: MonotonicInstant(
-                        epochID: "desired-windows",
-                        nanoseconds: 10_000
-                    )
-                ),
-                initialDays: try first.window.days.map {
-                    .snapshot(
-                        day: $0,
-                        snapshot: try makeSnapshot(moveValue: 300)
-                    )
-                },
-                changes: []
-            )
-        )
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: first.store,
-            configuration: LocalCompetitionRuntimeConfiguration(
-                minimumStabilityNanoseconds: 1,
-                bestAvailableGrace: 0
-            )
-        )
-        var loaded = await runtime.loadAll().successfulJournals
-        var desired = await runtime.desiredActivityWindows(in: loaded)
-        XCTAssertEqual(desired, [first.window])
-
-        _ = try await runtime.refresh(
-            competitionID: first.competitionID,
-            trigger: .reconciliationProbe
-        )
-        loaded = await runtime.loadAll().successfulJournals
-        desired = await runtime.desiredActivityWindows(in: loaded)
-        XCTAssertEqual(desired, [second.window])
-
-        _ = try await runtime.refresh(
-            competitionID: second.competitionID,
-            trigger: .reconciliationProbe
-        )
-        _ = try await runtime.archive(competitionID: first.competitionID)
-        loaded = await runtime.loadAll().successfulJournals
-        desired = await runtime.desiredActivityWindows(in: loaded)
-        XCTAssertEqual(desired, [])
-    }
-
     func testNextWakeChoosesStabilityBeforePendingBoundaryAndFallback() async throws {
         let tally = try await makeAcceptedCompetition(conflictOnce: false)
         let firstReadDate = try tally.window.calendar.startOfDay(
@@ -338,155 +278,6 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
         XCTAssertGreaterThan(readDate, firstEnd.addingTimeInterval(24 * 60 * 60))
     }
 
-    func testHandleAllEnumeratesTwoIDsAndCompletesExactlyOnce() async throws {
-        let first = try await makeAcceptedCompetition(conflictOnce: false)
-        let second = try await makeAcceptedCompetition(
-            conflictOnce: false,
-            store: first.store,
-            competitionUUID: UUID(
-                uuidString: "20000000-0000-0000-0000-000000000002"
-            )!
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: first.activeDate,
-                    monotonic: MonotonicInstant(
-                        epochID: "handle-all-two",
-                        nanoseconds: 1_000
-                    )
-                ),
-                initialDays: [],
-                changes: []
-            )
-        )
-        let runtime = makeRuntime(source: source, store: first.store)
-        let signal = EnvironmentSignal(
-            id: "handle-all-two",
-            trigger: .observerWakeupBackground,
-            requiresCompletion: true
-        )
-
-        let outcome = await runtime.handleAll(signal)
-
-        XCTAssertNil(outcome.enumerationFailure)
-        XCTAssertEqual(
-            Set(outcome.successfulJournals.map(\.projection.competition.id)),
-            Set([first.competitionID, second.competitionID])
-        )
-        XCTAssertTrue(outcome.failures.isEmpty)
-        let completionCount = await source.signalCompletionCount(signal.id)
-        XCTAssertEqual(completionCount, 1)
-    }
-
-    func testHandleAllEmptyEnumerationStillCompletesExactlyOnce() async throws {
-        let store = RuntimeTestEventStore()
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: Date(timeIntervalSinceReferenceDate: 1_000),
-                    monotonic: MonotonicInstant(
-                        epochID: "handle-all-empty",
-                        nanoseconds: 1_000
-                    )
-                ),
-                initialDays: [],
-                changes: []
-            )
-        )
-        let runtime = makeRuntime(source: source, store: store)
-        let signal = EnvironmentSignal(
-            id: "handle-all-empty",
-            trigger: .summaryUpdate,
-            requiresCompletion: false
-        )
-
-        let outcome = await runtime.handleAll(signal)
-
-        XCTAssertNil(outcome.enumerationFailure)
-        XCTAssertTrue(outcome.outcomes.isEmpty)
-        let completionCount = await source.signalCompletionCount(signal.id)
-        XCTAssertEqual(completionCount, 1)
-    }
-
-    func testHandleAllReportsPartialFailureAfterAttemptingEveryID() async throws {
-        let first = try await makeAcceptedCompetition(conflictOnce: false)
-        let second = try await makeAcceptedCompetition(
-            conflictOnce: false,
-            store: first.store,
-            competitionUUID: UUID(
-                uuidString: "30000000-0000-0000-0000-000000000002"
-            )!
-        )
-        await first.store.failAppends(for: first.competitionID)
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: first.activeDate,
-                    monotonic: MonotonicInstant(
-                        epochID: "handle-all-partial",
-                        nanoseconds: 1_000
-                    )
-                ),
-                initialDays: [],
-                changes: []
-            )
-        )
-        let runtime = makeRuntime(source: source, store: first.store)
-        let signal = EnvironmentSignal(
-            id: "handle-all-partial",
-            trigger: .observerWakeupBackground,
-            requiresCompletion: true
-        )
-
-        let outcome = await runtime.handleAll(signal)
-
-        XCTAssertEqual(outcome.successfulJournals.count, 1)
-        XCTAssertEqual(
-            outcome.successfulJournals.first?.projection.competition.id,
-            second.competitionID
-        )
-        XCTAssertEqual(outcome.failures.map(\.competitionID), [first.competitionID])
-        let completionCount = await source.signalCompletionCount(signal.id)
-        XCTAssertEqual(completionCount, 1)
-        let optionalPersistedSecond = try await first.store.load(
-            second.competitionID
-        )
-        let persistedSecond = try XCTUnwrap(optionalPersistedSecond)
-        XCTAssertNotNil(persistedSecond.projection.activityRefresh.latestAttempt)
-    }
-
-    func testHandleAllEnumerationFailureIsClosedAndCompletesExactlyOnce() async throws {
-        let store = RuntimeTestEventStore()
-        await store.failIDEnumeration()
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: Date(timeIntervalSinceReferenceDate: 1_000),
-                    monotonic: MonotonicInstant(
-                        epochID: "handle-all-enumeration-failure",
-                        nanoseconds: 1_000
-                    )
-                ),
-                initialDays: [],
-                changes: []
-            )
-        )
-        let runtime = makeRuntime(source: source, store: store)
-        let signal = EnvironmentSignal(
-            id: "handle-all-enumeration-failure",
-            trigger: .observerWakeupBackground,
-            requiresCompletion: true
-        )
-
-        let outcome = await runtime.handleAll(signal)
-
-        XCTAssertEqual(outcome.enumerationFailure, .storageUnavailable)
-        XCTAssertTrue(outcome.outcomes.isEmpty)
-        let completionCount = await source.signalCompletionCount(signal.id)
-        XCTAssertEqual(completionCount, 1)
-    }
-
     func testAcceptUsesAtomicFixtureZoneAndRequestedStableSeed() async throws {
         let now = try date(year: 2026, month: 7, day: 1, hour: 12)
         let id = CompetitionID(
@@ -543,48 +334,6 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
         )
     }
 
-    func testDeclineLetsExpiryWinAtTheBoundary() async throws {
-        let expiry = try date(year: 2026, month: 7, day: 2, hour: 12)
-        let id = CompetitionID(
-            UUID(uuidString: "50000000-0000-0000-0000-000000000001")!
-        )
-        let store = RuntimeTestEventStore()
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(
-                fixture: try ActivityFixture(
-                    initialInstant: EnvironmentInstant(
-                        wallDate: expiry,
-                        monotonic: MonotonicInstant(
-                            epochID: "decline-expiry",
-                            nanoseconds: 1_000
-                        )
-                    ),
-                    initialDays: [],
-                    changes: []
-                )
-            ),
-            store: store,
-            configuration: .testing
-        )
-        _ = try await runtime.create(
-            try CompetitionGenesis(
-                competitionID: id,
-                direction: .incoming,
-                createdAt: expiry.addingTimeInterval(-60),
-                expiresAt: expiry,
-                scoringPolicy: .healthKitCompatibility,
-                downwardRevisionPolicy: .maximumObserved
-            )
-        )
-
-        let declined = try await runtime.decline(competitionID: id)
-
-        XCTAssertEqual(
-            declined.projection.competition.lifecycle,
-            .expired(at: expiry)
-        )
-    }
-
     func testNextWakeIncludesTheDayAClosedChallengeLeavesHome() async throws {
         let now = try date(year: 2026, month: 7, day: 2, hour: 12)
         let id = CompetitionID(
@@ -619,7 +368,13 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
                 downwardRevisionPolicy: .maximumObserved
             )
         )
-        let declined = try await runtime.decline(competitionID: id)
+        let pending = try await runtime.load(id)
+        _ = try await store.append(
+            [.lifecycle(try CompetitionEngine().decline(pending.projection.competition, at: now))],
+            to: id,
+            expectedCursor: pending.journal.cursor
+        )
+        let declined = try await runtime.load(id)
         guard case let .declined(at) = declined.projection.competition.lifecycle else {
             return XCTFail("Expected a decline")
         }
@@ -629,119 +384,6 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
         let wake = await runtime.nextWake(in: loaded, context: context)
 
         XCTAssertEqual(wake, at.addingTimeInterval(24 * 60 * 60))
-    }
-
-    func testRefreshThenArchiveShareOneMutationGate() async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let endBoundary = try setup.window.calendar.startOfDay(
-            setup.window.calendar.day(after: setup.window.days[6])
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: endBoundary.addingTimeInterval(1),
-                    monotonic: MonotonicInstant(
-                        epochID: "runtime-command-gate",
-                        nanoseconds: 10_000
-                    )
-                ),
-                initialDays: try setup.window.days.map {
-                    .snapshot(
-                        day: $0,
-                        snapshot: try makeSnapshot(moveValue: 300)
-                    )
-                },
-                changes: []
-            )
-        )
-        await source.blockNextRead()
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: setup.store,
-            configuration: LocalCompetitionRuntimeConfiguration(
-                minimumStabilityNanoseconds: 15 * 60 * 1_000_000_000,
-                bestAvailableGrace: 0
-            )
-        )
-        let refresh = Task {
-            try await runtime.refresh(
-                competitionID: setup.competitionID,
-                trigger: .reconciliationProbe
-            )
-        }
-        await source.waitUntilReadIsBlocked()
-        let archive = Task {
-            try await runtime.archive(competitionID: setup.competitionID)
-        }
-        for _ in 0..<100 { await Task.yield() }
-        await source.releaseBlockedRead()
-
-        let refreshed = try await refresh.value
-        let archived = try await archive.value
-
-        guard case .completed = refreshed.projection.competition.lifecycle else {
-            return XCTFail("The refresh should complete before archive runs")
-        }
-        guard case .archived = archived.projection.competition.lifecycle else {
-            return XCTFail("Archive must observe the refresh commit")
-        }
-        _ = try CompetitionReplayer.replay(archived.journal)
-    }
-
-    func testRematchCreatesNewGenesisWithoutMutatingSourceJournal() async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let endBoundary = try setup.window.calendar.startOfDay(
-            setup.window.calendar.day(after: setup.window.days[6])
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: endBoundary.addingTimeInterval(1),
-                    monotonic: MonotonicInstant(
-                        epochID: "runtime-rematch",
-                        nanoseconds: 10_000
-                    )
-                ),
-                initialDays: try setup.window.days.map {
-                    .snapshot(
-                        day: $0,
-                        snapshot: try makeSnapshot(moveValue: 300)
-                    )
-                },
-                changes: []
-            )
-        )
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: setup.store,
-            configuration: LocalCompetitionRuntimeConfiguration(
-                minimumStabilityNanoseconds: 1,
-                bestAvailableGrace: 0
-            )
-        )
-        _ = try await runtime.refresh(
-            competitionID: setup.competitionID,
-            trigger: .reconciliationProbe
-        )
-        let optionalSourceBefore = try await setup.store.load(
-            setup.competitionID
-        )
-        let sourceBefore = try XCTUnwrap(optionalSourceBefore).journal
-        let newID = CompetitionID(
-            UUID(uuidString: "60000000-0000-0000-0000-000000000002")!
-        )
-
-        let rematch = try await runtime.createRematch(
-            from: setup.competitionID,
-            newID: newID,
-            expiresAt: endBoundary.addingTimeInterval(48 * 60 * 60)
-        )
-
-        XCTAssertEqual(rematch.journal.genesis.competitionID, newID)
-        XCTAssertEqual(rematch.journal.genesis.direction, .outgoing)
-        XCTAssertEqual(rematch.journal.genesis.scoringPolicy, .healthKitCompatibility)
-        let sourceAfter = try await setup.store.load(setup.competitionID)?.journal
-        XCTAssertEqual(sourceAfter, sourceBefore)
     }
 
     func testReadCrossingEndBoundaryCatchesUpClockBeforeFinalRead() async throws {
@@ -800,83 +442,6 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
             tallying.reconciliation.latestAttempt?.readAt,
             endBoundary.addingTimeInterval(1)
         )
-    }
-
-    func testConcurrentSignalsCoalesceIntoAtMostOneFollowUpRefresh() async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: setup.activeDate,
-                    monotonic: MonotonicInstant(
-                        epochID: "runtime-coalescing",
-                        nanoseconds: 7_000
-                    )
-                ),
-                initialDays: [
-                    .snapshot(
-                        day: setup.window.days[0],
-                        snapshot: try makeSnapshot(moveValue: 300)
-                    ),
-                ],
-                changes: []
-            )
-        )
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: setup.store,
-            finalizationPolicy: FinalizationPolicy(
-                minimumStabilityNanoseconds: 1,
-                bestAvailableDeadline: .distantFuture
-            )
-        )
-        await setup.store.blockNextAppend()
-        let firstSignal = EnvironmentSignal(
-            id: "coalesced-0",
-            trigger: .summaryUpdate,
-            requiresCompletion: true
-        )
-        let first = Task {
-            try await runtime.handle(
-                firstSignal,
-                competitionID: setup.competitionID
-            )
-        }
-        await setup.store.waitUntilAppendIsBlocked()
-
-        let followerCount = 8
-        let started = RuntimeTaskStartLatch(count: followerCount)
-        let followers = (1...followerCount).map { ordinal in
-            let signal = EnvironmentSignal(
-                id: "coalesced-\(ordinal)",
-                trigger: .observerWakeupBackground,
-                requiresCompletion: true
-            )
-            return Task {
-                await started.arrive()
-                return try await runtime.handle(
-                    signal,
-                    competitionID: setup.competitionID
-                )
-            }
-        }
-        await started.waitUntilAllStarted()
-        for _ in 0..<100 { await Task.yield() }
-        await setup.store.releaseBlockedAppend()
-
-        _ = try await first.value
-        for follower in followers {
-            _ = try await follower.value
-        }
-        let allAppendAttempts = await setup.store.appendAttempts()
-        let refreshAppendAttempts = allAppendAttempts.dropFirst()
-        XCTAssertLessThanOrEqual(refreshAppendAttempts.count, 2)
-        for ordinal in 0...followerCount {
-            let completed = await source.didCompleteSignal(
-                "coalesced-\(ordinal)"
-            )
-            XCTAssertTrue(completed)
-        }
     }
 
     func testInvalidSourceResponsePersistsDistinctFailureWithoutSourceData() async throws {
@@ -1445,75 +1010,10 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
         XCTAssertEqual(attempts.count, 3)
     }
 
-    func testNotificationDecisionCommitAppendsOneAtomicBatch() async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let runtime = try notificationRuntime(for: setup)
-        let first = try notificationDecision(
-            competitionID: setup.competitionID,
-            family: .dailyMaximum,
-            episodeKey: .day(1),
-            revision: 21
-        )
-        let second = try notificationDecision(
-            competitionID: setup.competitionID,
-            family: .leadChange,
-            episodeKey: .leader(dayOrdinal: 1, leader: .owner),
-            revision: 21
-        )
-        let decisions: [CompetitionNotificationDurableDecision] = [
-            .emission(first),
-            .emission(second),
-        ]
-
-        let result = try await runtime.commitNotificationDecisions(
-            competitionID: setup.competitionID,
-            replan: { _ in decisions }
-        )
-
-        XCTAssertEqual(result, .appended(decisions))
-        let loaded = try await runtime.load(setup.competitionID)
-        XCTAssertEqual(
-            loaded.projection.notificationEmissions.recordedIDs,
-            Set(decisions.map(\.record.semanticEventID))
-        )
-        let attempts = await setup.store.appendAttempts()
-        XCTAssertEqual(attempts.count, 2)
-        XCTAssertEqual(attempts.last?.count, 2)
-    }
-
-    func testNotificationConflictReplansToNothingWithoutSecondAppend()
-        async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let runtime = try notificationRuntime(for: setup)
-        let decision = try notificationDecision(
-            competitionID: setup.competitionID,
-            family: .dailyMaximum,
-            episodeKey: .day(1),
-            revision: 22
-        )
-        await setup.store.interveneBeforeNextAppend(
-            [.notificationEmissionRecorded(decision.record)],
-            to: setup.competitionID
-        )
-
-        let result = try await runtime.commitNotificationDecisions(
-            competitionID: setup.competitionID,
-            replan: { loaded in
-                loaded.projection.notificationEmissions.recordedIDs.contains(
-                    decision.record.semanticEventID
-                ) ? [] : [.emission(decision)]
-            }
-        )
-
-        XCTAssertEqual(result, .noDecision)
-        let attempts = await setup.store.appendAttempts()
-        XCTAssertEqual(attempts.count, 2)
-    }
-
     func testDeleteRetriesCursorConflictAndIsIdempotentWhenAlreadyAbsent()
         async throws {
         let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let runtime = try notificationRuntime(for: setup)
+        let runtime = try makeRuntime(for: setup)
         await setup.store.setDeleteConflictsRemaining(1)
 
         try await runtime.delete(competitionID: setup.competitionID)
@@ -1523,185 +1023,6 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
         let deleteAttempts = await setup.store.deleteAttempts()
         XCTAssertTrue(ids.isEmpty)
         XCTAssertEqual(deleteAttempts, 2)
-    }
-
-    func testBackgroundSignalCompletionWaitsForPersistedRefresh() async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let signalDate = setup.activeDate.addingTimeInterval(60)
-        let fixture = try ActivityFixture(
-            initialInstant: EnvironmentInstant(
-                wallDate: setup.activeDate,
-                monotonic: MonotonicInstant(
-                    epochID: "runtime-test",
-                    nanoseconds: 1_000
-                )
-            ),
-            initialDays: [
-                .snapshot(
-                    day: setup.window.days[0],
-                    snapshot: try makeSnapshot(moveValue: 300)
-                ),
-            ],
-            changes: [
-                try FixtureActivityChange(
-                    at: signalDate,
-                    updates: [],
-                    triggers: [.observerWakeupBackground]
-                ),
-            ]
-        )
-        let source = FixtureActivitySource(fixture: fixture)
-        let environment = CompetitionEnvironmentClient.accelerated(
-            source: source
-        )
-        let signalOwnership = try await environment.activateSignalOwnership(
-            for: UUID()
-        )
-        try await environment.commitSignalOwnershipActivation(signalOwnership)
-        let runtime = LocalCompetitionRuntime(
-            environment: environment,
-            store: setup.store,
-            finalizationPolicy: FinalizationPolicy(
-                minimumStabilityNanoseconds: 1,
-                bestAvailableDeadline: .distantFuture
-            )
-        )
-        let signals = await environment.signals()
-        let signalTask = Task { () -> EnvironmentSignal? in
-            var iterator = signals.makeAsyncIterator()
-            return await iterator.next()
-        }
-        try await environment.advanceFixture(to: signalDate)
-        let optionalSignal = await signalTask.value
-        let signal = try XCTUnwrap(optionalSignal)
-        XCTAssertTrue(signal.requiresCompletion)
-        await setup.store.blockNextAppend()
-
-        let handling = Task {
-            try await runtime.handle(
-                signal,
-                competitionID: setup.competitionID
-            )
-        }
-        await setup.store.waitUntilAppendIsBlocked()
-
-        let completedBeforePersistence = await source.didCompleteSignal(
-            signal.id
-        )
-        XCTAssertFalse(completedBeforePersistence)
-        await setup.store.releaseBlockedAppend()
-        _ = try await handling.value
-        let completedAfterPersistence = await source.didCompleteSignal(
-            signal.id
-        )
-        XCTAssertTrue(completedAfterPersistence)
-    }
-
-    func testGlobalSignalCompletesOnceAfterEveryCompetitionIsRefreshed() async throws {
-        let first = try await makeAcceptedCompetition(conflictOnce: false)
-        let second = try await makeAcceptedCompetition(
-            conflictOnce: false,
-            store: first.store,
-            competitionUUID: UUID(
-                uuidString: "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
-            )!
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: first.activeDate,
-                    monotonic: MonotonicInstant(
-                        epochID: "runtime-multi-competition",
-                        nanoseconds: 8_000
-                    )
-                ),
-                initialDays: [
-                    .snapshot(
-                        day: first.window.days[0],
-                        snapshot: try makeSnapshot(moveValue: 300)
-                    ),
-                ],
-                changes: []
-            )
-        )
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: first.store,
-            finalizationPolicy: FinalizationPolicy(
-                minimumStabilityNanoseconds: 1,
-                bestAvailableDeadline: .distantFuture
-            )
-        )
-        let signal = EnvironmentSignal(
-            id: "global-observer-signal",
-            trigger: .observerWakeupBackground,
-            requiresCompletion: true
-        )
-
-        let loaded = try await runtime.handle(
-            signal,
-            competitionIDs: [first.competitionID, second.competitionID]
-        )
-
-        XCTAssertEqual(
-            loaded.map(\.projection.competition.id),
-            [first.competitionID, second.competitionID]
-        )
-        XCTAssertTrue(
-            loaded.allSatisfy {
-                $0.projection.activityRefresh.latestAttempt != nil
-            }
-        )
-        let completionCount = await source.signalCompletionCount(signal.id)
-        XCTAssertEqual(completionCount, 1)
-    }
-
-    func testGlobalSignalAttemptsRemainingCompetitionsBeforeReportingFailure() async throws {
-        let setup = try await makeAcceptedCompetition(conflictOnce: false)
-        let missingID = CompetitionID(
-            UUID(uuidString: "cccccccc-dddd-eeee-ffff-000000000000")!
-        )
-        let source = FixtureActivitySource(
-            fixture: try ActivityFixture(
-                initialInstant: EnvironmentInstant(
-                    wallDate: setup.activeDate,
-                    monotonic: MonotonicInstant(
-                        epochID: "runtime-multi-failure",
-                        nanoseconds: 9_000
-                    )
-                ),
-                initialDays: [],
-                changes: []
-            )
-        )
-        let runtime = LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: setup.store,
-            finalizationPolicy: FinalizationPolicy(
-                minimumStabilityNanoseconds: 1,
-                bestAvailableDeadline: .distantFuture
-            )
-        )
-        let signal = EnvironmentSignal(
-            id: "global-partial-failure",
-            trigger: .observerWakeupBackground,
-            requiresCompletion: true
-        )
-
-        do {
-            _ = try await runtime.handle(
-                signal,
-                competitionIDs: [missingID, setup.competitionID]
-            )
-            XCTFail("Expected the missing competition to be reported")
-        } catch let error as LocalCompetitionRuntimeError {
-            XCTAssertEqual(error, .competitionNotFound)
-        }
-
-        let persisted = try await runtime.load(setup.competitionID)
-        XCTAssertNotNil(persisted.projection.activityRefresh.latestAttempt)
-        let completionCount = await source.signalCompletionCount(signal.id)
-        XCTAssertEqual(completionCount, 1)
     }
 
     private func makeAcceptedCompetition(
@@ -1771,12 +1092,25 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
     }
 
     private func makeRuntime(
-        source: FixtureActivitySource,
-        store: RuntimeTestEventStore
-    ) -> LocalCompetitionRuntime {
+        for setup: (
+            store: RuntimeTestEventStore,
+            competitionID: CompetitionID,
+            window: CompetitionActivityWindow,
+            activeDate: Date
+        )
+    ) throws -> LocalCompetitionRuntime {
         LocalCompetitionRuntime(
-            environment: .accelerated(source: source),
-            store: store,
+            environment: .accelerated(
+                fixture: try ActivityFixture(
+                    initialInstant: EnvironmentInstant(
+                        wallDate: setup.activeDate,
+                        monotonic: MonotonicInstant(epochID: "delete-runtime", nanoseconds: 1_000)
+                    ),
+                    initialDays: [],
+                    changes: []
+                )
+            ),
+            store: setup.store,
             configuration: .testing
         )
     }
@@ -1812,91 +1146,20 @@ final class LocalCompetitionRuntimeTests: XCTestCase {
             pauseState: .running
         )
     }
-
-    private func notificationRuntime(
-        for setup: (
-            store: RuntimeTestEventStore,
-            competitionID: CompetitionID,
-            window: CompetitionActivityWindow,
-            activeDate: Date
-        )
-    ) throws -> LocalCompetitionRuntime {
-        LocalCompetitionRuntime(
-            environment: .accelerated(
-                fixture: try ActivityFixture(
-                    initialInstant: EnvironmentInstant(
-                        wallDate: setup.activeDate,
-                        monotonic: MonotonicInstant(
-                            epochID: "notification-runtime",
-                            nanoseconds: 1_000
-                        )
-                    ),
-                    initialDays: [],
-                    changes: []
-                )
-            ),
-            store: setup.store,
-            configuration: .testing
-        )
-    }
-
-    private func notificationDecision(
-        competitionID: CompetitionID,
-        family: NotificationEmissionFamily,
-        episodeKey: NotificationEpisodeKey,
-        revision: UInt64
-    ) throws -> CompetitionNotificationEmissionDecision {
-        let record = try NotificationEmissionRecorded(
-            competitionID: competitionID,
-            family: family,
-            episodeKey: episodeKey,
-            disposition: .emitted,
-            decidedAt: Date(timeIntervalSinceReferenceDate: 2_000_000),
-            basisPublicationRevision: revision
-        )
-        return CompetitionNotificationEmissionDecision(
-            record: record,
-            message: CompetitionNotificationMessage(
-                family: .opportunistic(family),
-                competitionID: competitionID,
-                opponentDisplayName: "Alex",
-                ownerPoints: nil,
-                opponentPoints: nil,
-                outcome: nil
-            ),
-            request: CompetitionImmediateNotificationRequest(
-                identifier: record.semanticEventID,
-                content: CompetitionNotificationContent(
-                    title: family.rawValue,
-                    body: "fixture"
-                ),
-                route: .competition(competitionID)
-            )
-        )
-    }
 }
 
 private actor RuntimeTestEventStore: CompetitionEventStore {
     private var journals: [CompetitionID: CompetitionJournal] = [:]
     private var recordedAppendAttempts: [[CompetitionDomainEvent]] = []
     private var syntheticConflictsRemaining = 0
-    private var shouldBlockNextAppend = false
-    private var appendIsBlocked = false
-    private var blockedAppendContinuation: CheckedContinuation<Void, Never>?
-    private var appendBlockedWaiters: [CheckedContinuation<Void, Never>] = []
     private var interveningAppend: (
         competitionID: CompetitionID,
         events: [CompetitionDomainEvent]
     )?
-    private var shouldFailIDEnumeration = false
-    private var appendFailureIDs = Set<CompetitionID>()
     private var syntheticDeleteConflictsRemaining = 0
     private var recordedDeleteAttempts = 0
 
     func ids() async throws -> [CompetitionID] {
-        if shouldFailIDEnumeration {
-            throw RuntimeTestStoreError.syntheticFailure
-        }
         return journals.keys.sorted {
             $0.rawValue.uuidString < $1.rawValue.uuidString
         }
@@ -1940,19 +1203,6 @@ private actor RuntimeTestEventStore: CompetitionEventStore {
             throw CompetitionEventStoreError.identityNotFound
         }
         recordedAppendAttempts.append(events)
-        if appendFailureIDs.contains(id) {
-            throw RuntimeTestStoreError.syntheticFailure
-        }
-        if shouldBlockNextAppend {
-            shouldBlockNextAppend = false
-            appendIsBlocked = true
-            for waiter in appendBlockedWaiters { waiter.resume() }
-            appendBlockedWaiters.removeAll()
-            await withCheckedContinuation { continuation in
-                blockedAppendContinuation = continuation
-            }
-            appendIsBlocked = false
-        }
         if let interveningAppend,
            interveningAppend.competitionID == id {
             self.interveningAppend = nil
@@ -2048,55 +1298,4 @@ private actor RuntimeTestEventStore: CompetitionEventStore {
         interveningAppend = (competitionID, events)
     }
 
-    func blockNextAppend() {
-        shouldBlockNextAppend = true
-    }
-
-    func waitUntilAppendIsBlocked() async {
-        guard !appendIsBlocked else { return }
-        await withCheckedContinuation { continuation in
-            appendBlockedWaiters.append(continuation)
-        }
-    }
-
-    func releaseBlockedAppend() {
-        blockedAppendContinuation?.resume()
-        blockedAppendContinuation = nil
-    }
-
-    func failAppends(for id: CompetitionID) {
-        appendFailureIDs.insert(id)
-    }
-
-    func failIDEnumeration() {
-        shouldFailIDEnumeration = true
-    }
-}
-
-private enum RuntimeTestStoreError: Error {
-    case syntheticFailure
-}
-
-private actor RuntimeTaskStartLatch {
-    private let expectedCount: Int
-    private var startedCount = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    init(count: Int) {
-        expectedCount = count
-    }
-
-    func arrive() {
-        startedCount += 1
-        guard startedCount >= expectedCount else { return }
-        for waiter in waiters { waiter.resume() }
-        waiters.removeAll()
-    }
-
-    func waitUntilAllStarted() async {
-        guard startedCount < expectedCount else { return }
-        await withCheckedContinuation { continuation in
-            waiters.append(continuation)
-        }
-    }
 }

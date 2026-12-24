@@ -73,9 +73,6 @@ enum MultiUserCompetitionTestLabLaunchParser {
     ) -> MultiUserCompetitionTestLabLaunchDecision {
         let flag = "--multi-user-competition-test-lab"
         guard arguments.contains(flag) else { return .disabled }
-        guard !arguments.contains("--local-competition-test-lab") else {
-            return .invalid("Only one competition Test Lab may be enabled.")
-        }
 
         let option = "--multi-user-competition-scenario"
         let optionIndexes = arguments.indices.filter {

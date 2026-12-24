@@ -18,7 +18,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
         }
 
         await store.send(.task)
@@ -36,7 +36,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
             $0.permissionOnboardingClient = permissions.client
         }
 
@@ -1188,7 +1188,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
             $0.permissionOnboardingClient = PermissionOnboardingRecorder().client
         }
 
@@ -1229,7 +1229,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
         }
 
         await store.send(.scenePhaseChanged(.inactive))
@@ -1248,7 +1248,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
         }
 
         await store.send(.timeZoneChanged)
@@ -1264,7 +1264,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
         }
 
         await store.send(.stop)
@@ -1310,7 +1310,7 @@ final class MainTabFeatureTests: XCTestCase {
         let store = TestStore(initialState: MainTabFeature.State()) {
             MainTabFeature()
         } withDependencies: {
-            $0.localCompetitionClient = MainTabLifecycleRecorder().client
+            $0.competitionClient = MainTabLifecycleRecorder().client
             $0.competitionRoutingClient = routing.client
         }
 
@@ -1391,7 +1391,7 @@ final class MainTabFeatureTests: XCTestCase {
             MainTabFeature()
         } withDependencies: {
             $0.competitionRoutingClient = routing.client
-            $0.localCompetitionClient = recorder.client
+            $0.competitionClient = recorder.client
             $0.continuousClock = TestClock()
         }
         let envelope = CompetitionRouteEnvelope(
@@ -1436,7 +1436,7 @@ final class MainTabFeatureTests: XCTestCase {
             MainTabFeature()
         } withDependencies: {
             $0.competitionRoutingClient = routing.client
-            $0.localCompetitionClient = MainTabLifecycleRecorder().client
+            $0.competitionClient = MainTabLifecycleRecorder().client
             $0.continuousClock = TestClock()
         }
         let envelope = CompetitionRouteEnvelope(sequence: 2, route: .competition(id))
@@ -1479,7 +1479,7 @@ final class MainTabFeatureTests: XCTestCase {
             MainTabFeature()
         } withDependencies: {
             $0.competitionRoutingClient = routing.client
-            $0.localCompetitionClient = MainTabLifecycleRecorder().client
+            $0.competitionClient = MainTabLifecycleRecorder().client
             $0.continuousClock = clock
         }
         let envelope = CompetitionRouteEnvelope(
@@ -2877,7 +2877,7 @@ private final class MainTabLifecycleRecorder: @unchecked Sendable {
         lock.withLock { triggers }
     }
 
-    var client: LocalCompetitionClient {
+    var client: CompetitionClient {
         let publication = LocalCompetitionPublication(
             publicationRevision: 0,
             dashboard: LocalCompetitionDashboard(
@@ -2887,7 +2887,7 @@ private final class MainTabLifecycleRecorder: @unchecked Sendable {
                 hiddenTerminalCompetitionCount: 0
             )
         )
-        return LocalCompetitionClient(
+        return CompetitionClient(
             start: { [weak self] in
                 self?.lock.withLock { self?.starts += 1 }
                 return AsyncStream { $0.finish() }

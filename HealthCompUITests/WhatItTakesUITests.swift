@@ -94,57 +94,6 @@ final class WhatItTakesUITests: XCTestCase {
         XCTAssertEqual(allTakes.count, 1)
     }
 
-    func testLossFixtureFollowsTheScoreThroughTheWeekAndHidesOnceItEnds() {
-        launchLocal(fixture: "loss", Self.lightDefault)
-        startLocalMatch()
-        nextCheckpoint()
-        XCTAssertTrue(waitForStatus("Day 1 of 7"))
-        XCTAssertTrue(app.staticTexts["All square."].exists)
-        XCTAssertTrue(takes.waitForExistence(timeout: 3))
-        XCTAssertEqual(
-            takes.label,
-            "1 point to take the lead. About 10 kilocalories of Move or 1 minute of Exercise."
-        )
-        XCTAssertEqual(allTakes.count, 1)
-
-        for day in 2...7 {
-            nextCheckpoint()
-            XCTAssertTrue(waitForStatus(day == 7 ? "Last day" : "Day \(day) of 7"))
-            let lead = staticText(beginningWith: "Alex leads by ")
-            XCTAssertTrue(lead.waitForExistence(timeout: 3), "Day \(day)")
-            let gap = Int(lead.label.filter(\.isNumber))!
-            XCTAssertTrue(takes.waitForExistence(timeout: 3), "Day \(day)")
-            XCTAssertEqual(takes.label, expectedLocalLabel(gap: gap), "Day \(day)")
-            XCTAssertEqual(allTakes.count, 1)
-        }
-
-        nextCheckpoint()
-        XCTAssertTrue(waitForStatus("Final score pending"))
-        XCTAssertFalse(takes.exists)
-    }
-
-    func testTieFixtureHidesThePanelWhileYouLead() {
-        launchLocal(fixture: "tie", Self.lightDefault)
-        startLocalMatch()
-        nextCheckpoint()
-        XCTAssertTrue(waitForStatus("Day 1 of 7"))
-        XCTAssertTrue(app.otherElements["competition.ownerRings"].waitForExistence(timeout: 3))
-        XCTAssertTrue(staticText(beginningWith: "You lead by").exists)
-        XCTAssertFalse(takes.exists)
-    }
-
-    func testMissingActivityShowsNoPanelEvenWhenBehind() {
-        launchLocal(fixture: "missing", Self.lightDefault)
-        startLocalMatch()
-        nextCheckpoint()
-        XCTAssertTrue(waitForStatus("Day 1 of 7"))
-        nextCheckpoint()
-        XCTAssertTrue(waitForStatus("Day 2 of 7"))
-        XCTAssertTrue(staticText(beginningWith: "Alex leads by ").waitForExistence(timeout: 3))
-        XCTAssertFalse(app.otherElements["competition.ownerRings"].exists)
-        XCTAssertFalse(takes.exists)
-    }
-
     func testWhatItTakesScreenshotMatrix() throws {
         for appearance in ["Light", "Dark"] {
             for (size, category) in [("default", "UICTContentSizeCategoryL"),
@@ -167,19 +116,6 @@ final class WhatItTakesUITests: XCTestCase {
                     try captureWholePanel("\(screen)-\(suffix)")
                     goHome()
                 }
-
-                launchLocal(fixture: "loss", arguments)
-                startLocalMatch()
-                nextCheckpoint()
-                XCTAssertTrue(waitForStatus("Day 1 of 7"))
-                XCTAssertTrue(takes.waitForExistence(timeout: 3))
-                try captureWholePanel("takes-local-day1-\(suffix)")
-
-                for _ in 0..<6 { nextCheckpoint() }
-                XCTAssertTrue(waitForStatus("Last day"))
-                XCTAssertTrue(takes.waitForExistence(timeout: 3))
-                XCTAssertTrue(takes.label.hasPrefix("Out of reach today"), takes.label)
-                try captureWholePanel("takes-local-last-day-\(suffix)")
             }
         }
     }
@@ -201,35 +137,10 @@ final class WhatItTakesUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "competition.takes")
     }
 
-    private func expectedLocalLabel(gap: Int) -> String {
-        let need = gap + 1
-        guard need <= 600 else {
-            return "Out of reach today. Alex is \(spokenPoints(gap)) ahead and you have 600 points left in Move and Exercise today."
-        }
-        let kcal = (need + 9) / 10 * 10
-        return "\(spokenPoints(need)) to take the lead. About \(kcal) kilocalories of Move or \(need) \(need == 1 ? "minute" : "minutes") of Exercise."
-    }
-
-    private func spokenPoints(_ value: Int) -> String {
-        let number = value.formatted(.number.locale(Locale(identifier: "en_US")))
-        return "\(number) \(value == 1 ? "point" : "points")"
-    }
-
     private func launchRemote(_ appearanceArguments: [String]) {
         relaunch(arguments: [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "what-it-takes",
-        ], appearanceArguments)
-    }
-
-    private func launchLocal(fixture: String, _ appearanceArguments: [String]) {
-        relaunch(arguments: [
-            "--local-competition-test-lab",
-            "--local-competition-fixture", fixture,
-            "--local-competition-direction", "outgoing",
-            "--local-competition-seed", "424242",
-            "--local-competition-difficulty", "balanced",
-            "--local-competition-run-id", "ui-\(UUID().uuidString.lowercased())",
         ], appearanceArguments)
     }
 
@@ -239,19 +150,6 @@ final class WhatItTakesUITests: XCTestCase {
         XCUIDevice.shared.appearance = appearanceArguments.contains("Dark") ? .dark : .light
         app.launchArguments = arguments + ["-healthcomp.colorHintSeen", "YES"] + appearanceArguments
         app.launch()
-    }
-
-    private func startLocalMatch() {
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
-        let pending = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "competition.sharing.pending.")
-        ).firstMatch
-        scrollToElement(pending)
-        pending.tap()
-        let start = app.buttons["Start with Alex"]
-        scrollToElement(start)
-        start.tap()
-        XCTAssertTrue(waitForStatus("Scheduled"))
     }
 
     private func open(_ name: String) {
@@ -273,13 +171,6 @@ final class WhatItTakesUITests: XCTestCase {
         app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "competition.status", prefix)
         ).firstMatch.waitForExistence(timeout: timeout)
-    }
-
-    private func nextCheckpoint() {
-        let button = app.buttons["competition.testLab.nextCheckpoint"]
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
-        wait(for: [expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: button)], timeout: 8)
-        button.tap()
     }
 
     private func staticText(beginningWith prefix: String) -> XCUIElement {

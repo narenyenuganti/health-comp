@@ -22,14 +22,13 @@ The pgTAP database suites, Swift unit tests, Test Lab harnesses, and XCUITest ac
 - `900_released_api.test.sql`: Enforces both signature backward compatibility and PostgREST `PGRST203` overload uniqueness (PostgREST resolves overloads by parameter names alone and rejects calls when two overloads accept the same argument names).
 
 ### 2. Test Lab and Launch-Argument Seams
-- `MultiUserCompetitionTestLabView.swift`, `CompetitionTestLabView.swift`, `ProfilePhotoTestLabServer.swift`, `GroupMatchTestLab.swift`:
+- `MultiUserCompetitionTestLabView.swift`, `ProfilePhotoTestLabServer.swift`, `GroupMatchTestLab.swift`:
   - Fixtures never touch real HealthKit, real notification permissions, or real user photos (portraits are procedurally illustrated).
   - Process-wide Test Lab resets run once per process (not per SwiftUI `init`, which re-executes on root re-evaluation), and avoid overriding `UserDefaults` via launch arguments because the argument domain masks app writes.
   - Because `XCUITest` cannot drive `PhotosPicker`, toggle simulator Reduce Motion/VoiceOver, or inspect fast transient animations before app idle, Test Lab harnesses support `--profile-photo-fixture`, `--versus-intro`, `--versus-hold`, `--versus-reduce-motion`, `--versus-voiceover`, `--belt-ceremonies`, `--belt-reduce-motion`, and `--judges-decision`.
-  - `CompetitionTestLabView` attaches its root accessibility identifier to a leaf marker so it does not mask child control identifiers.
 
 ### 3. XCUITest Accessibility-Audit & Simulator Quirks (`HealthCompUITests/`)
-- `BeltUITests.swift`, `ChallengeFriendUITests.swift`, `FriendsUITests.swift`, `FriendsAccountUITests.swift`, `LocalCompetitionLifecycleUITests.swift`, `MultiUserCompetitionUITests.swift`:
+- `BeltUITests.swift`, `ChallengeFriendUITests.swift`, `FriendsUITests.swift`, `FriendsAccountUITests.swift`, `MultiUserCompetitionUITests.swift`:
   - `performAccessibilityAudit` scrolls the page while inspecting it, so screenshots are captured *before* running the audit; Dynamic Type audits must run without a fixed preferred-category launch override so XCTest can cycle categories.
   - On iOS 18 simulators, `performAccessibilityAudit` occasionally reports text-clipping issues with `nil` element or false-positives on wrapped two-line titles (`"FORMER COMPETITOR"`), tracked section labels, and `List` rows that swap layouts via `ViewThatFits`; affected suites explicitly filter those known iOS 18 false positives (verifying the real rendering via attached screenshots) and keep `.dynamicType` audits on stable non-swapping screens.
   - Simulator bulk `typeText` can drop repeated characters, so critical text-entry helpers replace text cleanly and verify the resulting field value; keyboards are dismissed before auditing because the system predictive bar lacks audit labels.

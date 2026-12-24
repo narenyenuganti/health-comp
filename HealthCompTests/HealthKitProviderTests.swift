@@ -34,7 +34,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { capturedTypes.set($0) },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { AsyncStream { $0.finish() } },
                 stopObserverUpdates: {}
             )
@@ -63,7 +62,6 @@ final class HealthKitProviderTests: XCTestCase {
             requestAuthorization: { _ in },
             readActivitySummaries: { _ in [] },
             resolveStandMode: { .unknown },
-            summaryUpdates: { _ in AsyncStream { $0.finish() } },
             observerUpdates: { AsyncStream { $0.finish() } },
             stopObserverUpdates: {},
             enableBackgroundDelivery: { type in
@@ -104,7 +102,6 @@ final class HealthKitProviderTests: XCTestCase {
                 },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { AsyncStream { $0.finish() } },
                 stopObserverUpdates: {},
                 enableBackgroundDelivery: { type in
@@ -129,212 +126,6 @@ final class HealthKitProviderTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
-    func testReadDoesNotCreateSummarySubscriptionAndRepeatedDesiredSetStartsOnce() async throws {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let start = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 6,
-            day: 2,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let window = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: start
-        )
-        let streamStarts = LockedCounter()
-        let updates = TestAsyncStream<[HKActivitySummary]>()
-        let dependencies = HealthKitCompetitionDependencies(
-            isHealthDataAvailable: { true },
-            requestAuthorization: { _ in },
-            readActivitySummaries: { _ in [] },
-            resolveStandMode: { .unknown },
-            summaryUpdates: { _ in
-                streamStarts.increment()
-                return updates.stream
-            },
-            observerUpdates: { AsyncStream { $0.finish() } },
-            stopObserverUpdates: {}
-        )
-        let provider = HealthKitProvider(
-            competitionDependencies: dependencies
-        )
-        _ = try await activateOwner(provider)
-
-        _ = try await provider.read(window)
-        XCTAssertEqual(streamStarts.value, 0)
-
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        await provider.synchronizeSummarySubscriptions(to: [window])
-
-        XCTAssertEqual(streamStarts.value, 1)
-    }
-
-    func testFinishedSummarySubscriptionRestartsOnEqualDesiredSetReconciliation() async throws {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let start = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 6,
-            day: 2,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let window = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: start
-        )
-        let starts = LockedWindowCounts()
-        let streams = LockedWindowStreams()
-        let provider = HealthKitProvider(
-            competitionDependencies: HealthKitCompetitionDependencies(
-                isHealthDataAvailable: { true },
-                requestAuthorization: { _ in },
-                readActivitySummaries: { _ in [] },
-                resolveStandMode: { .unknown },
-                summaryUpdates: { requestedWindow in
-                    starts.increment(requestedWindow)
-                    return streams.makeStream(for: requestedWindow)
-                },
-                observerUpdates: { AsyncStream { $0.finish() } },
-                stopObserverUpdates: {}
-            )
-        )
-        _ = try await activateOwner(provider)
-
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        XCTAssertEqual(starts.count(window), 1)
-        streams.finish(window)
-
-        for _ in 0..<100 where starts.count(window) == 1 {
-            await Task.yield()
-            await provider.synchronizeSummarySubscriptions(to: [window])
-        }
-
-        XCTAssertEqual(starts.count(window), 2)
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        XCTAssertEqual(starts.count(window), 2)
-    }
-
-    func testSummarySubscriptionReleaseStaleGenerationAndReAdd() async throws {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let firstStart = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 6,
-            day: 2,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let secondStart = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 6,
-            day: 9,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let firstWindow = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: firstStart
-        )
-        let secondWindow = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: secondStart
-        )
-        let starts = LockedWindowCounts()
-        let streams = LockedWindowStreams()
-        let provider = HealthKitProvider(
-            competitionDependencies: HealthKitCompetitionDependencies(
-                isHealthDataAvailable: { true },
-                requestAuthorization: { _ in },
-                readActivitySummaries: { _ in [] },
-                resolveStandMode: { .unknown },
-                summaryUpdates: { window in
-                    starts.increment(window)
-                    return streams.makeStream(for: window)
-                },
-                observerUpdates: { AsyncStream { $0.finish() } },
-                stopObserverUpdates: {}
-            )
-        )
-        _ = try await activateOwner(provider)
-        await provider.synchronizeSummarySubscriptions(
-            to: [firstWindow, secondWindow]
-        )
-        await provider.synchronizeSummarySubscriptions(
-            to: [firstWindow, secondWindow]
-        )
-        XCTAssertEqual(starts.count(firstWindow), 1)
-        XCTAssertEqual(starts.count(secondWindow), 1)
-
-        streams.finish(firstWindow)
-        await provider.synchronizeSummarySubscriptions(to: [secondWindow])
-        for _ in 0..<100 { await Task.yield() }
-        XCTAssertEqual(starts.count(firstWindow), 1)
-        XCTAssertEqual(starts.count(secondWindow), 1)
-
-        await provider.synchronizeSummarySubscriptions(
-            to: [firstWindow, secondWindow]
-        )
-        XCTAssertEqual(starts.count(firstWindow), 2)
-        XCTAssertEqual(starts.count(secondWindow), 1)
-    }
-
-    func testReleasingSummaryDescriptorsDoesNotCompletePendingObserverCallback() async throws {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let start = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 6,
-            day: 2,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let window = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: start
-        )
-        let observerUpdates = TestAsyncStream<HealthKitObserverWakeup>()
-        let completion = LockedFlag()
-        let provider = HealthKitProvider(
-            competitionDependencies: HealthKitCompetitionDependencies(
-                isHealthDataAvailable: { true },
-                requestAuthorization: { _ in },
-                readActivitySummaries: { _ in [] },
-                resolveStandMode: { .unknown },
-                summaryUpdates: { _ in TestAsyncStream<[HKActivitySummary]>().stream },
-                observerUpdates: { observerUpdates.stream },
-                stopObserverUpdates: { observerUpdates.finish() }
-            )
-        )
-        _ = try await activateOwner(provider)
-        let signals = await provider.signals()
-        let received = expectation(
-            description: "observer callback signal received"
-        )
-        let captured = LockedSignalBox()
-        let reader = Task {
-            var iterator = signals.makeAsyncIterator()
-            if let signal = await iterator.next() {
-                captured.set(signal)
-                received.fulfill()
-            }
-        }
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        observerUpdates.yield(
-            HealthKitObserverWakeup(
-                trigger: .observerWakeupBackground,
-                completion: { completion.setTrue() }
-            )
-        )
-        await fulfillment(of: [received], timeout: 1)
-        let signal = try XCTUnwrap(captured.value)
-
-        await provider.synchronizeSummarySubscriptions(to: [])
-
-        XCTAssertFalse(completion.value)
-        await provider.completeSignal(signal.id)
-        XCTAssertTrue(completion.value)
-        reader.cancel()
-    }
-
     func testCancelledOneShotReadRemainsCancellation() async throws {
         let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
         let start = try CompetitionDay(
@@ -354,7 +145,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in throw CancellationError() },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { AsyncStream { $0.finish() } },
                 stopObserverUpdates: {}
             )
@@ -548,7 +338,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [summary] },
                 resolveStandMode: { throw TestProviderError.unavailable },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { AsyncStream { $0.finish() } },
                 stopObserverUpdates: {}
             )
@@ -563,7 +352,7 @@ final class HealthKitProviderTests: XCTestCase {
         XCTAssertEqual(snapshot.standOrRoll.value, 12)
     }
 
-    func testSummaryAndObserverPayloadsAreSignalsUntilAOneShotReread() async throws {
+    func testAnObserverWakeUpIsASignalUntilAOneShotReread() async throws {
         let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
         let start = try CompetitionDay(
             era: 1,
@@ -580,11 +369,6 @@ final class HealthKitProviderTests: XCTestCase {
             day: window.days[0],
             moveValue: 321
         )
-        let untrustedPayload = try makeActivitySummary(
-            day: window.days[0],
-            moveValue: 999
-        )
-        let summaryUpdates = TestAsyncStream<[HKActivitySummary]>()
         let observerUpdates = TestAsyncStream<HealthKitObserverWakeup>()
         let oneShotReads = LockedCounter()
         let completion = LockedFlag()
@@ -596,7 +380,6 @@ final class HealthKitProviderTests: XCTestCase {
                 return [authoritative]
             },
             resolveStandMode: { .standHours },
-            summaryUpdates: { _ in summaryUpdates.stream },
             observerUpdates: { observerUpdates.stream },
             stopObserverUpdates: { observerUpdates.finish() }
         )
@@ -605,47 +388,19 @@ final class HealthKitProviderTests: XCTestCase {
         )
         _ = try await activateOwner(provider)
         let stream = await provider.signals()
-        let received = expectation(description: "two environment signals")
-        received.expectedFulfillmentCount = 2
-        let signalBox = LockedSignalsBox()
-        let signalReader = Task {
-            var iterator = stream.makeAsyncIterator()
-            for _ in 0..<2 {
-                if let signal = await iterator.next() {
-                    signalBox.append(signal)
-                    received.fulfill()
-                }
-            }
-        }
 
-        await provider.synchronizeSummarySubscriptions(to: [window])
         _ = try await provider.read(window)
-        summaryUpdates.yield([untrustedPayload])
         observerUpdates.yield(
             HealthKitObserverWakeup(
                 trigger: .observerWakeupBackground,
                 completion: { completion.setTrue() }
             )
         )
-        await fulfillment(of: [received], timeout: 1)
-        signalReader.cancel()
-        _ = await signalReader.result
-        let signals = signalBox.value
-
-        XCTAssertEqual(
-            signals.map(\.trigger.rawValue).sorted(),
-            [
-                ActivityRefreshTrigger.summaryUpdate.rawValue,
-                ActivityRefreshTrigger.observerWakeupBackground.rawValue,
-            ].sorted()
+        let backgroundSignal = try await firstSignal(
+            from: stream,
+            description: "observer signal"
         )
-        let summarySignal = try XCTUnwrap(
-            signals.first { $0.trigger == .summaryUpdate }
-        )
-        let backgroundSignal = try XCTUnwrap(
-            signals.first { $0.trigger == .observerWakeupBackground }
-        )
-        XCTAssertFalse(summarySignal.requiresCompletion)
+        XCTAssertEqual(backgroundSignal.trigger, .observerWakeupBackground)
         XCTAssertTrue(backgroundSignal.requiresCompletion)
         XCTAssertFalse(completion.value)
         await provider.completeSignal(backgroundSignal.id)
@@ -667,7 +422,6 @@ final class HealthKitProviderTests: XCTestCase {
             requestAuthorization: { _ in },
             readActivitySummaries: { _ in [] },
             resolveStandMode: { .standHours },
-            summaryUpdates: { _ in AsyncStream { $0.finish() } },
             observerUpdates: { observerUpdates.stream },
             stopObserverUpdates: { observerUpdates.finish() }
         )
@@ -714,7 +468,6 @@ final class HealthKitProviderTests: XCTestCase {
             requestAuthorization: { _ in },
             readActivitySummaries: { _ in [] },
             resolveStandMode: { .unknown },
-            summaryUpdates: { _ in AsyncStream { $0.finish() } },
             observerUpdates: { observerUpdates.stream },
             stopObserverUpdates: { observerUpdates.finish() }
         )
@@ -769,7 +522,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { observerUpdates.stream },
                 stopObserverUpdates: { observerUpdates.finish() }
             )
@@ -836,7 +588,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { observerUpdates.stream },
                 stopObserverUpdates: { observerUpdates.finish() }
             )
@@ -909,7 +660,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { AsyncStream { $0.finish() } },
                 stopObserverUpdates: {}
             )
@@ -947,7 +697,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { AsyncStream { $0.finish() } },
                 stopObserverUpdates: {}
             )
@@ -977,7 +726,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { observerUpdates.stream },
                 stopObserverUpdates: { observerUpdates.finish() }
             )
@@ -1013,7 +761,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { observerUpdates.stream },
                 stopObserverUpdates: { observerUpdates.finish() }
             )
@@ -1032,147 +779,6 @@ final class HealthKitProviderTests: XCTestCase {
         observerUpdates.finish()
         _ = try await task.value
         try await provider.retireSignalOwnership(activation.lease)
-    }
-
-    func testQueuedSummaryUpdateRetainsSubscriptionOwnershipScope()
-        async throws
-    {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let startDay = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 8,
-            day: 30,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let window = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: startDay
-        )
-        let summaryUpdates = TestAsyncStream<[HKActivitySummary]>()
-        let provider = HealthKitProvider(
-            competitionDependencies: HealthKitCompetitionDependencies(
-                isHealthDataAvailable: { true },
-                requestAuthorization: { _ in },
-                readActivitySummaries: { _ in [] },
-                resolveStandMode: { .unknown },
-                summaryUpdates: { _ in summaryUpdates.stream },
-                observerUpdates: { AsyncStream { $0.finish() } },
-                stopObserverUpdates: {}
-            )
-        )
-        let originProfileID = UUID()
-        let originActivation = try await provider.activateSignalOwnership(
-            for: originProfileID
-        )
-        try await provider.commitSignalOwnershipActivation(originActivation)
-        let originScope = originActivation.scope
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        let signals = await provider.signals()
-
-        summaryUpdates.yield([])
-        let signal = try await firstSignal(
-            from: signals,
-            description: "queued origin-owned summary signal"
-        )
-
-        XCTAssertEqual(signal.trigger, .summaryUpdate)
-        XCTAssertEqual(signal.ownershipScope, originScope)
-        let replacementProfileID = UUID()
-        do {
-            _ = try await provider.activateSignalOwnership(
-                for: replacementProfileID
-            )
-            XCTFail("replacement activated before origin retirement")
-        } catch let error as EnvironmentSignalOwnershipError {
-            XCTAssertEqual(error, .activeOwnerNotRetired)
-        }
-        let drained = try await provider.quiesceSignalOwnership(
-            for: originProfileID
-        )
-        XCTAssertEqual(drained, [])
-        try await provider.retireSignalOwnership(for: originProfileID)
-        let replacementActivation = try await activateOwner(
-            provider,
-            profileID: replacementProfileID
-        )
-        XCTAssertNotEqual(signal.ownershipScope, replacementActivation.scope)
-    }
-
-    func testSameWindowSummarySubscriptionRestartsForReplacementOwnership()
-        async throws
-    {
-        let calendar = try CompetitionCalendar(timeZoneIdentifier: "UTC")
-        let startDay = try CompetitionDay(
-            era: 1,
-            year: 2026,
-            month: 8,
-            day: 30,
-            timeZoneIdentifier: calendar.timeZoneIdentifier
-        )
-        let window = try CompetitionActivityWindow(
-            calendar: calendar,
-            startDay: startDay
-        )
-        let originTerminated = expectation(
-            description: "origin summary subscription terminated"
-        )
-        let originUpdates = TestAsyncStream<[HKActivitySummary]> {
-            originTerminated.fulfill()
-        }
-        let replacementUpdates = TestAsyncStream<[HKActivitySummary]>()
-        let updates = LockedStreamSequence(
-            streams: [originUpdates.stream, replacementUpdates.stream]
-        )
-        let provider = HealthKitProvider(
-            competitionDependencies: HealthKitCompetitionDependencies(
-                isHealthDataAvailable: { true },
-                requestAuthorization: { _ in },
-                readActivitySummaries: { _ in [] },
-                resolveStandMode: { .unknown },
-                summaryUpdates: { _ in updates.next() },
-                observerUpdates: { AsyncStream { $0.finish() } },
-                stopObserverUpdates: {}
-            )
-        )
-
-        let originProfileID = UUID()
-        let originActivation = try await provider.activateSignalOwnership(
-            for: originProfileID
-        )
-        try await provider.commitSignalOwnershipActivation(originActivation)
-        let originScope = originActivation.scope
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        XCTAssertEqual(updates.requestCount, 1)
-
-        let drained = try await provider.quiesceSignalOwnership(
-            for: originProfileID
-        )
-        XCTAssertEqual(drained, [])
-        await fulfillment(of: [originTerminated], timeout: 1)
-        try await provider.retireSignalOwnership(for: originProfileID)
-
-        let replacementActivation = try await activateOwner(
-            provider,
-            profileID: UUID()
-        )
-        let replacementScope = replacementActivation.scope
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        XCTAssertEqual(updates.requestCount, 2)
-
-        await provider.synchronizeSummarySubscriptions(to: [window])
-        XCTAssertEqual(updates.requestCount, 2)
-
-        let signals = await provider.signals()
-        originUpdates.yield([])
-        replacementUpdates.yield([])
-        let signal = try await firstSignal(
-            from: signals,
-            description: "replacement-owned summary signal"
-        )
-        XCTAssertEqual(signal.trigger, .summaryUpdate)
-        XCTAssertEqual(signal.ownershipScope, replacementScope)
-        XCTAssertNotEqual(signal.ownershipScope, originScope)
     }
 
     func testObserverIngressSnapshotsTriggerBeforeIngressHookAndAsyncConsumption()
@@ -1245,7 +851,6 @@ final class HealthKitProviderTests: XCTestCase {
                 requestAuthorization: { _ in },
                 readActivitySummaries: { _ in [] },
                 resolveStandMode: { .unknown },
-                summaryUpdates: { _ in AsyncStream { $0.finish() } },
                 observerUpdates: { observerUpdates.stream },
                 stopObserverUpdates: { observerUpdates.finish() }
             )
@@ -1513,7 +1118,6 @@ final class HealthKitProviderTests: XCTestCase {
             requestAuthorization: { _ in },
             readActivitySummaries: { _ in [] },
             resolveStandMode: { .unknown },
-            summaryUpdates: { _ in AsyncStream { $0.finish() } },
             observerUpdates: { observerUpdates.stream },
             stopObserverUpdates: { observerUpdates.finish() }
         )
@@ -1601,30 +1205,6 @@ private final class TestAsyncStream<Element>: @unchecked Sendable {
 
     func finish() {
         continuation.finish()
-    }
-}
-
-private final class LockedStreamSequence<Element>: @unchecked Sendable {
-    private let lock = NSLock()
-    private let streams: [AsyncStream<Element>]
-    private var nextIndex = 0
-
-    init(streams: [AsyncStream<Element>]) {
-        self.streams = streams
-    }
-
-    var requestCount: Int {
-        lock.withLock { nextIndex }
-    }
-
-    func next() -> AsyncStream<Element> {
-        lock.withLock {
-            guard nextIndex < streams.count else {
-                return AsyncStream { $0.finish() }
-            }
-            defer { nextIndex += 1 }
-            return streams[nextIndex]
-        }
     }
 }
 

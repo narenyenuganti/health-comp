@@ -1690,7 +1690,7 @@ final class CompetitionPresentationTests: XCTestCase {
             lifecycle: .completed(outcome: .win, basis: .stableAcrossPostBoundaryReads,
                                   completedAt: Date(timeIntervalSinceReferenceDate: 172_800))
         )
-        let awards = LocalCompetitionAward.fold(completed: [first, second, third])
+        let awards = RemoteCompetitionProjector.awards(from: [first, second, third])
 
         XCTAssertEqual(awards.map(\.competitionID), [third.id, first.id])
         XCTAssertEqual(awards.map(\.friendDisplayName), ["Andy", "Hermes"])

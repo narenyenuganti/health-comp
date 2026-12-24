@@ -380,16 +380,9 @@ struct CompetitionClient: Sendable {
     }
 }
 
-typealias LocalCompetitionClient = CompetitionClient
-
 extension DependencyValues {
     var competitionClient: CompetitionClient {
         get { self[CompetitionClient.self] }
         set { self[CompetitionClient.self] = newValue }
-    }
-
-    var localCompetitionClient: LocalCompetitionClient {
-        get { competitionClient }
-        set { competitionClient = newValue }
     }
 }

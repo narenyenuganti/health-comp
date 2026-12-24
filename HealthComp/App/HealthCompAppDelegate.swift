@@ -42,11 +42,6 @@ final class HealthCompAppDelegate: NSObject,
         if ProcessInfo.processInfo.arguments.contains("--judges-notifications") {
             UNUserNotificationCenter.current().setNotificationCategories(CompetitionReactionAlert.categories)
         }
-        guard case .disabled = CompetitionTestLabLaunchParser.decision(
-            arguments: ProcessInfo.processInfo.arguments
-        ) else {
-            return true
-        }
 #endif
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories(

@@ -35,11 +35,6 @@ enum FixtureHealthAuthorizationState: Equatable, Sendable {
     case failure(CompetitionActivitySourceError)
 }
 
-enum FixtureSummarySubscriptionSynchronization: Equatable, Sendable {
-    case changed(to: Set<CompetitionActivityWindow>)
-    case noOp(desired: Set<CompetitionActivityWindow>)
-}
-
 struct FixtureActivityChange: Equatable, Sendable {
     let at: Date
     let updates: [FixtureActivityValue]
@@ -201,10 +196,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         CheckedContinuation<Void, Never>?
     private var waitRegistrationBlockedWaiters: [
         CheckedContinuation<Void, Never>
-    ] = []
-    private var desiredSummaryWindows = Set<CompetitionActivityWindow>()
-    private var summarySubscriptionSyncs: [
-        FixtureSummarySubscriptionSynchronization
     ] = []
 
     init(
@@ -392,17 +383,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         )
     }
 
-    func synchronizeSummarySubscriptions(
-        to desiredWindows: Set<CompetitionActivityWindow>
-    ) {
-        guard desiredWindows != self.desiredSummaryWindows else {
-            summarySubscriptionSyncs.append(.noOp(desired: desiredWindows))
-            return
-        }
-        self.desiredSummaryWindows = desiredWindows
-        summarySubscriptionSyncs.append(.changed(to: desiredWindows))
-    }
-
     func activateSignalOwnership(
         for profileID: UUID
     ) throws -> EnvironmentSignalOwnershipActivation {
@@ -555,16 +535,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         activeSignalOwnershipProfileID = nil
         self.signalOwnershipScope = nil
         activeSignalOwnershipLease = nil
-    }
-
-    func desiredSummarySubscriptionWindows() -> Set<CompetitionActivityWindow> {
-        desiredSummaryWindows
-    }
-
-    func summarySubscriptionSynchronizations() -> [
-        FixtureSummarySubscriptionSynchronization
-    ] {
-        summarySubscriptionSyncs
     }
 
     func signals() -> AsyncStream<EnvironmentSignal> {
@@ -809,10 +779,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
 
     func pendingWaiterCount() -> Int {
         waiters.count
-    }
-
-    func pendingWaiterDates() -> [Date] {
-        waiters.values.map(\.date).sorted()
     }
 
     func blockNextWaitRegistration() {

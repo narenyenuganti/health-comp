@@ -12,41 +12,6 @@ struct CompetitionNotificationDecisionCommitter: Sendable {
 
     let commit: Commit
 
-    static func local(runtime: LocalCompetitionRuntime) -> Self {
-        Self { competition, replan in
-            try await runtime.commitNotificationDecisions(
-                competitionID: competition.id,
-                replan: { loaded in
-                    let context = CompetitionEnvironmentContext(
-                        instant: EnvironmentInstant(
-                            wallDate: competition.evaluatedAt,
-                            monotonic: MonotonicInstant(
-                                epochID: "notification-replan-v1",
-                                nanoseconds: 0
-                            )
-                        ),
-                        timeZoneIdentifier: competition.timeZoneIdentifier
-                    )
-                    let isFreshEvaluation: Bool
-                    if case .freshCompletedRefresh =
-                        competition.evaluationFreshness {
-                        isFreshEvaluation = true
-                    } else {
-                        isFreshEvaluation = false
-                    }
-                    let fresh = LocalCompetitionProjector
-                        .notificationCompetition(
-                            from: loaded,
-                            context: context,
-                            configuration: .live,
-                            isFreshEvaluation: isFreshEvaluation
-                        )
-                    return try replan(fresh)
-                }
-            )
-        }
-    }
-
     static func remote(runtime: RemoteCompetitionRuntime) -> Self {
         Self { competition, replan in
             try await runtime.commitNotificationDecisions(
@@ -70,23 +35,6 @@ struct CompetitionNotificationCoordinatorClient: Sendable {
         reconcileLatest: {},
         cancelAll: { _ in }
     )
-
-    static func live(
-        runtime: LocalCompetitionRuntime?,
-        planner: CompetitionNotificationPlanner,
-        notifications: CompetitionNotificationClient,
-        preferences: CompetitionNotificationPreferencesClient,
-        reportError: @escaping @Sendable (_ context: String) -> Void = { _ in }
-    ) -> Self {
-        guard let runtime else { return .noop }
-        return live(
-            decisionCommitter: .local(runtime: runtime),
-            planner: planner,
-            notifications: notifications,
-            preferences: preferences,
-            reportError: reportError
-        )
-    }
 
     static func live(
         decisionCommitter: CompetitionNotificationDecisionCommitter?,
