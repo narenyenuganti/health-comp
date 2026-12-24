@@ -46,10 +46,11 @@ env:
   SUPABASE_URL: https://ci-fixture.supabase.co
   SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci-fixture
 
-# Pull requests run three jobs: core and two parts of the Debug tests. Scheduled
-# and manual runs keep the Debug tests in one job and add the Staging job, whose
-# device build follows its Simulator build to reuse that job's swift-syntax
-# macro plugins. The account can run five macOS jobs at a time.
+# Pull requests run three jobs: core and two parts of the Debug tests. The
+# weekly set has three parts and the nightly set one. Scheduled and manual runs
+# add the Staging job, whose device build follows its Simulator build to reuse
+# that job's swift-syntax macro plugins. The account can run five macOS jobs at
+# a time, so a weekly run uses all of them.
 #
 # The core job uses the Xcode version that releases are built with. The tests
 # stay on Xcode 16.4 and iOS 18.5, so every pull request compiles with both.
@@ -215,12 +216,13 @@ jobs:
   ios:
     name: Debug tests (${{ matrix.part }})
     runs-on: macos-15
-    # The Sunday run executes about 250 UI tests one at a time.
-    timeout-minutes: 330
+    # Each part of the Sunday run executes about 80 UI tests one at a time, and
+    # some of them take 15 minutes.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1/2", "2/2"]' || '["1/1"]') }}
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1/2", "2/2"]' || (github.event.schedule == '37 1 * * 0' || inputs.ui_tests == 'weekly') && '["1/3", "2/3", "3/3"]' || '["1/1"]') }}
 
     steps:
       - name: Check out repository
