@@ -970,15 +970,41 @@ enum SupabaseCompetitionRemoteAPI {
         transport: CompetitionRemoteTransport
     ) async throws -> CompetitionRemoteTransportResponse {
         do {
-            return try await send(request, transport: transport)
+            return try await sendBeforeDeadline(request, transport: transport)
         } catch CompetitionRemoteFailure.retryableTransport {
             do {
-                try await Task.sleep(for: .seconds(1))
+                try await Task.sleep(for: transport.readRetryDelay)
             } catch is CancellationError {
                 throw CompetitionRemoteFailure.cancelled
             }
-            return try await send(request, transport: transport)
+            return try await sendBeforeDeadline(request, transport: transport)
         }
+    }
+
+    private static func sendBeforeDeadline(
+        _ request: CompetitionRemoteTransportRequest,
+        transport: CompetitionRemoteTransport
+    ) async throws -> CompetitionRemoteTransportResponse {
+        let (answers, answer) = AsyncThrowingStream<
+            CompetitionRemoteTransportResponse, any Error
+        >.makeStream()
+        let read = Task {
+            do {
+                answer.yield(try await send(request, transport: transport))
+            } catch {
+                answer.finish(throwing: error)
+            }
+        }
+        let deadline = Task {
+            try await Task.sleep(for: transport.readDeadline)
+            answer.finish(throwing: CompetitionRemoteFailure.retryableTransport)
+        }
+        defer {
+            read.cancel()
+            deadline.cancel()
+        }
+        for try await response in answers { return response }
+        throw CompetitionRemoteFailure.cancelled
     }
 
     private enum ErrorContext: Equatable {

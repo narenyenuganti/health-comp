@@ -772,7 +772,11 @@ final class FriendsFeatureTests: XCTestCase {
         XCTAssertEqual(CompetitionFeature.State().photoOwners(claimSender: sender), [sender])
     }
 
-    private func publication(_ revision: UInt64, _ source: CompetitionPublicationSource) -> LocalCompetitionPublication {
+    private func publication(
+        _ revision: UInt64,
+        _ source: CompetitionPublicationSource,
+        friendsRevision: UInt64 = 0
+    ) -> LocalCompetitionPublication {
         LocalCompetitionPublication(
             publicationRevision: revision,
             dashboard: LocalCompetitionDashboard(
@@ -781,27 +785,55 @@ final class FriendsFeatureTests: XCTestCase {
                 issues: [],
                 hiddenTerminalCompetitionCount: 0
             ),
-            source: source
+            source: source,
+            friendsRevision: friendsRevision
         )
     }
 
     func testARealtimePublicationRefreshesFriendsOnceTheyreInUse() async {
         let jordan = person(1, "Jordan", .incoming)
         let list = FriendsList(incoming: [jordan])
-        var initial = CompetitionFeature.State()
-        initial.friends.list = FriendsList()
-        let store = TestStore(initialState: initial) { CompetitionFeature() } withDependencies: {
+        let answers = LockIsolated<[FriendsList?]>([nil, FriendsList(), nil, list])
+        let store = TestStore(initialState: CompetitionFeature.State()) {
+            CompetitionFeature()
+        } withDependencies: {
             $0.competitionClient = CompetitionClient.testValue
-            $0.competitionClient.listFriends = { list }
+            $0.competitionClient.listFriends = {
+                guard let list = answers.withValue({ $0.removeFirst() }) else {
+                    throw CompetitionRemoteFailure.retryableTransport
+                }
+                return list
+            }
         }
+        await store.send(.friends(.requested))
+        await store.receive(.friends(.loaded(nil))) { $0.friends.loadFailed = true }
         let first = publication(1, .remoteParticipants)
         await store.send(.publication(first)) { $0.publication = first }
+        await store.receive(.friends(.requested))
+        await store.receive(.friends(.loaded(FriendsList()))) {
+            $0.friends.list = FriendsList()
+            $0.friends.loadFailed = false
+        }
+
+        let matchesOnly = publication(2, .remoteParticipants)
+        await store.send(.publication(matchesOnly)) { $0.publication = matchesOnly }
+
+        let friendsChanged = publication(3, .remoteParticipants, friendsRevision: 1)
+        await store.send(.publication(friendsChanged)) { $0.publication = friendsChanged }
+        await store.receive(.friends(.requested))
+        await store.receive(.friends(.loaded(nil)))
+        let afterTheFailure = publication(4, .remoteParticipants, friendsRevision: 1)
+        await store.send(.publication(afterTheFailure)) { $0.publication = afterTheFailure }
         await store.receive(.friends(.requested))
         await store.receive(.friends(.loaded(list))) {
             $0.friends.list = list
             $0.friends.people = [jordan.id: jordan]
+            $0.loadedFriendsRevision = 1
         }
         XCTAssertEqual(store.state.friends.requestCount, 1)
+
+        let upToDate = publication(5, .remoteParticipants, friendsRevision: 1)
+        await store.send(.publication(upToDate)) { $0.publication = upToDate }
     }
 
     func testAPublicationLeavesFriendsAloneUntilTheyAreUsed() async {

@@ -720,13 +720,13 @@ struct RemoteGroupMatchSync: Sendable {
     let syncCoordinator: CompetitionSyncCoordinator?
     let now: @Sendable () -> Date
 
-    func run() async -> [GroupMatchReadModel] {
+    func run() async -> (matches: [GroupMatchReadModel], isFresh: Bool) {
         await syncCoordinator?.wake()
         let listed = await refresh()
         var matches = listed.matches
         guard listed.isFresh else {
             try? await removeMaterializedAcknowledgments(matches)
-            return matches
+            return (matches, false)
         }
         var finalWindows: [(id: UUID, readSucceeded: Bool)] = []
         var deviceZone = TimeZone.current
@@ -755,7 +755,7 @@ struct RemoteGroupMatchSync: Sendable {
             }
         }
         try? await removeMaterializedAcknowledgments(matches)
-        return matches
+        return (matches, true)
     }
 
     func refresh() async -> (matches: [GroupMatchReadModel], isFresh: Bool) {

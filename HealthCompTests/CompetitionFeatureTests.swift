@@ -1650,7 +1650,8 @@ extension CompetitionFeatureTests {
                 hiddenTerminalCompetitionCount: 0
             ),
             evaluatedAt: now,
-            source: .remoteParticipants
+            source: .remoteParticipants,
+            friendsRevision: 1
         )
         let requester = FriendPerson(id: UUID(), displayName: "Sam", username: "sam", relationship: .incoming)
         let badges = LockIsolated<[Int]>([])
@@ -1694,7 +1695,9 @@ extension CompetitionFeatureTests {
             $0.publication = remoteEmpty
         }
         await store.receive(.friends(.requested))
-        await store.receive(.friends(.loaded(FriendsList(incoming: [requester]))))
+        await store.receive(.friends(.loaded(FriendsList(incoming: [requester])))) {
+            $0.loadedFriendsRevision = 1
+        }
         await store.finish()
         XCTAssertEqual(badges.value.last, 1)
     }
