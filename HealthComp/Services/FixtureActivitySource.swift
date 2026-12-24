@@ -190,13 +190,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
     private var readIsBlocked = false
     private var blockedReadContinuation: CheckedContinuation<Void, Never>?
     private var readBlockedWaiters: [CheckedContinuation<Void, Never>] = []
-    private var shouldBlockNextWaitRegistration = false
-    private var waitRegistrationIsBlocked = false
-    private var blockedWaitRegistrationContinuation:
-        CheckedContinuation<Void, Never>?
-    private var waitRegistrationBlockedWaiters: [
-        CheckedContinuation<Void, Never>
-    ] = []
 
     init(
         fixture: ActivityFixture,
@@ -654,17 +647,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         }
         guard instantValue.wallDate < date else { return }
         try Task.checkCancellation()
-        if shouldBlockNextWaitRegistration {
-            shouldBlockNextWaitRegistration = false
-            waitRegistrationIsBlocked = true
-            for waiter in waitRegistrationBlockedWaiters { waiter.resume() }
-            waitRegistrationBlockedWaiters.removeAll()
-            await withCheckedContinuation { continuation in
-                blockedWaitRegistrationContinuation = continuation
-            }
-            waitRegistrationIsBlocked = false
-            try Task.checkCancellation()
-        }
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation {
@@ -742,10 +724,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         resumeReadyWaiters()
     }
 
-    func didCompleteSignal(_ id: String) -> Bool {
-        signalCompletionCounts[id, default: 0] > 0
-    }
-
     func signalCompletionCount(_ id: String) -> Int {
         signalCompletionCounts[id, default: 0]
     }
@@ -779,22 +757,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
 
     func pendingWaiterCount() -> Int {
         waiters.count
-    }
-
-    func blockNextWaitRegistration() {
-        shouldBlockNextWaitRegistration = true
-    }
-
-    func waitUntilWaitRegistrationIsBlocked() async {
-        guard !waitRegistrationIsBlocked else { return }
-        await withCheckedContinuation { continuation in
-            waitRegistrationBlockedWaiters.append(continuation)
-        }
-    }
-
-    func releaseBlockedWaitRegistration() {
-        blockedWaitRegistrationContinuation?.resume()
-        blockedWaitRegistrationContinuation = nil
     }
 
     private static func applyElapsedTime(

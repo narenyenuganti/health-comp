@@ -1208,40 +1208,6 @@ private final class TestAsyncStream<Element>: @unchecked Sendable {
     }
 }
 
-private final class LockedWindowCounts: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: [CompetitionActivityWindow: Int] = [:]
-
-    func increment(_ window: CompetitionActivityWindow) {
-        lock.withLock { storage[window, default: 0] += 1 }
-    }
-
-    func count(_ window: CompetitionActivityWindow) -> Int {
-        lock.withLock { storage[window, default: 0] }
-    }
-}
-
-private final class LockedWindowStreams: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: [
-        CompetitionActivityWindow: [TestAsyncStream<[HKActivitySummary]>]
-    ] = [:]
-
-    func makeStream(
-        for window: CompetitionActivityWindow
-    ) -> AsyncStream<[HKActivitySummary]> {
-        lock.withLock {
-            let stream = TestAsyncStream<[HKActivitySummary]>()
-            storage[window, default: []].append(stream)
-            return stream.stream
-        }
-    }
-
-    func finish(_ window: CompetitionActivityWindow) {
-        lock.withLock { storage[window]?.last }.map { $0.finish() }
-    }
-}
-
 private final class LockedCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var storage = 0
