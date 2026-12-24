@@ -4640,12 +4640,17 @@ private struct MultiUserCompetitionTransientRefreshTestLabView: View {
                 changes: []
             )
         )
-        let client = CompetitionClient.remote(
+        var client = CompetitionClient.remote(
             remoteAPI: server.api,
             environment: env,
             realtimeClient: server.realtimeClient,
             notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) }
         )
+        let reconcileAll = client.reconcileAll
+        client.reconcileAll = { trigger in
+            if trigger == .pullToRefresh { await server.recordPull() }
+            return await reconcileAll(trigger)
+        }
         try await client.mountAuthenticatedProfile(profile, paths)
         var initial = MainTabFeature.State()
         initial.competition.ownProfile = profile
@@ -4674,10 +4679,9 @@ private actor TransientRefreshLabServer {
     private let deadline: Date
     private let wakeStream: AsyncStream<CompetitionRealtimeWakeUp>
     private let wakeContinuation: AsyncStream<CompetitionRealtimeWakeUp>.Continuation
-    private var listCount = 0
+    private var pullCount = 0
     private var transientFailuresRemaining = 2
     private var scheduledWakeup = false
-    private var completedTransientRecovery = false
 
     init(
         competitionID: UUID,
@@ -4756,15 +4760,12 @@ private actor TransientRefreshLabServer {
         )
     }
 
+    func recordPull() {
+        pullCount += 1
+    }
+
     private func listCompetitions() throws -> [CompetitionDescriptor] {
-        listCount += 1
-        if listCount == 1 {
-            return [try descriptor(nextServerSequence: 4)]
-        }
-        if !completedTransientRecovery {
-            return [try descriptor(nextServerSequence: 5)]
-        }
-        return [try descriptor(nextServerSequence: 6)]
+        [try descriptor(nextServerSequence: Int64(4 + min(pullCount, 2)))]
     }
 
     private func fetchChanges(cursor: CompetitionSynchronizationCursor) async throws -> CompetitionChangePage {
@@ -4826,8 +4827,7 @@ private actor TransientRefreshLabServer {
             throw CompetitionRemoteFailure.unauthenticated
         }
 
-        if cursor.lastSeenServerSequence == 3 && !completedTransientRecovery {
-            completedTransientRecovery = true
+        if cursor.lastSeenServerSequence == 3 {
             return try CompetitionChangePage(
                 competitionID: competitionID,
                 afterServerSequence: 3,

@@ -704,9 +704,14 @@ final class ReactionsUITests: XCTestCase {
     }
 
     private func scrollToElement(_ element: XCUIElement) {
+        let viewport = app.frame.insetBy(dx: 0, dy: 40)
+        func isRevealed(_ frame: CGRect) -> Bool {
+            frame.height < viewport.height * 0.7
+                ? viewport.contains(frame)
+                : frame.minY >= viewport.minY && frame.midY < viewport.maxY
+        }
         for _ in 0..<24 {
-            if element.exists, element.isHittable,
-               app.frame.insetBy(dx: 0, dy: 40).contains(element.frame),
+            if element.exists, element.isHittable, isRevealed(element.frame),
                !coveredByRematch(element) { return }
             let collectionView = app.collectionViews.firstMatch
             let scrollView = app.scrollViews.firstMatch
