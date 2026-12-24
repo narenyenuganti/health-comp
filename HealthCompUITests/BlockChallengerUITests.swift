@@ -77,7 +77,7 @@ final class BlockChallengerUITests: XCTestCase {
     func testFailedBlockFromTheMoreMenuExplainsAndARetryDeclines() {
         launch(.block)
         open(Self.samID, title: "Sam")
-        let more = app.buttons["competition.more"]
+        let more = element("competition.more")
         XCTAssertTrue(more.waitForExistence(timeout: 3))
         more.tap()
         let block = app.buttons["competition.invite.block"]
@@ -145,7 +145,7 @@ final class BlockChallengerUITests: XCTestCase {
         goBack()
 
         open(Self.jordanID, title: "Jordan")
-        let more = app.buttons["competition.more"]
+        let more = element("competition.more")
         XCTAssertTrue(more.waitForExistence(timeout: 3))
         more.tap()
         XCTAssertTrue(app.buttons["How scoring works"].waitForExistence(timeout: 3))
@@ -271,7 +271,7 @@ final class BlockChallengerUITests: XCTestCase {
                 dismissDialog(cancel: "Keep Challenge")
                 XCTAssertTrue(app.buttons["Decline and Block Alex"].firstMatch.waitForNonExistence(timeout: 3))
 
-                app.buttons["competition.more"].tap()
+                element("competition.more").tap()
                 let block = app.buttons["competition.invite.block"]
                 XCTAssertTrue(block.waitForExistence(timeout: 3))
                 shot("more-menu-\(suffix)")
@@ -283,7 +283,7 @@ final class BlockChallengerUITests: XCTestCase {
                 goBack()
 
                 open(Self.samID, title: "Sam")
-                app.buttons["competition.more"].tap()
+                element("competition.more").tap()
                 XCTAssertTrue(app.buttons["competition.invite.block"].waitForExistence(timeout: 3))
                 app.buttons["competition.invite.block"].tap()
                 confirmBlock("Sam")
