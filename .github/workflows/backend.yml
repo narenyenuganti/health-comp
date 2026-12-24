@@ -45,6 +45,7 @@ jobs:
           python3 -B -m unittest scripts.tests.test_verify_no_comments
           python3 scripts/verify-no-comments.py
           python3 -B -m unittest scripts.tests.test_select_ui_tests
+          python3 -B -m unittest scripts.tests.test_source_times
           python3 scripts/select-ui-tests.py check
           for script in scripts/*.sh; do bash -n "$script"; done
           sh scripts/test-staging-adversarial-sql.sh

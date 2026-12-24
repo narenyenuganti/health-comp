@@ -46,15 +46,23 @@ env:
   SUPABASE_URL: https://ci-fixture.supabase.co
   SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci-fixture
 
-# Pull requests run two jobs (core and Debug tests), so two pull requests fit
-# in the five concurrent macOS jobs. Scheduled and manual runs add the Staging
-# job, whose device build follows its Simulator build to reuse that job's
-# swift-syntax macro plugins. The core job verifies the shared Xcode version.
+# Pull requests run three jobs: core and two parts of the Debug tests. The
+# weekly set has three parts and the nightly set one. Scheduled and manual runs
+# add the Staging job, whose device build follows its Simulator build to reuse
+# that job's swift-syntax macro plugins. The account can run five macOS jobs at
+# a time, so a weekly run uses all of them.
+#
+# The core job uses the Xcode version that releases are built with. The tests
+# stay on Xcode 16.4 and iOS 18.5, so every pull request compiles with both.
+# Runs on main build from scratch and save the result. Pull requests start from
+# the last saved one. A manual run of a branch also builds from scratch.
 jobs:
   core:
     name: Core checks and device builds
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 
     steps:
       - name: Check out repository
@@ -64,16 +72,26 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/HealthComp-DerivedData/SourcePackages
-          key: spm-xcode16.4-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-xcode16.4-
+          key: spm-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-
+
+      # Xcode looks up each compile result by its exact inputs, so an old entry
+      # cannot change the build. It only saves time.
+      - name: Restore Release compile results
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: release-compile-${{ github.run_id }}
+          restore-keys: release-compile-
 
       - name: Verify Xcode and install XcodeGen
         run: |
           set -euo pipefail
           xcode_version="$(xcodebuild -version)"
           printf '%s\n' "$xcode_version"
-          if [[ "${xcode_version%%$'\n'*}" != "Xcode 16.4" ]]; then
-            printf 'Expected Xcode 16.4, got: %s\n' "${xcode_version%%$'\n'*}" >&2
+          if [[ "${xcode_version%%$'\n'*}" != "Xcode 26.6" ]]; then
+            printf 'Expected Xcode 26.6, got: %s\n' "${xcode_version%%$'\n'*}" >&2
             exit 1
           fi
           brew install ripgrep
@@ -172,12 +190,21 @@ jobs:
             -skipPackagePluginValidation \
             -xcconfig Configuration/CI.xcconfig \
             COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/CompilationCache" \
             SUPABASE_URL="$SUPABASE_URL" \
             SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
           bash scripts/verify-app-privacy-manifest.sh --app-bundle \
             "$RUNNER_TEMP/HealthComp-DerivedData/Build/Products/Release-iphoneos/HealthComp.app"
           bash scripts/verify-watch-embed.sh \
             "$RUNNER_TEMP/HealthComp-DerivedData/Build/Products/Release-iphoneos/HealthComp.app"
+
+      - name: Save Release compile results
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/CompilationCache
+          key: release-compile-${{ github.run_id }}
 
       - name: Verify source tree remains clean
         run: |
@@ -187,21 +214,49 @@ jobs:
           [[ -z "$(git status --porcelain --untracked-files=all)" ]]
 
   ios:
-    name: Debug tests
+    name: Debug tests (${{ matrix.part }})
     runs-on: macos-15
-    # The Sunday run executes about 250 UI tests one at a time.
-    timeout-minutes: 330
+    # Each part of the Sunday run executes about 80 UI tests one at a time, and
+    # some of them take 15 minutes.
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1/2", "2/2"]' || (github.event.schedule == '37 1 * * 0' || inputs.ui_tests == 'weekly') && '["1/3", "2/3", "3/3"]' || '["1/1"]') }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Name the saved build
+        id: saved
+        run: |
+          # A build fits only the runner image and the packages that made it.
+          echo "prefix=debug-build-$ImageVersion-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Configuration/CI.xcconfig') }}-" >> "$GITHUB_OUTPUT"
+          # Restored files have new inode numbers, which Xcode would otherwise
+          # treat as changed files.
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+
+      - name: Restore the last build of main
+        id: build
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/HealthComp-DerivedData
+          key: ${{ steps.saved.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.saved.outputs.prefix }}
+
+      - name: Keep the times of unchanged source files
+        if: ${{ steps.build.outputs.cache-matched-key != '' }}
+        run: python3 scripts/source-times.py restore "$RUNNER_TEMP/HealthComp-DerivedData/source-times.json"
+
       - name: Restore Swift package checkouts
+        if: ${{ steps.build.outputs.cache-matched-key == '' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/HealthComp-DerivedData/SourcePackages
-          key: spm-xcode16.4-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-xcode16.4-
+          key: spm-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-
 
       - name: Prepare pinned iOS Simulator
         timeout-minutes: 10
@@ -231,11 +286,11 @@ jobs:
           else
             ui_run="${UI_TESTS:-nightly}"
           fi
-          ui_tests=()
+          tests=()
           while IFS= read -r argument; do
-            ui_tests+=("$argument")
-          done < <(python3 scripts/select-ui-tests.py "$ui_run")
-          [[ "${#ui_tests[@]}" -gt 0 ]]
+            tests+=("$argument")
+          done < <(python3 scripts/select-ui-tests.py "$ui_run" --shard "${{ matrix.part }}")
+          [[ "${#tests[@]}" -gt 0 ]]
           xcodebuild test \
             -project HealthComp.xcodeproj \
             -scheme HealthComp \
@@ -243,8 +298,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$HEALTHCOMP_CI_SIMULATOR_ID" \
             -derivedDataPath "$RUNNER_TEMP/HealthComp-DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/HealthComp-AppTests.xcresult" \
-            -only-testing:HealthCompTests \
-            "${ui_tests[@]}" \
+            "${tests[@]}" \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -parallel-testing-enabled NO \
@@ -257,6 +311,17 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO \
             SUPABASE_URL="$SUPABASE_URL" \
             SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+
+      - name: Record source file times
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: python3 scripts/source-times.py save "$RUNNER_TEMP/HealthComp-DerivedData/source-times.json"
+
+      - name: Save this build for pull requests
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/HealthComp-DerivedData
+          key: ${{ steps.saved.outputs.prefix }}${{ github.run_id }}
 
       - name: List tests that needed a retry
         if: ${{ always() && steps.app_tests.outcome != 'skipped' }}
@@ -277,7 +342,7 @@ jobs:
         if: ${{ failure() && steps.app_tests.outcome == 'failure' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ios-app-test-failure-${{ github.run_attempt }}
+          name: ios-app-test-failure-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/HealthComp-AppTests.xcresult
           retention-days: 3
           if-no-files-found: warn
@@ -310,8 +375,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/HealthComp-DerivedData/SourcePackages
-          key: spm-xcode16.4-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: spm-xcode16.4-
+          key: spm-${{ hashFiles('HealthComp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-
 
       - name: Prepare pinned iOS Simulator
         timeout-minutes: 10

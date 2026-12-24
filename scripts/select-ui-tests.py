@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the UI tests a CI run executes and keep their list complete."""
+"""Select the app tests a CI run executes and keep the UI test list complete."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import sys
 
 
 SETS = ("pr", "nightly", "weekly")
+UNIT_TEST_SECONDS = 90
 CLASS = re.compile(r"\bclass\s+(\w+)\s*:")
 TEST = re.compile(r"^\s*(?:@\w+\s+)*func\s+(test\w+)\s*\(")
 
@@ -59,7 +60,7 @@ def problems(entries: list[Entry], source: set[str]) -> list[str]:
 def select(entries: list[Entry], run: str, shard: int = 1, shards: int = 1) -> list[str]:
     included = SETS[: SETS.index(run) + 1]
     chosen = [entry for entry in entries if entry.first_set in included]
-    loads = [0] * shards
+    loads = [UNIT_TEST_SECONDS] + [0] * (shards - 1)
     parts: list[list[str]] = [[] for _ in range(shards)]
     for entry in sorted(chosen, key=lambda entry: (-entry.seconds, entry.name)):
         lightest = loads.index(min(loads))
@@ -72,7 +73,7 @@ def main(arguments: list[str]) -> int:
     root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", choices=("check", *SETS))
-    parser.add_argument("--shard", default="1/1", help="one-based part of the run, such as 2/3")
+    parser.add_argument("--shard", default="1/1", help="part of the run, such as 2/3; the first part also runs the unit tests")
     options = parser.parse_args(arguments)
     entries = parse((root / "scripts/ui-tests.txt").read_text())
     if found := problems(entries, tests_in_source(root / "HealthCompUITests")):
@@ -83,6 +84,8 @@ def main(arguments: list[str]) -> int:
     shard, shards = map(int, options.shard.split("/"))
     if not 1 <= shard <= shards:
         parser.error("--shard must be between 1/N and N/N")
+    if shard == 1:
+        print("-only-testing:HealthCompTests")
     print(*(f"-only-testing:HealthCompUITests/{name}" for name in select(entries, options.run, shard, shards)), sep="\n")
     return 0
 
