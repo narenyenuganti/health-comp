@@ -107,6 +107,10 @@ jobs:
           set -euo pipefail
           schema_diff="$(mktemp "$RUNNER_TEMP/healthcomp-schema-diff.XXXXXX")"
 
+          # Linux also uses these ports for outgoing connections, and one of
+          # them can then block the database that the schema diff starts.
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
           # Starting on a new runner applies every migration and the seed.
           # The runner is discarded afterwards, so nothing is stopped.
           supabase start -x studio,imgproxy,logflare,vector,mailpit
