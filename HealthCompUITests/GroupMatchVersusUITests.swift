@@ -17,7 +17,7 @@ final class GroupMatchVersusUITests: XCTestCase {
         XCTAssertTrue(intro.waitForExistence(timeout: 8))
         XCTAssertEqual(
             intro.label,
-            "Four-Way. You, Sam, Priya, and Leo. Day 1 is Thursday. Most points after seven days wins."
+            "Four-Way. You, Sam, Priya, and Leo. Day 1 is Thursday. Most points wins."
         )
         shot(app, "VersusFFA")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -46,7 +46,7 @@ final class GroupMatchVersusUITests: XCTestCase {
         replay.tap()
         let intro = intro(app, "Four-Way. ")
         XCTAssertTrue(intro.waitForExistence(timeout: 5))
-        XCTAssertTrue(intro.label.hasSuffix("Day 4 of 7. Most points after seven days wins."), intro.label)
+        XCTAssertTrue(intro.label.hasSuffix("Day 4 of 7. Most points wins."), intro.label)
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {

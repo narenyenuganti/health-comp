@@ -17,8 +17,8 @@ final class GroupMatchResultUITests: XCTestCase {
         XCTAssertTrue(seal.waitForExistence(timeout: 8))
         seal.press(forDuration: 1.0)
         XCTAssertTrue(app.staticTexts["Judge Stand"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["UNANIMOUS DECISION"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["YOUR WINNER"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Unanimous decision"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["You won"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.groupElement("competition.judges.payoff").waitForExistence(timeout: 4))
         XCTAssertTrue(app.groupElement("competition.judges.reveal").waitForNonExistence(timeout: 8))
         XCTAssertEqual(app.groupElement("competition.group.result.title").label, "You won")
@@ -37,7 +37,7 @@ final class GroupMatchResultUITests: XCTestCase {
         XCTAssertEqual(app.groupElement("competition.group.result.title").label, "You won")
         XCTAssertEqual(
             app.groupElement("competition.group.result.summary").label,
-            "By 38 over Sam. You won 4 days."
+            "By 38 over Sam. 4 days won."
         )
         XCTAssertTrue(app.groupElement("competition.group.result.row.1").label.hasPrefix("1st, You"))
         XCTAssertTrue(app.groupElement("competition.group.result.row.4").label.hasPrefix("4th, Leo"))

@@ -5,28 +5,28 @@ struct GroupMatchInviteView: View {
     let match: GroupMatchPresentation
     let store: StoreOf<GroupMatchFeature>
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
     @State private var confirmsDecline = false
 
     var body: some View {
         GroupMatchPage {
-            Text("\(host) challenged you")
-                .themeLabel()
-                .textCase(.uppercase)
+            GroupMatchLineupStage(
+                match: match, title: host.isEmpty ? match.format.title : "\(host) challenged you", detail: detail
+            )
+            Text("Seven days. \(match.format.rule) Day 1 is the day after everyone accepts. Everyone in the match sees each other’s name, photo and daily rings.")
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
-            GroupMatchHeading(match.format.title, detail: detail)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
             CompetitionMetricTagStrip(metrics: match.metrics)
-            VStack(alignment: .leading, spacing: 16) {
-                GroupMatchLineupPanels(match: match, identifier: "competition.group.invite.seat", title: "WHO’S IN")
+            VStack(alignment: .leading, spacing: 12) {
+                GroupMatchLineupPanels(match: match, identifier: "competition.group.invite.seat", title: "Who’s in")
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("competition.group.invite.lineup")
-            Text("Everyone in the match sees each other’s name, photo and daily rings.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         } actions: {
             if let line = store.state.failureLine(
                 [.accept(match.id), .decline(match.id), .block(match.id)],
@@ -42,9 +42,6 @@ struct GroupMatchInviteView: View {
             .buttonStyle(PrimaryButtonStyle())
             .disabled(isAnswering)
             .accessibilityIdentifier("competition.group.invite.accept")
-            Button("Not Now") { dismiss() }
-                .buttonStyle(SecondaryButtonStyle())
-                .accessibilityIdentifier("competition.group.invite.not-now")
             Button(role: .destructive) {
                 confirmsDecline = true
             } label: {
@@ -88,12 +85,8 @@ struct GroupMatchInviteView: View {
     }
 
     private var detail: String {
-        let format = match.format == .doubles
-            ? "Seven days, two teams of two."
-            : "Seven days, every player for themselves."
-        let start = "Day 1 is the day after everyone accepts."
-        guard case let .pending(_, createdAt, expiresAt?) = match.lifecycle else { return "\(format) \(start)" }
+        guard case let .pending(_, createdAt, expiresAt?) = match.lifecycle else { return match.format.title }
         let moment = competitionMomentText(expiresAt, now: createdAt, locale: locale, timeZone: timeZone)
-        return "\(format) \(start) Answer by \(moment)."
+        return "\(match.format.title) · Answer by \(moment)"
     }
 }

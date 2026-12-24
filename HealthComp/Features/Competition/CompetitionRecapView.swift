@@ -68,6 +68,14 @@ func competitionRecapBeltText(_ belt: CompetitionRecapBelt, opponentName: String
     }
 }
 
+func competitionRecapBeltRowText(_ belt: CompetitionRecapBelt, opponentName: String) -> String {
+    switch belt {
+    case .youTook, .theyTook: competitionRecapBeltText(belt, opponentName: opponentName)
+    case .youDefended: "Kept the belt"
+    case .theyDefended: "\(opponentName) kept the belt"
+    }
+}
+
 func competitionRecap(
     _ competition: LocalCompetitionPresentation,
     belt: CompetitionRecapBelt?,
@@ -83,7 +91,7 @@ func competitionRecap(
     let digits = competitionFinalFractionDigits(userPoints: user, opponentPoints: opponent)
     let outcome = competitionResultOutcome(competition)
     let headline = switch outcome {
-    case .win: "Match won"
+    case .win: name.map { "Beat \($0)" } ?? "Match won"
     case .loss: "\(name ?? "They") won"
     case .tie: "All square"
     }
@@ -232,163 +240,145 @@ func competitionRecapHighlights(
     return Array(highlights.prefix(2))
 }
 
+struct CompetitionRecapPeople {
+    var owner: String
+    var opponent: String?
+    var opponentPhoto: UUID?
+    var isBot: Bool
+
+    init(_ competition: LocalCompetitionPresentation, hidesName: Bool) {
+        let hidden = hidesName || !competitionRecapAllowsNameChoice(competition)
+        owner = competition.ownerDisplayName
+        opponent = hidden ? nil : competition.opponentDisplayName
+        opponentPhoto = hidden ? nil : competition.opponentProfileID
+        isBot = competition.isPractice
+    }
+
+    func avatar(_ holder: CompetitionBeltHolder, size: CGFloat) -> PersonAvatar {
+        holder == .you
+            ? PersonAvatar(name: owner, size: size, isYou: true)
+            : PersonAvatar(name: opponent ?? "", photo: opponentPhoto, size: size, isBot: isBot)
+    }
+}
+
 struct CompetitionRecapCard: View {
     let recap: CompetitionRecap
+    let people: CompetitionRecapPeople
+    let outcome: CompetitionOutcome
     static let size = CGSize(width: 360, height: 450)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("HEALTHCOMP")
-                    .font(.system(size: 13, weight: .heavy).width(.condensed))
-                    .tracking(1.6)
-                    .foregroundStyle(Theme.ink)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                CompetitionRecapMark()
                 Spacer(minLength: 0)
                 if let week = recap.weekText {
                     Text(week)
-                        .textCase(.uppercase)
-                        .font(.system(size: 13, weight: .bold).width(.condensed))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
                 }
             }
-
-            Spacer(minLength: 12)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(recap.headline)
-                    .font(.score(size: 44))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                HStack(alignment: .lastTextBaseline, spacing: 16) {
-                    side(label: "You", points: recap.userPointsText, tint: Theme.you, alignment: .leading)
-                    Spacer(minLength: 0)
-                    side(label: recap.opponentLabel, points: recap.opponentPointsText, tint: Theme.ink, alignment: .trailing)
-                }
-                summary
-            }
-
-            if !recap.days.isEmpty {
-                Spacer(minLength: 12)
-                CompetitionWeekStrip(days: recap.days, currentDayOrdinal: nil)
-            }
-
-            if !recap.highlights.isEmpty {
-                Spacer(minLength: 12)
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(recap.highlights, id: \.title) { highlight in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Rectangle().fill(Theme.hairline).frame(height: 1)
-                            Text(highlight.title)
-                                .textCase(.uppercase)
-                                .font(.system(size: 11, weight: .bold).width(.condensed))
-                                .tracking(1.1)
-                                .foregroundStyle(Theme.secondary)
-                            Text(highlight.value)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(Theme.ink)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-
-            Spacer(minLength: 12)
-
-            VStack(alignment: .leading, spacing: 10) {
-                if recap.line != nil {
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 8) {
-                        beltLine(fits: true)
-                        Spacer(minLength: 8)
-                        domain
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        beltLine(fits: false)
-                        domain.frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
-            }
-        }
-        .padding(28)
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(Theme.ground)
-    }
-
-    private var domain: some View {
-        Text("healthcomp.app")
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.secondary)
-            .fixedSize()
-    }
-
-    @ViewBuilder
-    private func beltLine(fits: Bool) -> some View {
-        if let line = recap.line {
-            let text = line.text
-            let verb = line.isBelt
-                ? text.range(of: " took the belt") ?? text.range(of: "’s ", options: .backwards)
-                : nil
-            HStack(spacing: 8) {
-                if line.isBelt, let holder = line.holder {
-                    CompetitionBeltMark(holder: holder)
-                }
-                HStack(spacing: 0) {
-                    if fits || verb == nil {
-                        Text(text).lineLimit(fits ? 1 : 2).fixedSize(horizontal: fits, vertical: false)
-                    } else if let verb {
-                        Text(text[..<verb.lowerBound]).lineLimit(1)
-                        Text(text[verb.lowerBound...]).fixedSize()
-                    }
-                }
-                .font(.system(size: 15, weight: .semibold))
+            Spacer(minLength: 8)
+            portraits
+            Text(recap.headline)
+                .font(.score(size: 46))
                 .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .padding(.top, 10)
+            HStack(spacing: 12) {
+                Text(recap.userPointsText)
+                    .foregroundStyle(Theme.youFill)
+                SlantedBar()
+                    .fill(Theme.ink.opacity(0.28))
+                    .frame(width: 2, height: 24)
+                Text(recap.opponentPointsText)
+                    .foregroundStyle(Theme.ink)
             }
+            .font(.score(size: 36).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            if let summary {
+                Text(summary)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.top, 4)
+            }
+            Spacer(minLength: 8)
+            if recap.line?.isBelt == true {
+                CompetitionBeltArt()
+                    .frame(width: Self.size.width * 1.02)
+                    .frame(height: 110)
+            } else if !recap.days.isEmpty {
+                CompetitionWeekBars(days: recap.days, currentDayOrdinal: nil)
+                    .padding(.vertical, 10)
+            }
+            if let line = recap.line {
+                Text(line.text)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .padding(.top, 8)
+            }
+            Text("healthcomp.app")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.tertiary)
+                .padding(.top, 10)
         }
+        .padding(24)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .environment(\.colorScheme, .dark)
+        .background {
+            StageBackground(light: UnitPoint(x: 0.5, y: 0.3), strength: 0.4, radius: 250)
+        }
+        .clipped()
     }
 
-    private func side(
-        label: String,
-        points: String,
-        tint: Color,
-        alignment: HorizontalAlignment
-    ) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Text(label)
-                .textCase(.uppercase)
-                .font(.system(size: 13, weight: .bold).width(.condensed))
-                .tracking(1.2)
-                .foregroundStyle(tint)
-                .lineLimit(2)
-                .minimumScaleFactor(0.6)
-                .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
-            Text(points)
-                .font(.score(size: 60))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-        }
+    private var summary: String? {
+        let parts = [recap.marginText, recap.daysText].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     @ViewBuilder
-    private var summary: some View {
-        let margin = recap.marginText.map {
-            Text($0).bold().foregroundStyle(recap.marginIsYours ? Theme.you : Theme.ink)
+    private var portraits: some View {
+        if outcome == .tie {
+            HStack(spacing: -10) {
+                people.avatar(.you, size: 92)
+                people.avatar(.them, size: 86).cutsOut()
+            }
+            .compositingGroup()
+        } else {
+            let winner: CompetitionBeltHolder = outcome == .win ? .you : .them
+            ZStack {
+                people.avatar(winner == .you ? .them : .you, size: 64)
+                    .opacity(0.55)
+                    .offset(x: 78, y: 26)
+                people.avatar(winner, size: 116)
+                    .cutsOut()
+            }
+            .compositingGroup()
         }
-        let days = recap.daysText.map { Text($0).foregroundStyle(Theme.secondary) }
-        if margin != nil || days != nil {
-            let separator = margin != nil && days != nil
-                ? Text(" · ").foregroundStyle(Theme.tertiary)
-                : Text("")
-            ((margin ?? Text("")) + separator + (days ?? Text("")))
-                .font(.system(size: 15))
-                .lineLimit(2)
+    }
+}
+
+struct CompetitionRecapMark: View {
+    var body: some View {
+        HStack(spacing: 7) {
+            ZStack {
+                ForEach(0..<3, id: \.self) { bar in
+                    MarkPolygon(MarkPolygon.bars[bar]).fill(MarkPolygon.barColors[bar])
+                }
+                MarkPolygon(MarkPolygon.block).fill(Theme.ink)
+            }
+            .frame(width: 25, height: 20)
+            Text("HealthComp")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.ink)
         }
     }
 }
@@ -400,14 +390,18 @@ func competitionRecapStickerLine(_ recap: CompetitionRecap) -> String? {
 
 struct CompetitionRecapSticker: View {
     let recap: CompetitionRecap
+    let people: CompetitionRecapPeople
     static let size = CompetitionRecapCard.size
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .lastTextBaseline, spacing: 16) {
-                side(label: "You", points: recap.userPointsText, tint: Theme.you, alignment: .leading)
-                Spacer(minLength: 0)
-                side(label: recap.opponentLabel, points: recap.opponentPointsText, tint: Theme.ink, alignment: .trailing)
+        VStack(spacing: 18) {
+            HStack(alignment: .top, spacing: 0) {
+                side(.you, points: recap.userPointsText)
+                SlantedBar()
+                    .fill(Theme.ink.opacity(0.4))
+                    .frame(width: 2.5, height: 78)
+                    .padding(.top, 4)
+                side(.them, points: recap.opponentPointsText)
             }
             if let line = competitionLeadLine(recap.days, currentDayOrdinal: nil) {
                 CompetitionLeadLineView(
@@ -415,47 +409,39 @@ struct CompetitionRecapSticker: View {
                     days: recap.days,
                     currentDayOrdinal: nil,
                     opponentName: recap.opponentLabel,
-                    sideLabels: (you: "You ahead", them: "\(recap.opponentLabel) ahead")
+                    usesBothSides: true,
+                    height: 118
                 )
             }
             if let text = competitionRecapStickerLine(recap) {
-                HStack(spacing: 8) {
-                    if let line = recap.line, line.isBelt, let holder = line.holder {
-                        CompetitionBeltMark(holder: holder)
-                    }
-                    Text(text)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(recap.marginIsYours ? Theme.you : Theme.ink)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                }
+                Text(text)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
             }
         }
         .padding(28)
         .frame(width: Self.size.width, height: Self.size.height)
     }
 
-    private func side(
-        label: String,
-        points: String,
-        tint: Color,
-        alignment: HorizontalAlignment
-    ) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Text(label)
-                .textCase(.uppercase)
-                .font(.system(size: 13, weight: .bold).width(.condensed))
-                .tracking(1.2)
-                .foregroundStyle(tint)
+    private func side(_ holder: CompetitionBeltHolder, points: String) -> some View {
+        VStack(spacing: 0) {
+            people.avatar(holder, size: 84)
+            Text(holder == .you ? "You" : recap.opponentLabel)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .padding(.top, 8)
             Text(points)
-                .font(.score(size: 60))
-                .monospacedDigit()
-                .foregroundStyle(tint)
+                .font(.score(size: 54).monospacedDigit())
+                .foregroundStyle(holder == .you ? Theme.youFill : Theme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -528,19 +514,19 @@ func competitionPresentShareSheet(_ item: CompetitionRecapShareItem) {
 }
 
 @MainActor
-func competitionRecapImage(_ recap: CompetitionRecap) -> UIImage? {
-    competitionShareImage(CompetitionRecapCard(recap: recap))
-}
-
-@MainActor
-func competitionShareImage(_ card: some View) -> UIImage? {
-    competitionRender(card, size: CompetitionRecapCard.size, scheme: .light, isOpaque: true)
-}
-
-@MainActor
-func competitionRecapStickerImage(_ recap: CompetitionRecap, lightInk: Bool) -> UIImage? {
+func competitionShareImage(_ card: some View, photos: ProfilePhotoImages) -> UIImage? {
     competitionRender(
-        CompetitionRecapSticker(recap: recap),
+        card.environment(\.profilePhotos, photos),
+        size: CompetitionRecapCard.size, scheme: .light, isOpaque: true
+    )
+}
+
+@MainActor
+func competitionRecapStickerImage(
+    _ sticker: CompetitionRecapSticker, lightInk: Bool, photos: ProfilePhotoImages
+) -> UIImage? {
+    competitionRender(
+        sticker.environment(\.profilePhotos, photos),
         size: CompetitionRecapSticker.size,
         scheme: lightInk ? .dark : .light,
         isOpaque: false
@@ -578,8 +564,23 @@ struct CompetitionRecapSheet: View {
     @State private var lightInk = false
     @State private var copied = false
     @State private var renderFailed = false
+    @Environment(\.profilePhotos) private var photos
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
+
+    private var people: CompetitionRecapPeople {
+        CompetitionRecapPeople(competition, hidesName: hidesName)
+    }
+
+    private func card(_ recap: CompetitionRecap) -> CompetitionRecapCard {
+        CompetitionRecapCard(
+            recap: recap, people: people, outcome: competitionResultOutcome(competition)
+        )
+    }
+
+    private func sticker(_ recap: CompetitionRecap) -> CompetitionRecapSticker {
+        CompetitionRecapSticker(recap: recap, people: people)
+    }
 
     private var recap: CompetitionRecap {
         competitionRecap(
@@ -589,7 +590,8 @@ struct CompetitionRecapSheet: View {
 
     var body: some View {
         let recap = recap
-        CompetitionDrawer(title: "Share Result", detents: [.large]) {
+        let pinsButtons = !dynamicTypeSize.isAccessibilitySize
+        CompetitionDrawer(title: "Share result", detents: [.large]) {
             choice(
                 "Image", selection: $isSticker, off: "Card", on: "Sticker",
                 id: "competition.recap.kind"
@@ -609,14 +611,10 @@ struct CompetitionRecapSheet: View {
                     id: "competition.recap.name"
                 )
             }
-            buttons(recap)
-            if renderFailed {
-                Text("Couldn’t make the image.")
-                    .font(.callout)
-                    .foregroundStyle(Theme.secondary)
-                    .accessibilityIdentifier("competition.recap.error")
-                    .transition(Motion.appear)
-            }
+            if !pinsButtons { buttons(recap) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if pinsButtons { buttons(recap).pinnedFooter() }
         }
         .sensoryFeedback(.error, trigger: renderFailed) { _, failed in failed }
         .sensoryFeedback(.success, trigger: copied) { _, copied in copied }
@@ -624,20 +622,20 @@ struct CompetitionRecapSheet: View {
     }
 
     private func preview(_ recap: CompetitionRecap) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
         return Color.clear
             .aspectRatio(4 / 5, contentMode: .fit)
             .overlay {
                 GeometryReader { proxy in
                     ZStack(alignment: .topLeading) {
                         if isSticker {
-                            CompetitionRecapSticker(recap: recap)
+                            sticker(recap)
                                 .background { CompetitionStickerGround() }
                                 .environment(\.colorScheme, lightInk ? .dark : .light)
                                 .transition(Motion.appear)
                                 .zIndex(1)
                         } else {
-                            CompetitionRecapCard(recap: recap)
+                            card(recap)
                                 .environment(\.colorScheme, .light)
                                 .transition(Motion.appear)
                         }
@@ -653,7 +651,7 @@ struct CompetitionRecapSheet: View {
             .animation(Motion.fade, value: hidesName)
             .animation(Motion.fade, value: lightInk)
             .clipShape(shape)
-            .overlay { shape.strokeBorder(Theme.hairline, lineWidth: 1) }
+            .overlay { if isSticker { shape.strokeBorder(Theme.hairline, lineWidth: 1) } }
             .frame(maxWidth: 320)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
@@ -687,8 +685,8 @@ struct CompetitionRecapSheet: View {
 
     private func rendered(_ recap: CompetitionRecap) -> (image: UIImage, png: Data)? {
         let image = isSticker
-            ? competitionRecapStickerImage(recap, lightInk: lightInk)
-            : competitionRecapImage(recap)
+            ? competitionRecapStickerImage(sticker(recap), lightInk: lightInk, photos: photos)
+            : competitionShareImage(card(recap), photos: photos)
         guard let image, let png = image.pngData() else {
             renderFailed = true
             return nil
@@ -697,8 +695,21 @@ struct CompetitionRecapSheet: View {
         return (image, png)
     }
 
-    @ViewBuilder
     private func buttons(_ recap: CompetitionRecap) -> some View {
+        VStack(spacing: 10) {
+            actions(recap)
+            if renderFailed {
+                Text("Couldn’t make the image.")
+                    .font(.callout)
+                    .foregroundStyle(Theme.secondary)
+                    .accessibilityIdentifier("competition.recap.error")
+                    .transition(Motion.appear)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actions(_ recap: CompetitionRecap) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 10))
             : AnyLayout(HStackLayout(spacing: 10))
@@ -823,12 +834,8 @@ private func competitionRecapTally(
 private func competitionRecapTallyWords(_ tally: (won: Int, lost: Int, tied: Int)) -> String {
     [(tally.won, "won"), (tally.lost, "lost"), (tally.tied, "tied")]
         .filter { $0.0 > 0 }
-        .map { "\($0.1) \($0.0)" }
+        .map { "\($0.0) \($0.1)" }
         .joined(separator: ", ")
-}
-
-private func competitionSentenceCase(_ text: String) -> String {
-    text.prefix(1).uppercased() + text.dropFirst()
 }
 
 func competitionRecapSummaryLine(
@@ -948,9 +955,7 @@ func competitionRecapCards(
         kind: .record,
         label: "Your record",
         value: .record(won: tally.won, lost: tally.lost, tied: tally.tied),
-        detail: competitionSentenceCase(competitionRecapTallyWords(tally))
-            + " across \(competitionWeeksText(weeks.count))"
-            + (rivals.count > 1 ? ", \(rivalCount)" : ""),
+        detail: "Across \(competitionWeeksText(weeks.count))" + (rivals.count > 1 ? ", \(rivalCount)" : ""),
         rows: weeks.suffix(5).map(weekRow)
     ))
 
@@ -969,7 +974,7 @@ func competitionRecapCards(
         events.append(event)
         beltRows.append(Card.Row(
             title: range(week),
-            detail: competitionRecapBeltText(belt, opponentName: week.opponentDisplayName),
+            detail: competitionRecapBeltRowText(belt, opponentName: week.opponentDisplayName),
             side: belt.isYours ? .you : .them,
             link: .week(week.id)
         ))
@@ -981,13 +986,10 @@ func competitionRecapCards(
     if took + defended + lost > 0 {
         cards.append(Card(
             kind: .belt,
-            label: "Belt moves",
-            value: .text(String(took + defended + lost), side: took + defended > 0 ? .you : .them),
-            detail: competitionSentenceCase(
-                [(took, "took"), (defended, "defended"), (lost, "lost")]
-                    .filter { $0.0 > 0 }
-                    .map { "\($0.1) \($0.0)" }
-                    .joined(separator: ", ")
+            label: "Title matches",
+            value: .text(String(beltRows.count), side: took + defended > 0 ? .you : .them),
+            detail: competitionRecapTallyWords(
+                (won: took + defended, lost: beltRows.count - took - defended, tied: 0)
             ),
             rows: Array(beltRows.suffix(5))
         ))
@@ -1039,8 +1041,8 @@ func competitionRecapCards(
                 ? .record(won: tally.won, lost: tally.lost, tied: tally.tied)
                 : .text(closest.name, side: nil),
             detail: hidden(closest.name)
-                ? competitionSentenceCase(apart)
-                : "\(competitionSentenceCase(competitionRecapTallyWords(tally))) · \(apart)",
+                ? apart
+                : "\(competitionRecapTallyWords(tally)) · \(apart)",
             rows: [personRow(closest)]
         ))
     }
@@ -1063,62 +1065,128 @@ func competitionClosedRings(_ day: LocalCompetitionDayPresentation) -> [Bool]? {
 private func competitionRecapValueText(_ value: CompetitionRecapPeriodCard.Value) -> Text {
     switch value {
     case let .text(text, side):
-        return Text(text).foregroundStyle(side == .you ? Theme.you : side == .even ? Theme.secondary : Theme.ink)
+        return Text(text).foregroundStyle(side == .you ? Theme.youFill : Theme.ink)
     case let .record(won, lost, tied):
-        let dash = Text("–").fontWeight(.light).foregroundStyle(Theme.faint)
-        let wonText = Text(String(won)).foregroundStyle(Theme.you)
-        let lostText = Text(String(lost)).foregroundStyle(Theme.ink)
-        if tied > 0 {
-            let tiedText = Text(String(tied)).foregroundStyle(Theme.secondary)
-            return Text("\(wonText)\(dash)\(lostText)\(dash)\(tiedText)")
-        }
-        return Text("\(wonText)\(dash)\(lostText)")
+        return competitionRecordText(wins: won, losses: lost, ties: tied)
     }
+}
+
+private struct TrimmedLine: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let line = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: line.width, height: line.height * 0.72)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: bounds.width, height: nil)
+        )
+    }
+}
+
+private struct CompetitionRecapArt: View {
+    let card: CompetitionRecapPeriodCard
+    let weeks: [LocalCompetitionPresentation]
+    var hidesNames = false
+
+    var body: some View {
+        switch card.kind {
+        case .weeks:
+            HStack(spacing: -20) {
+                ForEach(rivals.prefix(4), id: \.opponentIdentity) { avatar($0, size: 92).cutsOut(4) }
+            }
+            .compositingGroup()
+        case .belt:
+            CompetitionBeltArt(glints: true)
+                .padding(.horizontal, -20)
+                .frame(maxHeight: 150)
+        case .record, .bestDay:
+            if let week = weeks.first {
+                PersonAvatar(name: week.ownerDisplayName, size: 112, isYou: true)
+            }
+        case .rings:
+            HStack(spacing: 7) {
+                ForEach([Theme.ringMove, Theme.ringExercise, Theme.ringStand], id: \.self) { color in
+                    SlantedBar().fill(color).frame(width: 40, height: 40)
+                }
+            }
+            .padding(.horizontal, 6)
+        case .rival:
+            if let week = rival {
+                HStack(spacing: 16) {
+                    PersonAvatar(name: week.ownerDisplayName, size: 98, isYou: true)
+                    SlantedBar().fill(Theme.ink.opacity(0.28)).frame(width: 2.5, height: 84)
+                    avatar(week, size: 92)
+                }
+            }
+        }
+    }
+
+    private var rivals: [LocalCompetitionPresentation] {
+        var seen = Set<String>()
+        return weeks.reversed().filter { seen.insert($0.opponentIdentity).inserted }
+    }
+
+    private var rival: LocalCompetitionPresentation? {
+        guard case let .person(identity) = card.rows.first?.link else { return nil }
+        return weeks.last { $0.opponentIdentity == identity }
+    }
+
+    private func avatar(_ week: LocalCompetitionPresentation, size: CGFloat) -> some View {
+        PersonAvatar(
+            name: hidesNames ? "" : week.opponentDisplayName,
+            photo: hidesNames ? nil : week.opponentProfileID,
+            size: size
+        )
+    }
+
 }
 
 struct CompetitionRecapPeriodShareCard: View {
     let title: String
     let card: CompetitionRecapPeriodCard
+    let weeks: [LocalCompetitionPresentation]
+    let hidesNames: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("HEALTHCOMP")
-                    .font(.system(size: 13, weight: .heavy).width(.condensed))
-                    .tracking(1.6)
-                    .foregroundStyle(Theme.ink)
+            HStack(spacing: 12) {
+                CompetitionRecapMark()
                 Spacer(minLength: 0)
                 Text(title)
-                    .textCase(.uppercase)
-                    .font(.system(size: 13, weight: .bold).width(.condensed))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
-            VStack(alignment: .leading, spacing: 8) {
+            CompetitionRecapArt(card: card, weeks: weeks, hidesNames: hidesNames)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(card.label)
-                    .textCase(.uppercase)
-                    .font(.system(size: 13, weight: .bold).width(.condensed))
-                    .tracking(1.2)
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.secondary)
-                competitionRecapValueText(card.value)
-                    .font(.score(size: 120))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
+                TrimmedLine {
+                    competitionRecapValueText(card.value)
+                        .font(.score(size: 112))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                }
                 Text(card.detail)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(3)
                     .minimumScaleFactor(0.7)
+                if card.kind == .record {
+                    CompetitionFormStrip(outcomes: weeks.compactMap(\.terminalResult?.outcome), opponentName: "")
+                        .padding(.top, 14)
+                }
             }
+            .padding(.top, 20)
             Spacer(minLength: 12)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
             Text("healthcomp.app")
                 .font(.system(size: 12))
-                .foregroundStyle(Theme.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.top, 10)
+                .foregroundStyle(Theme.tertiary)
         }
         .padding(28)
         .frame(
@@ -1126,7 +1194,11 @@ struct CompetitionRecapPeriodShareCard: View {
             height: CompetitionRecapCard.size.height,
             alignment: .topLeading
         )
-        .background(Theme.ground)
+        .environment(\.colorScheme, .dark)
+        .background {
+            StageBackground(light: UnitPoint(x: 0.3, y: 0.3), strength: 0.36, radius: 250)
+        }
+        .clipped()
     }
 }
 
@@ -1139,10 +1211,16 @@ struct CompetitionRecapDeck: View {
     @AppStorage("healthcomp.recapHidesName") private var hidesName = false
     @State private var shown = CompetitionRecapPeriodCard.Kind.weeks
     @State private var renderFailed = false
+    @Environment(\.profilePhotos) private var photos
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .largeTitle) private var valueSize: CGFloat = 148
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var valueSize: CGFloat = 96
+
+    private var weeks: [LocalCompetitionPresentation] {
+        competitionRecapWeeks(publication.dashboard.competitions, in: period)
+    }
 
     var body: some View {
         let cards = competitionRecapCards(
@@ -1164,13 +1242,14 @@ struct CompetitionRecapDeck: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Card \(index + 1) of \(cards.count)")
             HStack(spacing: 12) {
-                Text(period.headline(locale: locale).uppercased())
-                    .themeLabel()
+                Text(period.headline(locale: locale))
+                    .font(.headline)
                     .foregroundStyle(Theme.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 CompetitionDrawerCloseButton { dismiss() }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             if cards.isEmpty {
                 Text("Finished matches appear here.")
                     .font(.subheadline)
@@ -1179,14 +1258,28 @@ struct CompetitionRecapDeck: View {
             } else {
                 TabView(selection: $shown) {
                     ForEach(cards) { card in
-                        ScrollView {
-                            page(card)
+                        GeometryReader { proxy in
+                            ScrollView {
+                                page(card, isShown: card.kind == shown || reduceMotion)
+                                    .padding(.horizontal, 20)
+                                    .frame(minHeight: proxy.size.height, alignment: .top)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { location in
+                                        turn(location.x < proxy.size.width / 3 ? -1 : 1, in: cards)
+                                    }
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
                         }
-                        .scrollBounceBehavior(.basedOnSize)
                         .tag(card.kind)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 28)
+                        .allowsHitTesting(false)
+                }
+                .padding(.horizontal, -20)
                 share(cards[index])
                 if renderFailed {
                     Text("Couldn’t make the image.")
@@ -1196,41 +1289,69 @@ struct CompetitionRecapDeck: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
         .padding(.top, 12)
-        .padding(.bottom, 8)
-        .background(Theme.ground)
+        .bottomRoom()
+        .background {
+            StageBackground(
+                light: UnitPoint(x: cards.indices.contains(index) && cards[index].kind == .belt ? 0.5 : 0.2, y: 0.26),
+                strength: 0.36,
+                radius: 340,
+                base: .black
+            )
+            .ignoresSafeArea()
+        }
+        .environment(\.colorScheme, .dark)
         .sensoryFeedback(.error, trigger: renderFailed) { _, failed in failed }
         .onChange(of: shown) { renderFailed = false }
         .accessibilityIdentifier("competition.recap.deck")
     }
 
-    private func page(_ card: CompetitionRecapPeriodCard) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(card.label.uppercased())
-                    .themeLabel()
+    private func turn(_ step: Int, in cards: [CompetitionRecapPeriodCard]) {
+        guard let index = cards.firstIndex(where: { $0.kind == shown }),
+              cards.indices.contains(index + step)
+        else { return }
+        withAnimation(reduceMotion ? nil : Motion.settle) { shown = cards[index + step].kind }
+    }
+
+    private func page(_ card: CompetitionRecapPeriodCard, isShown: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            CompetitionRecapArt(card: card, weeks: weeks)
+                .frame(height: 150, alignment: .bottomLeading)
+                .scaleEffect(isShown ? 1 : 0.8, anchor: .bottomLeading)
+                .animation(reduceMotion ? nil : Motion.pop, value: isShown)
+                .padding(.top, 20)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.label)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.secondary)
-                competitionRecapValueText(card.value)
-                    .font(.score(size: min(valueSize, 180)))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
+                TrimmedLine {
+                    competitionRecapValueText(card.value)
+                        .font(.score(size: min(valueSize, 170)))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                }
+                .offset(y: isShown ? 0 : 18)
+                .animation(reduceMotion ? nil : Motion.pop, value: isShown)
                 Text(card.detail)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 56)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(card.accessibilityText)
             .accessibilityIdentifier("competition.recap.\(card.kind.rawValue)")
+
+            if card.kind == .record {
+                CompetitionFormStrip(outcomes: weeks.compactMap(\.terminalResult?.outcome), opponentName: "")
+                    .accessibilityHidden(true)
+            }
 
             if !card.rows.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(card.rows.enumerated()), id: \.offset) { item, row in
                         if item > 0 {
-                            CompetitionRowDivider(inset: 16)
+                            CompetitionRowDivider()
                         }
                         Button { open(row.link) } label: { rowLabel(row) }
                             .buttonStyle(CompetitionRowButtonStyle())
@@ -1242,40 +1363,55 @@ struct CompetitionRecapDeck: View {
                     }
                 }
                 .themePanel()
-                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 12)
     }
 
     private func rowLabel(_ row: CompetitionRecapPeriodCard.Row) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        return HStack(spacing: 12) {
-            if let side = row.side {
-                SlantedBar()
-                    .fill(side == .you ? Theme.youFill : side == .them ? Theme.ink : Theme.tertiary)
-                    .frame(width: 26, height: 16)
-            }
+        return HStack(spacing: 14) {
+            rowAvatar(row)
             layout {
                 Text(row.title)
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(Theme.ink)
                 if !dynamicTypeSize.isAccessibilitySize {
                     Spacer(minLength: 8)
                 }
                 Text(row.detail)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(row.side == .you ? Theme.you : Theme.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             DisclosureChevron()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.horizontal, Theme.cardInset)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func rowAvatar(_ row: CompetitionRecapPeriodCard.Row) -> some View {
+        switch row.link {
+        case let .person(identity):
+            if let week = weeks.last(where: { $0.opponentIdentity == identity }) {
+                PersonAvatar(name: week.opponentDisplayName, photo: week.opponentProfileID, size: 46)
+            }
+        case let .week(id):
+            if let week = weeks.first(where: { $0.id == id }) {
+                CompetitionWinnerAvatar(
+                    competition: week, outcome: competitionResultOutcome(week), size: 46
+                )
+            }
+        }
     }
 
     private func share(_ card: CompetitionRecapPeriodCard) -> some View {
@@ -1288,7 +1424,13 @@ struct CompetitionRecapDeck: View {
                 locale: locale
             ).first { $0.kind == card.kind } ?? card
             guard let image = competitionShareImage(
-                CompetitionRecapPeriodShareCard(title: period.title(locale: locale), card: shared)
+                CompetitionRecapPeriodShareCard(
+                    title: period.title(locale: locale),
+                    card: shared,
+                    weeks: weeks,
+                    hidesNames: hidesName
+                ),
+                photos: photos
             ),
                   let png = image.pngData()
             else {
@@ -1332,25 +1474,52 @@ struct CompetitionRecapRow: View {
     var isPanel = false
     let open: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        let weeks = competitionRecapWeeks(competitions, in: period)
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 14))
         Button(action: open) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.headline)
                         .foregroundStyle(Theme.ink)
-                    Text(competitionRecapSummaryLine(competitions, period: period))
+                    DotText(competitionRecapSummaryLine(competitions, period: period))
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                 }
-                Spacer(minLength: 8)
+                if !isStacked { Spacer(minLength: 8) }
+                CompetitionOutcomeBars(outcomes: weeks.compactMap(\.terminalResult?.outcome))
                 DisclosureChevron()
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(isPanel ? Theme.panel : .clear, in: RoundedRectangle(cornerRadius: 20))
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, Theme.cardInset)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+            .background(isPanel ? Theme.panel : .clear, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .accessibilityHint(period.month == nil ? "Opens your year" : "Opens your month")
+    }
+}
+
+struct CompetitionOutcomeBars: View {
+    let outcomes: [CompetitionOutcome]
+    var width: CGFloat = 7
+    var height: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(outcomes.suffix(7).enumerated()), id: \.offset) { _, outcome in
+                SlantedBar()
+                    .fill(outcome == .win ? Theme.youFill : outcome == .loss ? Theme.ink : Theme.tertiary)
+                    .frame(width: width, height: height)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

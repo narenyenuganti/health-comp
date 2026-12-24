@@ -1,4 +1,4 @@
--- Callable catalogue for build 1.0.12 (12).
+-- Callable catalogue for build 1.0.13 (13).
 begin;
 
 set local role postgres;

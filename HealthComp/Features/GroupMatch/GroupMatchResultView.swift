@@ -5,53 +5,55 @@ struct GroupMatchResultView: View {
     let match: GroupMatchPresentation
     let createNewMatch: () -> Void
 
-    @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 56
-    @ScaledMetric(relativeTo: .title) private var scoreSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .largeTitle) private var teamScoreSize: CGFloat = 52
-    @ScaledMetric(relativeTo: .headline) private var avatarSize: CGFloat = 32
-    @ScaledMetric(relativeTo: .largeTitle) private var podiumNumberSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 60
+    @State private var seats = PortraitSeats()
+    @State private var isScrolled = false
+    @State private var isTitlePast = false
+    @State private var isShown = false
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 12) {
                 hero
-                if match.format == .doubles {
-                    teams
-                    if hasCarry {
-                        SectionLabel("WHO CARRIED")
-                        carried
+                VStack(spacing: 12) {
+                    if match.format == .doubles {
+                        teams
+                        if hasCarry { carried }
+                    } else {
+                        places
                     }
-                } else if dynamicTypeSize.isAccessibilitySize || tieCrossesPodium {
-                    places(rows)
-                } else {
-                    podium
-                    if rows.count > 3 { places(Array(rows.dropFirst(3))) }
                 }
+                .verdictBeat(2, shown: isShown)
+                .padding(.top, 16)
                 if dynamicTypeSize.isAccessibilitySize { rematchButton }
             }
-            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: 560)
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.bottom, 18)
             .frame(maxWidth: .infinity)
+            .reportsScroll($isScrolled)
         }
+        .blackPageEdge(isScrolled: isScrolled)
         .background(Theme.ground)
         .safeAreaInset(edge: .bottom) {
             if !dynamicTypeSize.isAccessibilitySize {
                 rematchButton
                     .frame(maxWidth: 560)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.ground)
+                    .verdictBeat(3, shown: isShown)
+                    .allowsHitTesting(isShown)
+                    .pinnedFooter()
             }
         }
+        .environment(\.colorScheme, .dark)
+        .blackPageBar()
+        .navigationTitle(match.format.title)
         .navigationBarTitleDisplayMode(.inline)
+        .barTitle(title, isShown: isTitlePast, isOnBlack: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("competition.group.result")
-        .competitionGroupJudges(match)
+        .competitionGroupJudges(match, seats: seats) { isShown = true }
     }
 
     private var rematchButton: some View {
@@ -72,31 +74,88 @@ struct GroupMatchResultView: View {
 
     private var isTiedFirst: Bool { isTied && viewerRow?.place == 1 }
 
-    private var tieCrossesPodium: Bool {
-        rows.count > 3 && rows[2].place == rows[3].place
-    }
-
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Final · \(match.format.title)")
-                .textCase(.uppercase)
-                .themeLabel()
-                .foregroundStyle(Theme.secondary)
-                .padding(.bottom, 10)
+        VStack(spacing: 0) {
+            portraits
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    seats.frames[PortraitSeats.hero] = frame
+                }
+                .padding(.top, 14)
             Text(title)
-                .textCase(.uppercase)
                 .font(.score(size: headlineSize))
-                .foregroundStyle(titleColor)
+                .foregroundStyle(Theme.ink)
                 .lineLimit(2)
                 .minimumScaleFactor(0.5)
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("competition.group.result.title")
-            summary
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("competition.group.result.summary")
+                .reportsPassingBar($isTitlePast)
+                .padding(.top, 18)
+            VStack(spacing: 4) {
+                summary
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("competition.group.result.summary")
+                Text(match.format.title)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+            }
+            .verdictBeat(1, shown: isShown)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            WinnerLight()
+                .offset(y: -250)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var portraits: some View {
+        let first = rows.filter { $0.place == 1 }
+        let rest = Array(rows.filter { $0.place > 1 }.prefix(2))
+        if match.format == .doubles {
+            if first.count > 1 {
+                HStack(spacing: 18) {
+                    ForEach(first) { GroupMatchPair(match: match, subject: $0.subject, size: 74).compositingGroup() }
+                }
+            } else if let winners = first.first {
+                ZStack {
+                    let losers = rest.first.map { match.members(of: $0.subject) } ?? []
+                    ForEach(Array(losers.enumerated()), id: \.element.id) { side, seat in
+                        PersonAvatar(
+                            name: seat.name, photo: seat.profileID, size: 62,
+                            isYou: seat.id == match.viewerSeatID, isBot: seat.isBot
+                        )
+                        .opacity(0.5)
+                        .offset(x: side == 0 ? -132 : 132, y: 40)
+                    }
+                    GroupMatchPair(match: match, subject: winners.subject, size: 116)
+                }
+                .compositingGroup()
+                .frame(height: 136)
+            }
+        } else {
+            HStack(alignment: .bottom, spacing: -10) {
+                if first.count == 1, let second = rest.first { portrait(second, size: 82).opacity(0.7) }
+                ForEach(first) { portrait($0, size: first.count == 1 ? 142 : 104).zIndex(1) }
+                if first.count == 1, rest.count > 1 { portrait(rest[1], size: 82).opacity(0.7) }
+            }
+            .compositingGroup()
+        }
+    }
+
+    @ViewBuilder
+    private func portrait(_ row: GroupMatchStandingRow, size: CGFloat) -> some View {
+        if let seat = seat(row) {
+            PersonAvatar(
+                name: seat.name, photo: seat.profileID, size: size,
+                isYou: seat.id == match.viewerSeatID, isBot: seat.isBot
+            )
+            .cutsOut(4, isBot: seat.isBot)
+            .accessibilityHidden(true)
         }
     }
 
@@ -106,10 +165,6 @@ struct GroupMatchResultView: View {
         if isTied { return team ? "Tied" : "Tied for \(GroupMatchPresentation.placeText(viewerRow.place))" }
         if viewerRow.place == 1 { return team ? "Your team won" : "You won" }
         return team ? "Your team lost" : "You finished \(GroupMatchPresentation.placeText(viewerRow.place))"
-    }
-
-    private var titleColor: Color {
-        isTied ? Theme.secondary : viewerRow?.place == 1 ? Theme.you : Theme.ink
     }
 
     private var summary: Text {
@@ -124,14 +179,13 @@ struct GroupMatchResultView: View {
                 : Text("You and \(names) finished on \(points(viewerRow.centipoints)).")
         } else if viewerRow.place == 1, let second = rows.first(where: { $0.place > 1 }) {
             let margin = Text(GroupMatchPresentation.pointsText(viewerRow.centipoints - second.centipoints))
-                .foregroundStyle(Theme.you)
-                .bold()
+                .foregroundStyle(Theme.youFill)
             lead = isDoubles
                 ? Text("By \(margin).")
                 : Text("By \(margin) over \(match.name(of: second.subject)).")
         } else if let above = rows.last(where: { $0.place < viewerRow.place }) {
             let ahead = rows.filter { $0.place == above.place }.map { match.name(of: $0.subject) }
-            let gap = Text(GroupMatchPresentation.pointsText(above.centipoints - viewerRow.centipoints)).bold()
+            let gap = Text(GroupMatchPresentation.pointsText(above.centipoints - viewerRow.centipoints))
             lead = isDoubles
                 ? Text("By \(gap).")
                 : Text("\(gap) behind \(ahead.formatted(.list(type: .and))).")
@@ -139,8 +193,8 @@ struct GroupMatchResultView: View {
             lead = Text("")
         }
         guard let daysWon = match.frozenDaysWon(by: match.viewerSubject), daysWon > 0 else { return lead }
-        let who = isDoubles ? "Your team" : "You"
-        return Text("\(lead) \(who) won \(daysWon == 1 ? "1 day" : "\(daysWon) days").")
+        let days = daysWon == 1 ? "1 day" : daysWon == 7 ? "All 7 days" : "\(daysWon) days"
+        return Text("\(lead) \(days) won.")
     }
 
     private var fractionDigits: Int {
@@ -165,87 +219,51 @@ struct GroupMatchResultView: View {
         return match.seats.first { $0.id == id }
     }
 
-    private var podium: some View {
-        let top = Array(rows.prefix(3).enumerated())
-        let order = [1, 0, 2].compactMap { index in top.first { $0.offset == index } }
-        return HStack(alignment: .bottom, spacing: 8) {
-            ForEach(order, id: \.element.id) { index, row in
-                if let seat = seat(row) {
-                    podiumColumn(row, seat: seat, index: index)
-                }
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    private func podiumColumn(_ row: GroupMatchStandingRow, seat: GroupMatchSeat, index: Int) -> some View {
-        let isYou = seat.id == match.viewerSeatID
-        let height: CGFloat = switch row.place {
-        case 1: 160
-        case 2: 110
-        default: 76
-        }
-        return VStack(spacing: 6) {
-            PersonAvatar(name: seat.name, photo: seat.profileID, size: avatarSize, isYou: isYou, isBot: seat.isBot)
-            Text(isYou ? "You" : seat.name)
-                .fontWeight(isYou ? .bold : .regular)
-                .foregroundStyle(isYou ? Theme.you : Theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(points(row.centipoints))
-                .font(.score(size: scoreSize).monospacedDigit())
-                .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            Text("\(row.place)")
-                .font(.score(size: podiumNumberSize))
-                .foregroundStyle(isYou ? Theme.onYouFill : Theme.onInk)
-                .padding(.top, 12)
-                .frame(maxWidth: .infinity, minHeight: height, alignment: .top)
-                .background(
-                    isYou ? Theme.youFill : row.place >= 3 ? Theme.tertiary : Theme.ink,
-                    in: UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12)
-                )
-                .padding(.top, 4)
-        }
-        .frame(maxWidth: .infinity)
-        .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(placeLabel(row, seat: seat))
-        .modifier(CompetitionProfileAction(route: match.profileRoute(seat), name: seat.name))
-        .accessibilityIdentifier("competition.group.result.row.\(index + 1)")
-    }
-
-    private func places(_ shown: [GroupMatchStandingRow]) -> some View {
+    private var places: some View {
         VStack(spacing: 0) {
-            ForEach(shown) { row in
-                if let seat = seat(row), let index = rows.firstIndex(of: row) {
-                    if row != shown.first { Rectangle().fill(Theme.hairline).frame(height: 1) }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if let seat = seat(row) {
+                    if index > 0 { CompetitionRowDivider(inset: 112) }
                     placeRow(row, seat: seat, index: index)
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
         .themePanel()
     }
 
     private func placeRow(_ row: GroupMatchStandingRow, seat: GroupMatchSeat, index: Int) -> some View {
         let isYou = seat.id == match.viewerSeatID
-        let color = isYou ? Theme.you : Theme.ink
-        return HStack(spacing: 12) {
-            Text("\(row.place)")
-                .font(.score(size: scoreSize))
-                .foregroundStyle(color)
-            PersonAvatar(name: seat.name, photo: seat.profileID, size: avatarSize, isYou: isYou, isBot: seat.isBot)
-            Text(isYou ? "You" : seat.name)
-                .fontWeight(isYou ? .bold : .regular)
-                .foregroundStyle(color)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            HStack(spacing: 14) {
+                Text("\(row.place)")
+                    .font(.score(.title))
+                    .foregroundStyle(isYou ? Theme.youFill : Theme.secondary)
+                    .frame(minWidth: 18, alignment: .leading)
+                PersonAvatar(
+                    name: seat.name,
+                    photo: seat.profileID,
+                    size: isYou ? PersonAvatar.size(aroundPicture: 40) : 40,
+                    isYou: isYou,
+                    isBot: seat.isBot
+                )
+                .frame(width: PersonAvatar.size(aroundPicture: 40))
+                GroupMatchSeatName(match: match, seat: seat)
+            }
+            if !isStacked { Spacer(minLength: 8) }
             Text(points(row.centipoints))
-                .font(.score(size: scoreSize).monospacedDigit())
-                .foregroundStyle(color)
+                .font(.score(.title))
+                .foregroundStyle(isYou ? Theme.youFill : Theme.ink)
                 .fixedSize()
         }
-        .padding(.vertical, 10)
-        .frame(minHeight: 56)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .contentShape(Rectangle())
         .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(placeLabel(row, seat: seat))
@@ -274,101 +292,70 @@ struct GroupMatchResultView: View {
 
     private var teams: some View {
         let theirs = viewerTeam == 1 ? 2 : 1
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .bottom) {
-                teamTotal(viewerTeam, alignment: .leading)
-                Spacer(minLength: 12)
-                teamTotal(theirs, alignment: .trailing)
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        return layout {
+            teamTotal(viewerTeam)
+            if !isStacked {
+                SlantedBar()
+                    .fill(Theme.ink.opacity(0.24))
+                    .frame(width: 2.5, height: 58)
+                    .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                teamTotal(viewerTeam, alignment: .leading)
-                teamTotal(theirs, alignment: .leading)
-            }
+            teamTotal(theirs)
         }
+        .padding(20)
+        .themePanel()
     }
 
-    private func teamTotal(_ team: Int, alignment: HorizontalAlignment) -> some View {
+    private func teamTotal(_ team: Int) -> some View {
         let isYours = team == viewerTeam
         let row = teamRow(team)
-        return VStack(alignment: alignment, spacing: 6) {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        return VStack(alignment: isStacked ? .leading : .center, spacing: 0) {
             Text(match.name(of: .team(team)))
-                .textCase(.uppercase)
-                .themeLabel()
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
             Text(points(row?.centipoints ?? 0))
-                .font(.score(size: teamScoreSize).monospacedDigit())
+                .font(.score(.largeTitle))
+                .foregroundStyle(isYours ? Theme.youFill : Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
-        .foregroundStyle(isYours ? Theme.you : Theme.ink)
+        .frame(maxWidth: .infinity, alignment: isStacked ? .leading : .center)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([
             row.map { GroupMatchPresentation.placeText($0.place) },
             isYours ? "Your team" : nil,
-            match.seats.filter { $0.team == team }
-                .sorted { ($0.id == match.viewerSeatID ? 0 : $0.number) < ($1.id == match.viewerSeatID ? 0 : $1.number) }
-                .map(spokenName)
-                .formatted(.list(type: .and)),
+            match.members(of: .team(team)).map(spokenName).formatted(.list(type: .and)),
             spoken(row?.centipoints ?? 0),
         ].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("competition.group.result.team.\(isYours ? "yours" : "theirs")")
     }
 
     private var carried: some View {
-        let theirs = viewerTeam == 1 ? 2 : 1
-        return VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 20) {
+            SectionLabel("Who carried")
             carry(viewerTeam)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-            carry(theirs)
+            carry(viewerTeam == 1 ? 2 : 1)
         }
-        .padding(16)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .themePanel()
     }
 
     private func carry(_ team: Int) -> some View {
-        let isYours = team == viewerTeam
-        let members = match.seats.filter { $0.team == team }.sorted { lhs, rhs in
-            if isYours { return lhs.id == match.viewerSeatID }
-            return (total(lhs), -lhs.number) > (total(rhs), -rhs.number)
-        }
-        let share = members.first.flatMap { match.frozenCarryPercent(seatID: $0.id) }
-        return VStack(spacing: 10) {
-            GeometryReader { proxy in
-                let width = proxy.size.width - 3
-                HStack(spacing: 3) {
-                    if members.count == 2, let share {
-                        let first = width * CGFloat(share) / 100
-                        segment(members[0], isYours: isYours, isLead: true).frame(width: first)
-                        segment(members[1], isYours: isYours, isLead: false).frame(width: width - first)
-                    } else {
-                        Capsule().fill(Theme.hairline)
-                    }
-                }
-            }
-            .frame(height: 14)
-            .accessibilityHidden(true)
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    if members.count == 2 {
-                        legend(members[0], share: share)
-                        Spacer(minLength: 8)
-                        legend(members[1], share: nil)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(members.enumerated()), id: \.element.id) { index, seat in
-                        legend(seat, share: index == 0 ? share : nil)
-                    }
-                }
-            }
-            .font(.subheadline)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(members.enumerated().map { index, seat in
-            [
-                spokenName(seat),
-                spoken(total(seat)),
-                index == 0 ? share.map { "\($0) percent of the team" } : nil,
-            ].compactMap { $0 }.joined(separator: ", ")
-        }.joined(separator: ". "))
-        .accessibilityIdentifier("competition.group.result.carry.\(isYours ? "yours" : "theirs")")
+        GroupMatchTeamSplit(
+            match: match,
+            subject: .team(team),
+            points: { Double(total($0)) / 100 },
+            percent: { match.frozenCarryPercent(seatID: $0.id) },
+            digits: fractionDigits,
+            identifier: "competition.group.result.carry.\(team == viewerTeam ? "yours" : "theirs")"
+        )
     }
 
     private var hasCarry: Bool {
@@ -384,30 +371,4 @@ struct GroupMatchResultView: View {
         seat.id == match.viewerSeatID ? "You" : seat.isBot ? "\(seat.name), bot" : seat.name
     }
 
-    @ViewBuilder
-    private func segment(_ seat: GroupMatchSeat, isYours: Bool, isLead: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 4)
-        if seat.id == match.viewerSeatID {
-            shape.fill(Theme.youFill)
-        } else if isYours {
-            shape.strokeBorder(seat.isBot ? Theme.ink : Theme.you, lineWidth: 2)
-        } else {
-            shape.fill(isLead ? Theme.ink : Theme.tertiary)
-        }
-    }
-
-    private func legend(_ seat: GroupMatchSeat, share: Int?) -> some View {
-        let isYou = seat.id == match.viewerSeatID
-        let label = Text("\(isYou ? "You" : seat.name) \(points(total(seat)))")
-            .fontWeight(isYou ? .bold : .regular)
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-        return Group {
-            if let share {
-                Text("\(label) \(Text("· \(share)%").foregroundStyle(Theme.secondary))")
-            } else {
-                label
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
 }

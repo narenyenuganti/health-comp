@@ -28,7 +28,7 @@ final class GroupMatchCreateUITests: XCTestCase {
         let create = app.buttons["competition.group.create"]
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         XCTAssertFalse(create.isEnabled, "Two seats are still empty.")
-        XCTAssertTrue(app.staticTexts["PLAYERS · 2 OF 4"].exists)
+        XCTAssertTrue(app.staticTexts["2 of 4 players"].exists)
         shot(app, "LineupFFA-two-of-four")
 
         app.buttons["competition.group.person.\(Self.priya).add"].tap()
@@ -37,7 +37,7 @@ final class GroupMatchCreateUITests: XCTestCase {
         app.buttons["competition.group.seat.4.remove"].tap()
         XCTAssertTrue(app.navigationBars["Three-Way"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.groupElement("competition.group.seat.4").exists)
-        XCTAssertTrue(app.staticTexts["PLAYERS · 3 OF 3"].exists)
+        XCTAssertTrue(app.staticTexts["3 of 3 players"].exists)
         XCTAssertFalse(app.buttons["competition.group.seat.3.remove"].label.contains("seat"))
         XCTAssertTrue(create.isEnabled)
         shot(app, "LineupFFA-three-way")
@@ -99,9 +99,11 @@ final class GroupMatchCreateUITests: XCTestCase {
 
     func testDoublesLineupPutsEachPlayerOnAChosenTeam() {
         let app = XCUIApplication.launchGroupLab("lineup-doubles")
-        XCTAssertTrue(app.staticTexts["YOUR TEAM"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["THEIR TEAM"].exists)
-        XCTAssertTrue(app.groupElement("competition.group.seat.2").label.contains("Priya"))
+        let partner = app.groupElement("competition.group.seat.2")
+        XCTAssertTrue(partner.waitForExistence(timeout: 8))
+        XCTAssertTrue(partner.label.contains("Priya"))
+        XCTAssertEqual(partner.value as? String, "Your team")
+        XCTAssertEqual(app.groupElement("competition.group.seat.4").value as? String, "Their team")
         XCTAssertFalse(app.buttons["competition.group.create"].isEnabled)
         shot(app, "LineupDoubles-one-empty")
 

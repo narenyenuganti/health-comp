@@ -266,36 +266,44 @@ struct CompetitionReactionControl {
     }
 }
 
+struct CompetitionReactionError: View {
+    let identifier: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .accessibilityHidden(true)
+            Text("Couldn’t send your reaction. Try again.")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(identifier)
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.ink)
+    }
+}
+
 struct CompetitionReactionPicker: View {
     let selection: CompetitionReactionKind?
     let isPending: Bool
     let failed: Bool
     let select: (CompetitionReactionKind) -> Void
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.competitionReactionRain) private var rain
-    @ScaledMetric(relativeTo: .title2) private var chipSize: CGFloat = 48
+    @ScaledMetric(relativeTo: .title2) private var scaledSize: CGFloat = 62
+
+    private var chipSize: CGFloat { min(scaledSize, 70) }
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(spacing: 10))
-        VStack(alignment: .leading, spacing: 8) {
-            layout {
-                HStack(spacing: 10) { chip(.clap); chip(.fire) }
-                HStack(spacing: 10) { chip(.huffing); chip(.salute) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 0) {
+                ForEach(CompetitionReactionKind.allCases, id: \.self) { kind in
+                    if kind != .clap { Spacer(minLength: 0) }
+                    chip(kind)
+                }
             }
             if failed {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .accessibilityHidden(true)
-                    Text("Couldn’t send your reaction. Try again.")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("competition.react.error")
-                }
-                .font(.caption)
-                .foregroundStyle(Theme.ink)
-                .transition(Motion.appear)
+                CompetitionReactionError(identifier: "competition.react.error")
+                    .transition(Motion.appear)
             }
         }
         .sensoryFeedback(.selection, trigger: isPending) { _, new in new }
@@ -312,16 +320,16 @@ struct CompetitionReactionPicker: View {
             if !isSelected { rain(kind) }
             select(kind)
         } label: {
-            Text(kind.emoji)
-                .font(.title2)
+            CompetitionReactionEmoji(kind: kind, size: chipSize * 0.5)
+                .scaleEffect(isSelected ? 1.16 : 1)
+                .moving(Motion.pop, value: isSelected)
                 .frame(width: chipSize, height: chipSize)
                 .background(Theme.control, in: Circle())
                 .overlay {
-                    Circle().strokeBorder(
-                        isSelected ? Theme.you : Theme.hairline,
-                        lineWidth: isSelected ? 2 : 1
-                    )
-                    .animation(Motion.fade, value: isSelected)
+                    Circle()
+                        .strokeBorder(Theme.youFill, lineWidth: 3)
+                        .opacity(isSelected ? 1 : 0)
+                        .animation(Motion.fade, value: isSelected)
                 }
                 .contentShape(Circle())
         }
@@ -337,23 +345,6 @@ struct CompetitionReactionPicker: View {
 private struct CompetitionReactionChipStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.onTapGesture(perform: configuration.trigger)
-    }
-}
-
-struct CompetitionReactionLabel: View {
-    let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .font(.themeLabel)
-            .kerning(1.2)
-            .foregroundStyle(Theme.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -380,7 +371,7 @@ struct CompetitionReactionLine: View {
             CompetitionReactionEmoji(kind: reaction.kind)
             Text(competitionReactionText(reaction, opponentName: opponentName))
                 .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
+                .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
@@ -392,39 +383,37 @@ struct CompetitionReactionLine: View {
 
 struct CompetitionReactionEmoji: View {
     let kind: CompetitionReactionKind
+    var size: CGFloat? = nil
 
-    @ScaledMetric(relativeTo: .title3) private var size: CGFloat = 24
+    @ScaledMetric(relativeTo: .title3) private var textSize: CGFloat = 24
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        if let image = Self.cachedImage(kind: kind, size: size, displayScale: displayScale) {
+        let side = size ?? textSize
+        if let image = Self.image(kind, side: side, scale: displayScale) {
             Image(decorative: image, scale: displayScale)
                 .resizable()
                 .scaledToFit()
-                .frame(width: size, height: size)
+                .frame(width: side, height: side)
                 .accessibilityHidden(true)
         }
     }
 
     private struct CacheKey: Hashable {
         let kind: CompetitionReactionKind
-        let size: CGFloat
-        let displayScale: CGFloat
+        let side: CGFloat
+        let scale: CGFloat
     }
 
     @MainActor
     private static var cache: [CacheKey: CGImage] = [:]
 
     @MainActor
-    private static func cachedImage(
-        kind: CompetitionReactionKind,
-        size: CGFloat,
-        displayScale: CGFloat
-    ) -> CGImage? {
-        let key = CacheKey(kind: kind, size: size, displayScale: displayScale)
+    private static func image(_ kind: CompetitionReactionKind, side: CGFloat, scale: CGFloat) -> CGImage? {
+        let key = CacheKey(kind: kind, side: side, scale: scale)
         if let cached = cache[key] { return cached }
-        let renderer = ImageRenderer(content: Text(kind.emoji).font(.system(size: size)))
-        renderer.scale = displayScale
+        let renderer = ImageRenderer(content: Text(kind.emoji).font(.system(size: side)))
+        renderer.scale = scale
         guard let image = renderer.cgImage else { return nil }
         cache[key] = image
         return image
@@ -471,6 +460,7 @@ private struct CompetitionReactionRainHost: ViewModifier {
     @State private var rain: CompetitionReactionRainDrops?
     @State private var isOnScreen = false
     @State private var actionID = UUID()
+    @Environment(\.launchStage) private var launchStage
 
     func body(content: Content) -> some View {
         content
@@ -498,6 +488,13 @@ private struct CompetitionReactionRainHost: ViewModifier {
                 rain = nil
             }
             .onChange(of: incoming) { startIncoming() }
+            .onChange(of: launchStage) { _, stage in
+                guard stage == .done else { return }
+                Task {
+                    try? await Task.sleep(for: .seconds(0.5))
+                    startIncoming()
+                }
+            }
     }
 
     private func start(_ kinds: [CompetitionReactionKind]) {
@@ -505,7 +502,7 @@ private struct CompetitionReactionRainHost: ViewModifier {
     }
 
     private func startIncoming() {
-        guard isOnScreen, let incoming else { return }
+        guard isOnScreen, launchStage == .done, let incoming else { return }
         start(incoming.kinds)
         AccessibilityNotification.Announcement(incoming.announcement).post()
         rained()
@@ -565,7 +562,7 @@ private struct CompetitionReactionRainView: View {
                 }
             } symbols: {
                 ForEach(CompetitionReactionKind.allCases, id: \.self) { kind in
-                    Text(kind.emoji).font(.system(size: 48)).tag(kind)
+                    CompetitionReactionEmoji(kind: kind, size: 56).tag(kind)
                 }
             }
         }

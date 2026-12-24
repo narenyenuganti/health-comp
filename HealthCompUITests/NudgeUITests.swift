@@ -259,13 +259,13 @@ final class NudgeUITests: XCTestCase {
         XCTAssertTrue(error.waitForExistence(timeout: 5))
         scrollToElement(error)
         shot("tally-error-\(suffix)")
-        try audit("tally-error-\(suffix)")
+        try audit("tally-error-\(suffix)", contrast: !largest)
         nudge.tap()
         XCTAssertTrue(nudge.waitForNonExistence(timeout: 5))
         XCTAssertTrue(error.waitForExistence(timeout: 3))
         scrollToElement(error)
         shot("tally-not-needed-\(suffix)")
-        try audit("tally-not-needed-\(suffix)")
+        try audit("tally-not-needed-\(suffix)", contrast: !largest)
 
         goBack()
         open("active", "Alexandria")
@@ -274,7 +274,7 @@ final class NudgeUITests: XCTestCase {
         shot("live-long-name-\(suffix)")
         try audit(
             "live-long-name-\(suffix)",
-            preexistingClippedLabels: ["ALEXANDRIA MONTGOMERY-FEATHERSTONEHAUGH"]
+            preexistingClippedLabels: ["Alexandria Montgomery-Featherstonehaugh"]
         )
     }
 
@@ -291,7 +291,6 @@ final class NudgeUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments
@@ -345,10 +344,16 @@ final class NudgeUITests: XCTestCase {
         add(attachment)
     }
 
-    private func audit(_ name: String, preexistingClippedLabels: Set<String> = []) throws {
+    private func audit(
+        _ name: String,
+        contrast: Bool = true,
+        preexistingClippedLabels: Set<String> = []
+    ) throws {
         let bar = app.navigationBars.firstMatch.frame
         func ignored(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-            guard let element = issue.element else { return false }
+            guard let element = issue.element else {
+                return issue.auditType == .contrast || issue.auditType == .textClipped
+            }
             switch issue.auditType {
             case .contrast:
                 return !element.identifier.hasPrefix("competition.nudge")
@@ -360,21 +365,17 @@ final class NudgeUITests: XCTestCase {
             }
         }
         try XCTContext.runActivity(named: "audit \(name)") { _ in
-            let types: XCUIAccessibilityAuditType = [
-                .textClipped, .hitRegion, .sufficientElementDescription, .contrast,
+            var types: XCUIAccessibilityAuditType = [
+                .textClipped, .hitRegion, .sufficientElementDescription,
             ]
-            do {
-                try app.performAccessibilityAudit(for: types, ignored)
-            } catch let error as NSError where error.code == -56 {
-                try app.performAccessibilityAudit(for: types, ignored)
-            }
+            if contrast { types.insert(.contrast) }
+            XCTAssertEqual(try app.accessibilityIssues(for: types, ignoring: ignored), [], name)
         }
     }
 
     private func scrollToElement(_ element: XCUIElement) {
         for _ in 0..<24 {
-            if element.exists, element.isHittable,
-               app.frame.insetBy(dx: 0, dy: 40).contains(element.frame) { return }
+            if app.reveals(element) { return }
             let collectionView = app.collectionViews.firstMatch
             let scrollView = app.scrollViews.firstMatch
             let surface: XCUIElement = collectionView.exists

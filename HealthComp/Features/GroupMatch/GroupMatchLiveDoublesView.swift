@@ -6,194 +6,45 @@ struct GroupMatchLiveDoublesView: View {
     let match: GroupMatchPresentation
     let store: StoreOf<GroupMatchFeature>
 
-    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 64
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @State private var nudged = false
 
     var body: some View {
         GroupMatchLiveScreen(match: match, store: store) { openDay in
-            scoreboard
             if competitionShouldShowScores(match.lifecycle) {
-                GroupMatchLeadLine(match: match)
-            }
-            if let banter = match.banter {
-                Text(banter)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("competition.group.banter")
-            }
-            if competitionShouldShowScores(match.lifecycle) {
-                SectionLabel("WHO’S CARRYING")
-                carrying
-                SectionLabel("THE WEEK")
-                GroupWeekGrid(match: match, openDay: openDay)
-            }
-            if let today = match.liveDay {
-                SectionLabel("TODAY")
-                todayPanel(today)
+                GroupMatchStage(match: match)
+                GroupMatchBanter(match: match)
             }
             nudge
+            if let today = match.liveDay {
+                GroupMatchTodayCard(match: match, ordinal: today) { openDay(today) }
+            }
+            if competitionShouldShowScores(match.lifecycle) {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionLabel("Who’s carrying")
+                    GroupMatchTeamSplit(
+                        match: match, subject: match.viewerSubject,
+                        points: { Double(match.projection.seatTotals[$0.id] ?? 0) / 100 },
+                        percent: { match.carryPercent(seatID: $0.id) }
+                    )
+                    GroupMatchTeamSplit(
+                        match: match, subject: match.rivalSubject,
+                        points: { Double(match.projection.seatTotals[$0.id] ?? 0) / 100 },
+                        percent: { match.carryPercent(seatID: $0.id) }
+                    )
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .themePanel()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("competition.group.carrying")
+                GroupWeekGrid(match: match, openDay: openDay)
+            }
         }
-    }
-
-    private var yourTeam: MatchStandingSubject { match.viewerSubject }
-
-    private var theirTeam: MatchStandingSubject {
-        match.standingRows.map(\.subject).first { $0 != yourTeam } ?? yourTeam
     }
 
     private var partner: GroupMatchSeat? {
-        match.members(of: yourTeam).first { $0.id != match.viewerSeatID }
-    }
-
-    private var scoreboard: some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
-        return layout {
-            teamBlock(yourTeam, alignment: .leading, identifier: "competition.group.team.you")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            teamBlock(theirTeam, alignment: stacked ? .leading : .trailing, identifier: "competition.group.team.them")
-                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
-        }
-    }
-
-    private func teamBlock(
-        _ team: MatchStandingSubject,
-        alignment: HorizontalAlignment,
-        identifier: String
-    ) -> some View {
-        let total = Double(match.standingRows.first { $0.subject == team }?.centipoints ?? 0) / 100
-        let name = match.name(of: team)
-        return VStack(alignment: alignment, spacing: 6) {
-            Text(name.uppercased(with: locale))
-                .themeLabel()
-                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
-            if competitionShouldShowScores(match.lifecycle) {
-                Text(competitionPointsText(total, locale: locale))
-                    .font(.score(size: scoreSize).monospacedDigit())
-                    .fixedSize()
-            }
-        }
-        .foregroundStyle(team == yourTeam ? Theme.you : Theme.ink)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            competitionShouldShowScores(match.lifecycle)
-                ? "\(name), \(competitionPointsAccessibilityText(total, locale: locale))" : name
-        )
-        .accessibilityIdentifier(identifier)
-    }
-
-    private var carrying: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            teamSplit(yourTeam)
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-            teamSplit(theirTeam)
-        }
-        .padding(16)
-        .themePanel()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("competition.group.carrying")
-    }
-
-    private func teamSplit(_ team: MatchStandingSubject) -> some View {
-        let members = match.members(of: team)
-        let isYours = team == yourTeam
-        let lead = members[0]
-        let percent = match.carryPercent(seatID: lead.id)
-        return VStack(alignment: .leading, spacing: 10) {
-            GeometryReader { geometry in
-                let width = max(geometry.size.width - 3, 0)
-                let share = Double(percent ?? 50) / 100
-                HStack(spacing: 3) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isYours ? Theme.youFill : Theme.ink)
-                        .frame(width: width * share)
-                    Group {
-                        if isYours, !members[1].isBot {
-                            RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.you, lineWidth: 2)
-                        } else {
-                            RoundedRectangle(cornerRadius: 4).fill(Theme.tertiary)
-                        }
-                    }
-                    .frame(width: width * (1 - share))
-                }
-            }
-            .frame(height: 14)
-            .accessibilityHidden(true)
-            pair(memberLegend(lead, percent: percent), memberLegend(members[1], percent: nil))
-            .font(.subheadline)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(members.map(memberLabel).joined(separator: ". "))
-        .modifier(CompetitionProfileAction(route: match.profileRoute(members[0]), name: members[0].name))
-        .modifier(CompetitionProfileAction(route: match.profileRoute(members[1]), name: members[1].name))
-    }
-
-    private func memberLabel(_ seat: GroupMatchSeat) -> String {
-        var parts = [
-            seat.id == match.viewerSeatID ? "You" : seat.name,
-            competitionPointsAccessibilityText(seatPoints(seat), locale: locale),
-        ]
-        if let percent = match.carryPercent(seatID: seat.id) { parts.append("\(percent) percent") }
-        if match.hasLeft(seat) { parts.append("left the match") }
-        return parts.joined(separator: ", ")
-    }
-
-    private func memberLegend(_ seat: GroupMatchSeat, percent: Int?) -> some View {
-        let isYou = seat.id == match.viewerSeatID
-        return HStack(spacing: 6) {
-            let namePoints = Text("\(isYou ? "You" : seat.name) \(competitionPointsText(seatPoints(seat), locale: locale))")
-                .fontWeight(isYou ? .bold : .regular)
-                .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            let suffix = Text(percent.map { " · \($0)%" } ?? "").foregroundStyle(Theme.secondary)
-            Text("\(namePoints)\(suffix)")
-            if seat.isBot { GroupMatchTag("BOT") }
-            if match.hasLeft(seat) { GroupMatchTag("LEFT") }
-        }
-        .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
-    }
-
-    private func pair(_ leading: some View, _ trailing: some View) -> some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-        return layout {
-            leading
-            if !stacked { Spacer(minLength: 8) }
-            trailing
-        }
-    }
-
-    private func seatPoints(_ seat: GroupMatchSeat) -> Double {
-        Double(match.projection.seatTotals[seat.id] ?? 0) / 100
-    }
-
-    private func todayPanel(_ ordinal: Int) -> some View {
-        let yours = match.members(of: yourTeam)
-        let theirs = match.members(of: theirTeam)
-        return VStack(alignment: .leading, spacing: 6) {
-            ForEach(0..<2, id: \.self) { index in
-                pair(todayScore(yours[index], ordinal: ordinal), todayScore(theirs[index], ordinal: ordinal))
-            }
-        }
-        .font(.subheadline)
-        .padding(16)
-        .themePanel()
-        .accessibilityElement(children: .combine)
-    }
-
-    private func todayScore(_ seat: GroupMatchSeat, ordinal: Int) -> some View {
-        let isYou = seat.id == match.viewerSeatID
-        let points = match.dayCentipoints(seat, ordinal: ordinal).map { Double($0) / 100 }
-        return Text("\(isYou ? "You" : seat.name) \(points.map { competitionPointsText($0, locale: locale) } ?? "–")")
-            .fontWeight(isYou ? .bold : .regular)
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            .accessibilityLabel("\(isYou ? "You" : seat.name), \(competitionPointsAccessibilityText(points, locale: locale)) today")
+        match.members(of: match.viewerSubject).first { $0.id != match.viewerSeatID }
     }
 
     @ViewBuilder
@@ -201,12 +52,12 @@ struct GroupMatchLiveDoublesView: View {
         if let partner, !partner.isBot, match.canNudgePartner, !match.hasLeft(partner), !match.hasLeft(match.viewer) {
             let command = GroupMatchCommand.nudge(match.id)
             let isSending = store.inFlight.contains(command)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(spacing: 6) {
                 if nudged {
                     Label("Nudged \(partner.name).", systemImage: "checkmark")
                         .font(.subheadline)
                         .foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .frame(minHeight: 44)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("competition.group.nudge.sent")
                 } else {
@@ -215,7 +66,7 @@ struct GroupMatchLiveDoublesView: View {
                     } label: {
                         BusyLabel("Nudge \(partner.name)", isBusy: isSending)
                     }
-                    .buttonStyle(SecondaryButtonStyle())
+                    .buttonStyle(CompactButtonStyle(isProminent: false))
                     .disabled(isSending)
                     .accessibilityHint("Sends \(partner.name) a notification to open HealthComp.")
                     .accessibilityIdentifier("competition.group.nudge")
@@ -224,10 +75,92 @@ struct GroupMatchLiveDoublesView: View {
                     }
                 }
             }
-            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
             .onChange(of: isSending) { wasSending, sending in
-                if wasSending, !sending, !store.failed.contains(command) { nudged = true }
+                if wasSending, !sending, !store.failed.contains(command) {
+                    nudged = true
+                    Sounds.play(.sent)
+                }
             }
         }
+    }
+}
+
+struct GroupMatchTeamSplit: View {
+    let match: GroupMatchPresentation
+    let subject: MatchStandingSubject
+    let points: (GroupMatchSeat) -> Double
+    let percent: (GroupMatchSeat) -> Int?
+    var digits = 0
+    var identifier = ""
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let members = match.members(of: subject)
+        let isYours = subject == match.viewerSubject
+        let share = members.first.flatMap(percent)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 12))
+        VStack(alignment: .leading, spacing: 10) {
+            layout {
+                if members.count == 2 {
+                    member(members[0], isTrailing: false)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
+                    member(members[1], isTrailing: !dynamicTypeSize.isAccessibilitySize)
+                }
+            }
+            let color = isYours ? Theme.youFill : Theme.ink
+            CompetitionSplitBar(share: Double(share ?? 50) / 100, leading: color, trailing: color, gap: 5)
+            .frame(height: 8)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(members.map(label).joined(separator: ". "))
+        .modifier(CompetitionProfileAction(route: members.first.flatMap(match.profileRoute), name: members.first?.name ?? ""))
+        .modifier(CompetitionProfileAction(route: members.last.flatMap(match.profileRoute), name: members.last?.name ?? ""))
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func member(_ seat: GroupMatchSeat, isTrailing: Bool) -> some View {
+        let isYou = seat.id == match.viewerSeatID
+        let avatar = PersonAvatar(
+            name: seat.name, photo: seat.profileID, size: 38, isYou: isYou, isBot: seat.isBot
+        )
+        let text = VStack(alignment: isTrailing ? .trailing : .leading, spacing: 0) {
+            GroupMatchSeatName(match: match, seat: seat)
+                .font(.subheadline)
+            Text(
+                "\(competitionPointsText(points(seat), fractionDigits: digits, locale: locale))"
+                    + (percent(seat).map { " · \($0)%" } ?? "")
+            )
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+        return HStack(spacing: 10) {
+            if isTrailing {
+                text
+                avatar
+            } else {
+                avatar
+                text
+            }
+        }
+        .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
+    }
+
+    private func label(_ seat: GroupMatchSeat) -> String {
+        [
+            seat.id == match.viewerSeatID ? "You" : seat.isBot ? "\(seat.name), bot" : seat.name,
+            competitionPointsAccessibilityText(points(seat), fractionDigits: digits, locale: locale),
+            percent(seat).map { "\($0) percent" },
+            match.hasLeft(seat) ? "left the match" : nil,
+        ]
+        .compactMap { $0 }
+        .joined(separator: ", ")
     }
 }

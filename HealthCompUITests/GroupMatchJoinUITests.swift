@@ -13,7 +13,6 @@ final class GroupMatchJoinUITests: XCTestCase {
         XCTAssertEqual(app.groupElement("competition.group.invite.seat.2").label, "Priya, In")
         XCTAssertEqual(app.groupElement("competition.group.invite.seat.3").label, "Leo, Invited")
         XCTAssertEqual(app.groupElement("competition.group.invite.seat.4").label, "You, Your seat")
-        XCTAssertTrue(app.buttons["competition.group.invite.not-now"].exists)
         shot(app, "Invite-four-way")
         app.buttons["competition.group.invite.decline"].tap()
         XCTAssertTrue(app.buttons["Decline Match"].waitForExistence(timeout: 4))
@@ -24,7 +23,9 @@ final class GroupMatchJoinUITests: XCTestCase {
         XCTAssertTrue(app.buttons["competition.group.lobby.cancel"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["competition.group.lobby.share"].exists)
         XCTAssertTrue(app.groupElement("competition.group.lobby.status").label.uppercased().hasPrefix("WAITING FOR 2"))
-        XCTAssertTrue(app.staticTexts["Starts once every seat has accepted."].exists)
+        XCTAssertTrue(app.staticTexts[
+            "Starts once every seat has accepted. To change the players or the format, cancel this match and create a new one."
+        ].exists)
         XCTAssertEqual(app.groupElement("competition.group.lobby.seat.2").label, "Sam, In")
         XCTAssertEqual(app.groupElement("competition.group.lobby.seat.3").label, "Priya, Invited")
         XCTAssertFalse(app.buttons["competition.group.lobby.withdraw"].exists)

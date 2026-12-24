@@ -25,19 +25,18 @@ final class LiveActivityUITests: XCTestCase {
         let them: String
         let lead: String
         var timing = "Ends at midnight"
-        var timingFits = true
         var freshness: String?
 
         var youLabel: String { "You \(you) points" }
         var themLabel: String { "\(name) \(them) points" }
 
-        func live(large: Bool = false, timingFits: Bool? = nil) -> String {
-            ["Last day · \(name)", large || !(timingFits ?? self.timingFits) ? nil : timing, youLabel, themLabel, lead, large ? nil : freshness]
+        var live: String {
+            ["Last day · \(name)", timing, youLabel, themLabel, lead, freshness]
                 .compactMap { $0 }.joined(separator: ", ")
         }
 
-        func pending(large: Bool = false) -> String {
-            ["Final score pending · \(name)", youLabel, themLabel, "\(lead) Not final yet.", large ? nil : freshness]
+        var pending: String {
+            ["Final score pending · \(name)", youLabel, themLabel, "\(lead) Not final yet.", freshness]
                 .compactMap { $0 }.joined(separator: ", ")
         }
     }
@@ -45,14 +44,14 @@ final class LiveActivityUITests: XCTestCase {
     private static let long = "Bartholomew Alexander Christopherson-Montgomery of Westminster"
     private let samples = [
         Sample(key: "lead", name: "Sam", you: "2,190", them: "2,171", lead: "You lead by 19.",
-               freshness: "You: updated 5:40 PM · Sam: updated 6:02 PM"),
+               freshness: "Updated 5:40 PM"),
         Sample(key: "behind", name: "Sam", you: "2,166", them: "2,171", lead: "Sam leads by 5.",
-               freshness: "You: updated 5:40 PM · Sam: updated 6:02 PM"),
+               freshness: "Updated 5:40 PM"),
         Sample(key: "square", name: "Sam", you: "2,190", them: "2,190", lead: "All square."),
         Sample(key: "former", name: "Former competitor", you: "1,980", them: "2,015",
-               lead: "Former competitor leads by 35.", timingFits: false, freshness: "Updated 5:40 PM"),
+               lead: "Former competitor leads by 35.", freshness: "Updated 5:40 PM"),
         Sample(key: "long", name: long, you: "4,180", them: "4,195", lead: "\(long) leads by 15.",
-               timing: "Ends at midnight EDT", timingFits: false, freshness: "\(long): updated 6:02 PM"),
+               timing: "Ends at midnight EDT", freshness: "\(long): updated 6:02 PM"),
     ]
 
     private func sample(_ key: String) -> Sample { samples.first { $0.key == key }! }
@@ -62,9 +61,9 @@ final class LiveActivityUITests: XCTestCase {
             let app = launch(sample: sample.key, arguments: ["-AppleInterfaceStyle", "Light"])
             let live = previewElement(app, "live")
             XCTAssertTrue(live.waitForExistence(timeout: 10), sample.key)
-            XCTAssertEqual(plain(live.label), sample.live(), sample.key)
-            XCTAssertEqual(plain(previewElement(app, "pending").label), sample.pending(), sample.key)
-            XCTAssertEqual(plain(previewElement(app, "tallying").label), sample.pending(), sample.key)
+            XCTAssertEqual(plain(live.label), sample.live, sample.key)
+            XCTAssertEqual(plain(previewElement(app, "pending").label), sample.pending, sample.key)
+            XCTAssertEqual(plain(previewElement(app, "tallying").label), sample.pending, sample.key)
             for suffix in ["live", "pending", "tallying", "expanded", "compact", "minimal", "start"] {
                 XCTAssertEqual(
                     app.descendants(matching: .any).matching(identifier: "liveActivity.preview.\(suffix)").count, 1,
@@ -94,9 +93,9 @@ final class LiveActivityUITests: XCTestCase {
                                                       "UICTContentSizeCategoryAccessibilityXXXL"])
             let live = previewElement(app, "live")
             XCTAssertTrue(live.waitForExistence(timeout: 10), key)
-            XCTAssertEqual(plain(live.label), sample.live(large: true), key)
-            XCTAssertEqual(plain(previewElement(app, "pending").label), sample.pending(large: true), key)
-            XCTAssertEqual(plain(previewElement(app, "tallying").label), sample.pending(large: true), key)
+            XCTAssertEqual(plain(live.label), sample.live, key)
+            XCTAssertEqual(plain(previewElement(app, "pending").label), sample.pending, key)
+            XCTAssertEqual(plain(previewElement(app, "tallying").label), sample.pending, key)
             XCTAssertLessThanOrEqual(live.frame.height, 160)
             try app.performAccessibilityAudit(for: [.textClipped, .sufficientElementDescription]) { issue in
                 !(issue.element?.identifier.hasPrefix("liveActivity.preview") ?? false)
@@ -135,7 +134,7 @@ final class LiveActivityUITests: XCTestCase {
         showLockScreen()
         let card = springboardElement("Last day · Sam")
         XCTAssertTrue(card.waitForExistence(timeout: 10), springboard.debugDescription)
-        XCTAssertEqual(plain(card.label), sample("lead").live())
+        XCTAssertEqual(plain(card.label), sample("lead").live)
         XCTAssertEqual(springboardPlaces("Last day · Sam, Ends at midnight, You 2,190 points, Sam 2,171 points, You lead by 19."), 1, springboard.debugDescription)
         shot("lock-live-light")
         XCUIDevice.shared.appearance = .dark
@@ -149,7 +148,7 @@ final class LiveActivityUITests: XCTestCase {
         showLockScreen()
         let pending = springboardElement("Final score pending · Sam")
         XCTAssertTrue(pending.waitForExistence(timeout: 40), springboard.debugDescription)
-        XCTAssertEqual(plain(pending.label), sample("lead").pending())
+        XCTAssertEqual(plain(pending.label), sample("lead").pending)
         shot("lock-pending")
         XCUIDevice.shared.press(.home)
         sleep(1)
@@ -184,8 +183,7 @@ final class LiveActivityUITests: XCTestCase {
             let card = springboardElement("Last day · \(sample.name)")
             XCTAssertTrue(card.waitForExistence(timeout: 10), "\(key)\n\(springboard.debugDescription)")
             shot("lock-live-\(key)")
-            XCTAssertTrue([sample.live(), sample.live(timingFits: true)].contains(plain(card.label)),
-                          "\(key): \(card.label)")
+            XCTAssertEqual(plain(card.label), sample.live, key)
             XCUIDevice.shared.press(.home)
             sleep(2)
         }
@@ -270,7 +268,7 @@ final class LiveActivityUITests: XCTestCase {
                 sleep(2)
                 let expanded = springboardElement("You lead by 19.")
                 XCTAssertTrue(expanded.waitForExistence(timeout: 5), springboard.debugDescription)
-                XCTAssertEqual(springboardElement("You: updated").exists, size == "default",
+                XCTAssertEqual(springboardElement("Updated 5:40").exists, size == "default",
                                springboard.debugDescription)
                 shot("island-expanded-\(appearance)-\(size)")
                 collapseIsland(expanded)
@@ -279,7 +277,7 @@ final class LiveActivityUITests: XCTestCase {
             showLockScreen()
             let card = springboardElement("Last day · Sam")
             XCTAssertTrue(card.waitForExistence(timeout: 10), springboard.debugDescription)
-            XCTAssertEqual(plain(card.label), sample("lead").live(large: size == "ax5"))
+            XCTAssertEqual(plain(card.label), sample("lead").live)
             for appearance in ["dark", "light"] {
                 XCUIDevice.shared.appearance = appearance == "dark" ? .dark : .light
                 sleep(3)
@@ -291,7 +289,7 @@ final class LiveActivityUITests: XCTestCase {
             showLockScreen()
             let pending = springboardElement("Final score pending · Sam")
             XCTAssertTrue(pending.waitForExistence(timeout: 40), springboard.debugDescription)
-            XCTAssertEqual(plain(pending.label), sample("lead").pending(large: size == "ax5"))
+            XCTAssertEqual(plain(pending.label), sample("lead").pending)
             for appearance in ["light", "dark"] {
                 XCUIDevice.shared.appearance = appearance == "dark" ? .dark : .light
                 sleep(3)
@@ -311,7 +309,6 @@ final class LiveActivityUITests: XCTestCase {
             "--multi-user-competition-scenario", "live-activity",
             "-liveActivityPreviewSample", sample,
             "-liveActivityPreviewSecondsLeft", "\(Int(secondsLeft))",
-            "-healthcomp.colorHintSeen", "YES",
         ] + arguments
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))

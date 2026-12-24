@@ -16,8 +16,8 @@ struct GroupMatchRecord: View {
     var body: some View {
         let finished = Self.finished(matches)
         if !finished.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel("GROUP MATCHES")
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel("Group matches")
                     .padding(.horizontal, 4)
                 VStack(spacing: 0) {
                     let freeForAll = finished.filter { $0.format != .doubles }
@@ -26,16 +26,16 @@ struct GroupMatchRecord: View {
                         freeForAllRow(freeForAll)
                     }
                     if !doubles.isEmpty {
-                        if !freeForAll.isEmpty { CompetitionRowDivider(inset: 16) }
+                        if !freeForAll.isEmpty { CompetitionRowDivider(inset: Theme.cardInset) }
                         doublesRow(doubles)
                     }
                     ForEach(finished) { match in
-                        CompetitionRowDivider(inset: 16)
+                        CompetitionRowDivider(inset: Theme.cardInset)
                         weekRow(match)
                     }
                 }
                 .themePanel()
-                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("competition.group.record")
@@ -113,17 +113,17 @@ struct GroupMatchRecord: View {
             HStack(spacing: 12) {
                 labels(title, detail)
                 Spacer(minLength: 8)
-                value.font(.title2.weight(.heavy).width(.condensed).monospacedDigit()).fixedSize()
+                value.font(.score(.title2)).fixedSize()
             }
             VStack(alignment: .leading, spacing: 6) {
                 labels(title, detail)
-                value.font(.title2.weight(.heavy).width(.condensed).monospacedDigit())
+                value.font(.score(.title2))
             }
         }
         .foregroundStyle(Theme.ink)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.horizontal, Theme.cardInset)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
         .accessibilityIdentifier(identifier)
@@ -132,7 +132,8 @@ struct GroupMatchRecord: View {
     private func labels(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-            Text(detail)
+                .font(.headline)
+            DotText(detail)
                 .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
         }
@@ -166,22 +167,22 @@ struct GroupMatchRecord: View {
                 HStack(spacing: 12) {
                     labels(title, detail)
                     Spacer(minLength: 8)
-                    Text(verdict).bold().foregroundStyle(isWin ? Theme.you : Theme.ink).fixedSize()
+                    Text(verdict).font(.subheadline.weight(.semibold)).foregroundStyle(isWin ? Theme.ink : Theme.secondary).fixedSize()
                     chevron
                 }
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
                         labels(title, detail)
-                        Text(verdict).bold().foregroundStyle(isWin ? Theme.you : Theme.ink)
+                        Text(verdict).font(.subheadline.weight(.semibold)).foregroundStyle(isWin ? Theme.ink : Theme.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     chevron
                 }
             }
             .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .padding(.horizontal, Theme.cardInset)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(CompetitionRowButtonStyle())

@@ -8,19 +8,6 @@ final class AppleFitnessFeaturesTests: XCTestCase {
     private let locale = Locale(identifier: "en_US")
     private let zone = "America/Los_Angeles"
 
-    func testRingStackKeepsOneFootprintForOneToFourRings() {
-        XCTAssertEqual(CompetitionRingStackLayout(size: 200, count: 1).lineWidth, 30, accuracy: 0.001)
-        for size in [26.0, 74, 200] as [CGFloat] {
-            for count in 1...4 {
-                let layout = CompetitionRingStackLayout(size: size, count: count)
-                XCTAssertGreaterThan(layout.lineWidth, 0)
-                XCTAssertLessThanOrEqual(layout.diameter(0) + layout.lineWidth, size + 0.001)
-                let innermost = layout.diameter(count - 1) / 2 - layout.lineWidth / 2
-                XCTAssertGreaterThanOrEqual(innermost, layout.hole - 0.001, "\(count) rings at \(size) pt")
-            }
-        }
-    }
-
     func testRivalTrophiesAndCalendarEntries() throws {
         let weeks = [
             week(0, "Maya", you: Array(repeating: 420, count: 7), them: Array(repeating: 380, count: 7)),
@@ -32,29 +19,14 @@ final class AppleFitnessFeaturesTests: XCTestCase {
         XCTAssertEqual(trophies[0].opponentDisplayName, "Maya")
         XCTAssertEqual(trophies[0].wins, 2)
         XCTAssertEqual(trophies[0].recordText, "2–0")
-        XCTAssertTrue(trophies[0].holdsBelt)
 
         let entries = competitionCalendarEntries(weeks)
         XCTAssertEqual(entries.count, 21)
         let sampleEntry = try XCTUnwrap(entries.values.first)
         XCTAssertTrue((1...7).contains(sampleEntry.dayOrdinal))
-        XCTAssertEqual(sampleEntry.rings.count, 3)
-        XCTAssertEqual(sampleEntry.rings.map(\.color), [Theme.move, Theme.exercise, Theme.stand])
         let months = competitionCalendarMonths(from: entries)
         XCTAssertFalse(months.isEmpty)
         XCTAssertTrue(months.allSatisfy { (0...6).contains($0.leadingBlanks) })
-
-        var sleepWeek = week(3, "Sam", you: Array(repeating: 300, count: 7), them: Array(repeating: 250, count: 7))
-        sleepWeek.metrics = [.move, .sleep]
-        sleepWeek.days[0].metrics = [.move, .sleep]
-        sleepWeek.days[0].ownerRingPoints = [120, 80, 90]
-        sleepWeek.days[0].ownerSleepPoints = 84
-        let sleepRings = competitionCalendarDayRings(sleepWeek.days[0], metrics: sleepWeek.metrics)
-        XCTAssertEqual(sleepRings.count, 2)
-        XCTAssertEqual(sleepRings[0].color, Theme.move)
-        XCTAssertEqual(sleepRings[0].progress, 1.2, accuracy: 0.001)
-        XCTAssertEqual(sleepRings[1].color, Theme.sleep)
-        XCTAssertEqual(sleepRings[1].progress, 0.84, accuracy: 0.001)
 
         var path: [CompetitionID] = []
         var showsHistory = true
@@ -84,8 +56,7 @@ final class AppleFitnessFeaturesTests: XCTestCase {
         XCTAssertNotNil(summary)
         XCTAssertEqual(summary?.recentDays.count, 7)
         XCTAssertEqual(summary?.baselineDayCount, 28)
-        XCTAssertEqual(summary?.isAbove, true)
-        XCTAssertTrue(summary?.statusLabel.hasPrefix("+") == true)
+        XCTAssertTrue(summary?.statusText(average: "300").hasSuffix("% above your 28-day average of 300") == true)
 
         let moveSummary = competitionFormSummary(weeks, metric: .move)
         XCTAssertNotNil(moveSummary)
@@ -191,7 +162,7 @@ final class AppleFitnessFeaturesTests: XCTestCase {
         XCTAssertTrue(futureStacks.opponent.allSatisfy { $0.progress == 0 })
     }
 
-    func testCompetitionDayRingsFallbackAndWinnerDotsAndHeadlines() throws {
+    func testCompetitionDayRingsFallbackAndHeadlines() throws {
         let day = try CompetitionDay(era: 1, year: 2026, month: 8, day: 8, timeZoneIdentifier: zone)
         let now = Date(timeIntervalSince1970: 1_786_500_000)
         var fallback = LocalCompetitionDayPresentation(
@@ -207,42 +178,26 @@ final class AppleFitnessFeaturesTests: XCTestCase {
         XCTAssertEqual(stacks.owner.map(\.progress), [1.5, 1.5])
         XCTAssertEqual(stacks.opponent.map(\.progress), [1.2, 1.2])
 
-        XCTAssertEqual(competitionDayWinnerDotColor(.won), Theme.youFill)
-        XCTAssertEqual(competitionDayWinnerDotColor(.lost), Theme.ink)
-        XCTAssertEqual(competitionDayWinnerDotColor(.tied), Theme.tertiary)
-        XCTAssertNil(competitionDayWinnerDotColor(.today))
-        XCTAssertNil(competitionDayWinnerDotColor(.upcoming))
-        XCTAssertNil(competitionDayWinnerDotColor(.noData))
-
-        let todayHead = competitionDayHeadline(
-            fallback, currentDayOrdinal: 1, now: now, opponentName: "Sam",
-            locale: locale, timeZone: TimeZone(identifier: zone)!
-        )
-        XCTAssertEqual(todayHead.title, "Today")
-        XCTAssertEqual(todayHead.subtitle, "In progress")
-
-        let wonHead = competitionDayHeadline(
-            fallback, currentDayOrdinal: 5, now: now, opponentName: "Sam",
-            locale: locale, timeZone: TimeZone(identifier: zone)!
-        )
-        XCTAssertEqual(wonHead.subtitle, "You won the day")
-
+        func headline(current: Int?) -> [String] {
+            let text = competitionDayCardHeadline(
+                fallback, currentDayOrdinal: current, opponentName: "Sam", locale: locale
+            )
+            return [text.title, text.detail]
+        }
+        XCTAssertEqual(headline(current: 1), ["Today", "You lead by 60"])
+        XCTAssertEqual(headline(current: 5), ["Saturday", "You won by 60"])
         fallback.opponentRevealedPoints = 350
-        let lostHead = competitionDayHeadline(
-            fallback, currentDayOrdinal: 5, now: now, opponentName: "Sam",
-            locale: locale, timeZone: TimeZone(identifier: zone)!
-        )
-        XCTAssertEqual(lostHead.subtitle, "Sam won the day")
-
+        XCTAssertEqual(headline(current: 1), ["Today", "Sam leads by 50"])
+        XCTAssertEqual(headline(current: 5), ["Saturday", "Sam won by 50"])
         fallback.opponentRevealedPoints = 300
-        let tiedHead = competitionDayHeadline(
-            fallback, currentDayOrdinal: 5, now: now, opponentName: "Sam",
-            locale: locale, timeZone: TimeZone(identifier: zone)!
-        )
-        XCTAssertEqual(tiedHead.subtitle, "Tied")
+        XCTAssertEqual(headline(current: 1), ["Today", "All square"])
+        XCTAssertEqual(headline(current: 5), ["Saturday", "Tied"])
+        fallback.opponentRevealedPoints = nil
+        XCTAssertEqual(headline(current: 1), ["Today", "In progress"])
+        XCTAssertEqual(headline(current: 5), ["Saturday", "Day 1"])
     }
 
-    func testSleepRowMetadataAndActivityRowValueUnitSplit() throws {
+    func testActivityRowValuesSplitFromTheirUnits() throws {
         let tz = TimeZone(identifier: zone)!
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = tz
@@ -262,13 +217,6 @@ final class AppleFitnessFeaturesTests: XCTestCase {
             usualOnsetMinutes: 300,
             readAt: windowStart
         )
-        let metadata = try XCTUnwrap(
-            competitionSleepMetadataText(reading, points: 96, locale: locale, timeZone: tz)
-        )
-        XCTAssertTrue(metadata.contains("Bed 11:05"), metadata)
-        XCTAssertTrue(metadata.contains("up 7:15"), metadata)
-        XCTAssertTrue(metadata.contains("score 96"), metadata)
-
         let snapshot = try ActivitySnapshot(
             moveMode: .activeEnergyKilocalories,
             standMode: .standHours,
@@ -293,11 +241,11 @@ final class AppleFitnessFeaturesTests: XCTestCase {
         let panel = try XCTUnwrap(competitionRingPanel(day, locale: locale))
         XCTAssertEqual(panel.rows.map(\.metric), [.move, .exercise, .stand, .sleep])
         XCTAssertEqual(panel.rows[0].valueText, "1,000/500")
-        XCTAssertEqual(panel.rows[0].unitText, "KCAL")
+        XCTAssertEqual(panel.rows[0].unitText, "kcal")
         XCTAssertEqual(panel.rows[1].valueText, "60/30")
-        XCTAssertEqual(panel.rows[1].unitText, "MIN")
+        XCTAssertEqual(panel.rows[1].unitText, "min")
         XCTAssertEqual(panel.rows[2].valueText, "12/10")
-        XCTAssertEqual(panel.rows[2].unitText, "HR")
+        XCTAssertEqual(panel.rows[2].unitText, "hr")
         XCTAssertEqual(panel.rows[3].sleepReading, reading)
     }
 

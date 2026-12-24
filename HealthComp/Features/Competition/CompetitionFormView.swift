@@ -22,18 +22,9 @@ enum CompetitionFormMetric: String, CaseIterable, Identifiable, Sendable {
     var barColor: Color {
         switch self {
         case .all: Theme.youFill
-        case .move: Theme.move
-        case .exercise: Theme.exercise
-        case .stand: Theme.stand
-        }
-    }
-
-    var textColor: Color {
-        switch self {
-        case .all: Theme.you
-        case .move: Theme.move
-        case .exercise: Theme.exercise
-        case .stand: Theme.stand
+        case .move: Theme.ringMove
+        case .exercise: Theme.ringExercise
+        case .stand: Theme.ringStand
         }
     }
 }
@@ -53,12 +44,11 @@ struct CompetitionFormSummary: Equatable, Sendable {
     let recentDays: [CompetitionFormDay]
     let baselineDayCount: Int
 
-    var statusLabel: String {
-        if abs(deltaPercent) <= 3 { return "ON PACE" }
-        return deltaPercent > 0 ? "+\(deltaPercent)% ABOVE" : "\u{2212}\(abs(deltaPercent))% BELOW"
+    func statusText(average: String) -> String {
+        let usual = "your \(baselineDayCount)-day average of \(average)"
+        if abs(deltaPercent) <= 3 { return "Close to \(usual)" }
+        return "\(abs(deltaPercent))% \(deltaPercent > 0 ? "above" : "below") \(usual)"
     }
-
-    var isAbove: Bool { deltaPercent > 3 }
 }
 
 func competitionDailyBaselineAverage(
@@ -127,9 +117,13 @@ struct CompetitionFormCard: View {
     let competitions: [LocalCompetitionPresentation]
 
     @State private var metric: CompetitionFormMetric = .all
+    @State private var isGrown = false
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .largeTitle) private var avgSize: CGFloat = 38
+    @ScaledMetric(relativeTo: .largeTitle) private var averageSize: CGFloat = 56
+
+    private static let chartHeight: CGFloat = 112
+    private static let usualWidth: CGFloat = 68
 
     var body: some View {
         let available = CompetitionFormMetric.allCases.filter {
@@ -137,129 +131,101 @@ struct CompetitionFormCard: View {
         }
         if let summary = competitionFormSummary(competitions, metric: metric)
             ?? available.first.flatMap({ competitionFormSummary(competitions, metric: $0) }) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    SectionLabel("YOUR FORM")
-                    Spacer(minLength: 8)
-                    Text("\(summary.recentDays.count)D VS \(summary.baselineDayCount)D")
-                        .themeLabel()
+            VStack(alignment: .leading, spacing: 18) {
+                SectionLabel(
+                    "Your form",
+                    detail: "Last \(summary.recentDays.count) days"
+                )
+                if available.count > 1, !dynamicTypeSize.isAccessibilitySize {
+                    CompetitionSegments(
+                        selection: $metric,
+                        options: available.map { (value: $0, title: $0.title) }
+                    )
+                    .accessibilityIdentifier("competition.form.metric")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    let average = Text(competitionPointsText(summary.recentAverage, locale: locale))
+                        .font(.score(size: min(averageSize, 84)).monospacedDigit())
+                        .foregroundStyle(Theme.ink)
+                    let unit = Text("  a day")
+                        .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
+                    Text("\(average)\(unit)")
+                        .scoreRoll(summary.recentAverage, id: summary.metric)
+                    Text(summary.statusText(
+                        average: competitionPointsText(summary.baselineAverage, locale: locale)
+                    ))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("competition.form.status")
                 }
-                .padding(.horizontal, 4)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    if available.count > 1, !dynamicTypeSize.isAccessibilitySize {
-                        CompetitionSegments(
-                            selection: $metric,
-                            options: available.map { (value: $0, title: $0.title) }
-                        )
-                        .accessibilityIdentifier("competition.form.metric")
-                    }
-
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(competitionPointsText(summary.recentAverage, locale: locale))
-                                .font(.score(size: min(avgSize, 52)).monospacedDigit())
-                                .foregroundStyle(summary.metric.textColor)
-                                .scoreRoll(summary.recentAverage, id: summary.metric)
-                            Text("pts/day vs \(competitionPointsText(summary.baselineAverage, locale: locale))")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 4)
-                            statusBadge(summary)
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(competitionPointsText(summary.recentAverage, locale: locale))
-                                .font(.score(size: min(avgSize, 52)).monospacedDigit())
-                                .foregroundStyle(summary.metric.textColor)
-                                .scoreRoll(summary.recentAverage, id: summary.metric)
-                            Text("pts/day vs \(competitionPointsText(summary.baselineAverage, locale: locale))")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            statusBadge(summary)
-                        }
-                    }
-
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        formBars(summary)
-                    }
+                if !dynamicTypeSize.isAccessibilitySize {
+                    bars(summary)
                 }
-                .padding(16)
-                .themePanel()
             }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .themePanel()
             .moving(Motion.settle, value: metric)
+            .onAppear { isGrown = true }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("competition.form")
         }
     }
 
-    private func statusBadge(_ summary: CompetitionFormSummary) -> some View {
-        Text(summary.statusLabel)
-            .font(.caption2.weight(.heavy).width(.condensed).monospacedDigit())
-            .tracking(0.8)
-            .foregroundStyle(summary.isAbove ? Theme.onYouFill : Theme.ink)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(
-                summary.isAbove ? Theme.youFill : Theme.control,
-                in: RoundedRectangle(cornerRadius: 6)
-            )
-            .accessibilityIdentifier("competition.form.status")
-    }
-
-    private func formBars(_ summary: CompetitionFormSummary) -> some View {
+    private func bars(_ summary: CompetitionFormSummary) -> some View {
         let ceiling = max(
-            summary.metric.maximum,
-            summary.baselineAverage,
-            summary.recentDays.map(\.points).max() ?? 1
-        )
-        let chartHeight: CGFloat = 76
-        let baselineRatio = min(1, max(0, summary.baselineAverage / ceiling))
-        return VStack(spacing: 6) {
-            ZStack(alignment: .bottomLeading) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    ForEach(summary.recentDays) { item in
-                        let height = max(6, chartHeight * min(1, item.points / ceiling))
-                        let above = item.points >= summary.baselineAverage
-                        SlantedBar()
-                            .fill(summary.metric.barColor.opacity(above ? 1 : 0.42))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: height)
-                    }
+            summary.baselineAverage, summary.recentDays.map(\.points).max() ?? 1, 1
+        ) * 1.04
+        let usual = Self.chartHeight * CGFloat(summary.baselineAverage / ceiling)
+        return VStack(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(Array(summary.recentDays.enumerated()), id: \.element.id) { index, item in
+                    let height: CGFloat = isGrown ? max(6, Self.chartHeight * CGFloat(item.points / ceiling)) : 6
+                    SlantedBar()
+                        .fill(summary.metric.barColor)
+                        .frame(width: 20, height: height)
+                        .offset(x: SlantedBar.lean(height))
+                        .frame(maxWidth: .infinity)
+                        .moving(Motion.grow(index, of: summary.recentDays.count), value: isGrown)
                 }
-                .frame(height: chartHeight, alignment: .bottom)
-
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    HStack(spacing: 4) {
-                        Rectangle()
-                            .stroke(Theme.secondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                            .frame(height: 1)
-                        Text(competitionPointsText(summary.baselineAverage, locale: locale))
-                            .font(.caption2.weight(.bold).width(.condensed).monospacedDigit())
-                            .foregroundStyle(Theme.secondary)
-                            .padding(.horizontal, 4)
-                            .background(Theme.panel)
-                    }
-                    .padding(.bottom, max(0, chartHeight * baselineRatio - 8))
-                }
-                .frame(height: chartHeight)
-                .allowsHitTesting(false)
             }
-
-            HStack(spacing: 8) {
+            .frame(height: Self.chartHeight, alignment: .bottom)
+            .background(alignment: .bottom) {
+                Line()
+                    .stroke(Theme.ink.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    .frame(height: 1.5)
+                    .padding(.trailing, -16)
+                    .padding(.bottom, usual)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Text("Average")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize()
+                    .frame(width: Self.usualWidth, height: 16, alignment: .trailing)
+                    .offset(x: Self.usualWidth)
+                    .padding(.bottom, usual - 8)
+            }
+            .padding(.trailing, Self.usualWidth)
+            HStack(spacing: 0) {
                 ForEach(summary.recentDays) { item in
-                    Text(weekdayText(item.day, locale: locale))
-                        .font(.caption2.weight(.bold).width(.condensed))
+                    Text(competitionWeekdayLetter(item.day, locale: locale))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(Theme.secondary)
-                        .textCase(.uppercase)
                         .frame(maxWidth: .infinity)
                 }
             }
+            .padding(.trailing, Self.usualWidth)
         }
         .accessibilityHidden(true)
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { $0.addLines([CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY)]) }
+        }
     }
 }
 
@@ -288,7 +254,7 @@ func competitionRivalryTrends(
         let arrow = diff > 5 ? "↑" : diff < -5 ? "↓" : "→"
         tiles.append(.init(
             id: "avg",
-            label: "RECENT AVG",
+            label: "Recent average",
             value: competitionPointsText(recentAvg, locale: locale),
             detail: "\(arrow) vs \(competitionPointsText(allAvg, locale: locale)) all-time",
             isYours: diff >= 0
@@ -307,7 +273,7 @@ func competitionRivalryTrends(
         let sign = avg > 0 ? "+" : avg < 0 ? "\u{2212}" : ""
         tiles.append(.init(
             id: "day7",
-            label: "DAY 7 MARGIN",
+            label: "Day 7 margin",
             value: "\(sign)\(competitionPointsText(abs(avg), locale: locale))",
             detail: "Avg final-day swing",
             isYours: avg >= 0
@@ -316,9 +282,9 @@ func competitionRivalryTrends(
 
     if let records = competitionRingRecords(weeks) {
         let specs: [(name: String, color: Color)] = [
-            ("MOVE", Theme.move),
-            ("EXER", Theme.exercise),
-            ("STAND", Theme.stand),
+            ("Move", Theme.ringMove),
+            ("Exercise", Theme.ringExercise),
+            ("Stand", Theme.ringStand),
         ]
         if let best = records.enumerated().max(by: {
             ($0.element.daysYou - $0.element.daysThem) < ($1.element.daysYou - $1.element.daysThem)
@@ -326,7 +292,7 @@ func competitionRivalryTrends(
             let spec = specs[best.offset]
             tiles.append(.init(
                 id: "ring",
-                label: "STRONGEST RING",
+                label: "Strongest ring",
                 value: spec.name,
                 detail: "\(best.element.daysYou)–\(best.element.daysThem) days",
                 isYours: best.element.daysYou >= best.element.daysThem,
@@ -342,7 +308,7 @@ func competitionRivalryTrends(
     let allPct = Int((Double(allWins) / Double(weeks.count) * 100).rounded())
     tiles.append(.init(
         id: "winrate",
-        label: "LAST \(recentWeeks.count) WEEKS",
+        label: "Last \(recentWeeks.count) weeks",
         value: "\(recentPct)%",
         detail: "All-time \(allPct)% win rate",
         isYours: recentPct >= allPct
@@ -356,41 +322,41 @@ struct CompetitionRivalryTrendTiles: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .title2) private var valueSize: CGFloat = 24
 
     var body: some View {
         let tiles = competitionRivalryTrends(weeks, locale: locale)
         if !tiles.isEmpty {
             let columns = Array(
-                repeating: GridItem(.flexible(), spacing: 10),
+                repeating: GridItem(.flexible(), spacing: 12),
                 count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
             )
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel("TRENDS")
-                    .padding(.horizontal, 4)
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(tiles) { tile in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(tile.label)
-                                .themeLabel(tracking: 0.9)
-                                .foregroundStyle(Theme.secondary)
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(tiles) { tile in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tile.label)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                        HStack(spacing: 8) {
+                            if let color = tile.ringColor {
+                                SlantedBar().fill(color).frame(width: 12, height: 15)
+                            }
                             Text(tile.value)
-                                .font(.score(size: min(valueSize, 32)).monospacedDigit())
-                                .foregroundStyle(tile.ringColor ?? (tile.isYours ? Theme.you : Theme.ink))
+                                .font(.score(.title))
+                                .foregroundStyle(Theme.ink)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
-                            Text(tile.detail)
-                                .font(.caption)
-                                .foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .themePanel()
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(tile.label): \(tile.value). \(tile.detail).")
-                        .accessibilityIdentifier("competition.records.trend.\(tile.id)")
+                        Text(tile.detail)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(Theme.cardInset)
+                    .themePanel()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(tile.label): \(tile.value). \(tile.detail).")
+                    .accessibilityIdentifier("competition.records.trend.\(tile.id)")
                 }
             }
             .accessibilityElement(children: .contain)

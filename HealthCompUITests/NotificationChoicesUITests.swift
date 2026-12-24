@@ -33,17 +33,17 @@ final class NotificationChoicesUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(
             NSPredicate(format: "label CONTAINS %@", "Turn them off in iOS Settings")
         ).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["DURING A MATCH"].exists)
+        XCTAssertTrue(app.staticTexts["During a match"].exists)
 
-        var previous: XCUIElement = app.staticTexts["DURING A MATCH"]
+        var previous: XCUIElement = app.staticTexts["During a match"]
         for row in Self.rows {
             if row.id == "reaction" {
-                let header = app.staticTexts["FROM THE OTHER PERSON"]
+                let header = app.staticTexts["From the other person"]
                 scrollToElement(header)
                 XCTAssertGreaterThan(header.frame.minY, liveActivityCaption().frame.minY)
             }
             if row.id == "friend_request" {
-                let header = app.staticTexts["FRIENDS"]
+                let header = app.staticTexts["Friends"]
                 scrollToElement(header)
                 XCTAssertGreaterThan(header.frame.minY, choice("nudge").frame.maxY - 1)
             }
@@ -58,8 +58,8 @@ final class NotificationChoicesUITests: XCTestCase {
             if row.id == "live-activity" {
                 XCTAssertEqual(toggle.value as? String, "0", row.id)
             }
-            if row.id == "reaction" { previous = app.staticTexts["FROM THE OTHER PERSON"] }
-            if row.id == "friend_request" { previous = app.staticTexts["FRIENDS"] }
+            if row.id == "reaction" { previous = app.staticTexts["From the other person"] }
+            if row.id == "friend_request" { previous = app.staticTexts["Friends"] }
             XCTAssertTrue(previous.exists, row.id)
             XCTAssertGreaterThan(toggle.frame.minY, previous.frame.minY, "\(row.id) is out of order")
             previous = toggle
@@ -81,7 +81,7 @@ final class NotificationChoicesUITests: XCTestCase {
         flip(liveActivity)
         XCTAssertEqual(liveActivity.value as? String, before)
 
-        let muted = app.staticTexts["MUTED"]
+        let muted = app.staticTexts["Muted"]
         scrollToElement(muted)
         XCTAssertGreaterThan(muted.frame.minY, choice("friend_accepted").frame.maxY)
         let mutedHelp = text("Muting someone silences all your matches with them.")
@@ -104,7 +104,7 @@ final class NotificationChoicesUITests: XCTestCase {
             let toggle = choice(row.id)
             scrollToElement(toggle)
             flip(toggle)
-            XCTAssertEqual(toggle.value as? String, "0", row.id)
+            wait(for: [expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)], timeout: 3)
         }
 
         app.navigationBars["Notifications"].buttons["Account"].tap()
@@ -181,7 +181,7 @@ final class NotificationChoicesUITests: XCTestCase {
 
         openAccount()
         openNotifications()
-        let friendsHeader = app.staticTexts["FRIENDS"]
+        let friendsHeader = app.staticTexts["Friends"]
         scrollToElement(friendsHeader)
         let friendRequests = choice("friend_request")
         scrollToElement(friendRequests)
@@ -282,7 +282,7 @@ final class NotificationChoicesUITests: XCTestCase {
             openNotificationsFromAccount()
             let accepted = choice("friend_accepted")
             scrollToElement(accepted)
-            XCTAssertTrue(app.staticTexts["FRIENDS"].exists, suffix)
+            XCTAssertTrue(app.staticTexts["Friends"].exists, suffix)
             if accepted.value as? String != "1" { flip(accepted) }
             XCTAssertEqual(accepted.value as? String, "1", suffix)
             shot("notifications-friends-\(suffix)")
@@ -330,7 +330,6 @@ final class NotificationChoicesUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments
@@ -450,33 +449,23 @@ final class NotificationChoicesUITests: XCTestCase {
     }
 
     private func audit(_ name: String) throws {
-        try XCTContext.runActivity(named: "audit \(name)") { activity in
+        try XCTContext.runActivity(named: "audit \(name)") { _ in
             let screen = app.windows.firstMatch.frame
-            var skipped: [String] = []
-            try app.performAccessibilityAudit(
+            let issues = try app.accessibilityIssues(
                 for: [.textClipped, .hitRegion, .sufficientElementDescription]
             ) { issue in
-                guard let element = issue.element else {
-                    skipped.append("\(issue.compactDescription): no element. \(issue.detailedDescription)")
-                    return true
-                }
-                if screen.contains(element.frame) {
-                    activity.add(XCTAttachment(string: "\(issue.compactDescription): \(element.debugDescription)"))
-                    return false
-                }
-                skipped.append("\(issue.compactDescription): \(element.debugDescription)")
-                return true
+                guard let element = issue.element else { return true }
+                return !screen.contains(element.frame)
             }
-            if !skipped.isEmpty {
-                activity.add(XCTAttachment(string: skipped.joined(separator: "\n\n")))
-            }
+            XCTAssertEqual(issues, [], name)
         }
     }
 
     private func scrollToElement(_ element: XCUIElement) {
+        let bar = app.navigationBars.firstMatch
         for _ in 0..<24 {
-            if element.exists, element.isHittable,
-               app.frame.contains(element.frame) { return }
+            if element.exists, element.isHittable, app.frame.contains(element.frame),
+               !bar.exists || element.frame.minY >= bar.frame.maxY { return }
             let collectionView = app.collectionViews.firstMatch
             let scrollView = app.scrollViews.firstMatch
             let surface: XCUIElement = collectionView.exists

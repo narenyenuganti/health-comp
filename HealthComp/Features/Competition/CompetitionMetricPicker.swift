@@ -12,7 +12,7 @@ extension CompetitionMetric {
     }
 
     var rateLabel: String {
-        self == .sleep ? "100/nt" : "200/day"
+        self == .sleep ? "Up to 100 a night" : "Up to 200 a day"
     }
 }
 
@@ -27,11 +27,10 @@ extension CompetitionMetrics {
         }
     }
 
-    var badgeText: String {
+    var shortText: String? {
+        if isDefaultRings { return nil }
         if self == .all { return "Rings + Sleep" }
-        let items = orderedMetrics
-        if items.count == 1 { return "\(items[0].title) only" }
-        return items.map(\.title).joined(separator: " · ")
+        return orderedMetrics.count == 1 ? "\(listText) only" : listText
     }
 
     var spokenSummary: String {
@@ -51,38 +50,15 @@ struct CompetitionMetricPicker: View {
 
     private var columns: [GridItem] {
         let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
-        return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
-    }
-
-    private var headerLeading: some View {
-        SectionLabel("METRICS · \(selection.count) OF 4")
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var headerTrailing: some View {
-        Text("\(Int(selection.dailyMaximum)) PTS/DAY")
-            .themeLabel()
-            .foregroundStyle(Theme.secondary)
-            .monospacedDigit()
-            .fixedSize(horizontal: false, vertical: true)
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    headerLeading
-                    Spacer(minLength: 8)
-                    headerTrailing
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    headerLeading
-                    headerTrailing
-                }
-            }
-            .padding(.horizontal, 2)
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("What counts", detail: "Up to \(Int(selection.dailyMaximum)) a day")
+                .padding(.horizontal, 4)
 
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(CompetitionMetric.allCases) { metric in
                     tile(metric)
                 }
@@ -92,18 +68,18 @@ struct CompetitionMetricPicker: View {
 
             if showsMinWarning {
                 Text("Pick at least 1 metric for the match.")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.you)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, 4)
                     .transition(Motion.appear)
                     .accessibilityIdentifier("competition.metrics.min-warning")
             } else if selection.includesSleep {
                 Text("Beta. Players need Sleep in Apple Health, from an Apple Watch or Oura Ring. A night with nothing there scores 0.")
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 2)
+                    .padding(.horizontal, 4)
                     .transition(Motion.appear)
                     .accessibilityIdentifier("competition.metrics.sleep-note")
             }
@@ -129,7 +105,7 @@ struct CompetitionMetricPicker: View {
 
     private func tile(_ metric: CompetitionMetric) -> some View {
         let isSelected = selection.contains(metric)
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return Button {
             if metric == .sleep, !isSelected, !sleepIntroSeen, requestSleepAccess != nil {
                 showsSleepPriming = true
@@ -143,52 +119,39 @@ struct CompetitionMetricPicker: View {
                 errorPulse += 1
             }
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 6) {
-                    Group {
-                        if isSelected {
-                            SlantedBar().fill(metric.color)
-                        } else {
-                            SlantedBar().stroke(Theme.outline, lineWidth: 1.5)
-                        }
-                    }
-                    .frame(width: 22, height: 6)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    SlantedBar()
+                        .fill(metric.ringColor)
+                        .frame(width: 26, height: 14)
+                        .opacity(isSelected ? 1 : 0.35)
                     Spacer(minLength: 4)
-                    Text(metric.rateLabel)
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(Theme.secondary)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    HStack(spacing: 5) {
-                        Text(metric.title)
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Theme.ink)
-                        if metric.isBeta {
-                            Text("BETA")
-                                .font(.caption2.weight(.bold).width(.condensed))
-                                .tracking(0.6)
-                                .foregroundStyle(Theme.secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Theme.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(Theme.ink)
-                        .opacity(isSelected ? 1 : 0)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? Theme.ink : Theme.outline)
+                        .contentTransition(.symbolEffect(.replace))
                         .accessibilityHidden(true)
                 }
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(metric.title)
+                            .font(.headline)
+                            .foregroundStyle(isSelected ? Theme.ink : Theme.secondary)
+                        if metric.isBeta {
+                            Text("Beta")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                    }
+                    Text(metric.rateLabel)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondary)
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.panel, in: shape)
-            .overlay {
-                shape.strokeBorder(isSelected ? Theme.ink : Theme.panel, lineWidth: 2)
-                    .animation(Motion.fade, value: isSelected)
-            }
+            .animation(Motion.fade, value: isSelected)
             .contentShape(shape)
         }
         .buttonStyle(CompetitionPressButtonStyle())
@@ -199,75 +162,34 @@ struct CompetitionMetricPicker: View {
     }
 }
 
-struct CompetitionMetricBadge: View {
-    let metrics: CompetitionMetrics
-
-    var body: some View {
-        if !metrics.isDefaultRings {
-            HStack(spacing: 5) {
-                HStack(spacing: 2) {
-                    ForEach(metrics.orderedMetrics) { metric in
-                        SlantedBar()
-                            .fill(metric.color)
-                            .frame(width: 4, height: 9)
-                    }
-                }
-                .accessibilityHidden(true)
-                Text(metrics.badgeText)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(metrics.spokenSummary)
-            .accessibilityIdentifier("competition.metrics.badge")
-        }
-    }
-}
-
 struct CompetitionMetricTagStrip: View {
     let metrics: CompetitionMetrics
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         if !metrics.isDefaultRings {
-            VStack(alignment: .leading, spacing: 8) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionLabel("METRICS IN THIS MATCH")
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Text("\(Int(metrics.dailyMaximum))/DAY")
-                            .themeLabel()
-                            .foregroundStyle(Theme.secondary)
-                            .monospacedDigit()
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        SectionLabel("METRICS IN THIS MATCH")
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("\(Int(metrics.dailyMaximum))/DAY")
-                            .themeLabel()
-                            .foregroundStyle(Theme.secondary)
-                            .monospacedDigit()
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                HStack(spacing: 6) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 18))
+            VStack(alignment: .leading, spacing: 14) {
+                SectionLabel("What counts", detail: "Up to \(Int(metrics.dailyMaximum)) a day")
+                layout {
                     ForEach(metrics.orderedMetrics) { metric in
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             SlantedBar()
-                                .fill(metric.color)
-                                .frame(width: 5, height: 10)
+                                .fill(metric.ringColor)
+                                .frame(width: 10, height: 12)
                             Text(metric.title)
-                                .font(.caption.weight(.bold))
+                                .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Theme.ink)
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
             }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .themePanel()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Metrics in this match: \(metrics.spokenSummary)")
             .accessibilityIdentifier("competition.metrics.strip")
@@ -280,30 +202,42 @@ struct SleepPrimingSheet: View {
     let notNow: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "bed.double.fill")
-                .font(.largeTitle)
-                .foregroundStyle(Theme.sleep)
-                .accessibilityHidden(true)
-            Text("Your sleep, scored")
-                .font(.title2.weight(.heavy).width(.condensed))
-                .foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text("HealthComp reads when and how long you slept from Apple Health, from an Apple Watch or Oura Ring. Only each night’s points leave your iPhone.")
-                .font(.body)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Continue", action: proceed)
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("account.sleep.continue")
-            Button("Not Now", action: notNow)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 44)
+        ScrollView {
+            VStack(spacing: 10) {
+                Image(systemName: "bed.double.fill")
+                    .font(.title)
+                    .foregroundStyle(Theme.sleep)
+                    .frame(width: 76, height: 76)
+                    .background(Theme.sleep.opacity(0.14), in: Circle())
+                    .padding(.bottom, 8)
+                    .accessibilityHidden(true)
+                Text("Your sleep, scored")
+                    .font(.title2.bold())
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("HealthComp reads when and how long you slept from Apple Health, from an Apple Watch or Oura Ring. Only each night’s points leave your iPhone.")
+                    .font(.body)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            .padding(.top, 36)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 4) {
+                Button("Continue", action: proceed)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("account.sleep.continue")
+                Button("Not Now", action: notNow)
+                    .buttonStyle(QuietButtonStyle())
+            }
+            .pinnedFooter()
+        }
         .background(Theme.ground)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }

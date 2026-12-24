@@ -26,6 +26,7 @@ struct RingsideHighlight: Equatable, Identifiable, Sendable {
     let opponentName: String
     let headline: String
     let detail: String
+    var opponentPhoto: UUID? = nil
 }
 
 func ringsideHighlights(
@@ -46,32 +47,24 @@ func ringsideHighlights(
             )
             if themToday >= 350 {
                 let pts = competitionPointsText(themToday, locale: locale)
-                let summary = margin > 0
-                    ? "Your lead is \(competitionPointsText(margin, locale: locale))."
-                    : margin < 0
-                        ? "You trail by \(competitionPointsText(abs(margin), locale: locale))."
-                        : "Match is all square."
                 items.append(.init(
                     id: "\(competition.id.rawValue.uuidString):high:\(ordinal)",
                     competitionID: competition.id,
                     dayOrdinal: ordinal,
                     opponentName: competition.opponentDisplayName,
-                    headline: "Posted \(pts) pts on Day \(ordinal)",
-                    detail: summary
+                    headline: "\(pts) points on Day \(ordinal)",
+                    detail: competitionLeadLineText(competition, locale: locale),
+                    opponentPhoto: competition.opponentProfileID
                 ))
             } else if abs(margin) <= 40, competition.userPoints + competition.opponentPoints > 0 {
-                let summary = margin == 0
-                    ? "All square on Day \(ordinal)."
-                    : margin > 0
-                        ? "You lead by \(competitionPointsText(margin, locale: locale)) on Day \(ordinal)."
-                        : "\(competition.opponentDisplayName) leads by \(competitionPointsText(abs(margin), locale: locale))."
                 items.append(.init(
                     id: "\(competition.id.rawValue.uuidString):tight:\(ordinal)",
                     competitionID: competition.id,
                     dayOrdinal: ordinal,
                     opponentName: competition.opponentDisplayName,
-                    headline: "Close match",
-                    detail: summary
+                    headline: "Close match on Day \(ordinal)",
+                    detail: competitionLeadLineText(competition, locale: locale),
+                    opponentPhoto: competition.opponentProfileID
                 ))
             }
         default:
@@ -151,27 +144,26 @@ struct RingsideHighlightsStrip: View {
     let react: (CompetitionID, Int, CompetitionReactionKind) -> Void
 
     @State private var sent: [String: CompetitionReactionKind] = [:]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if !highlights.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    SectionLabel("RINGSIDE")
-                    Spacer(minLength: 8)
-                    Text("\(highlights.count) LIVE")
-                        .themeLabel()
-                        .foregroundStyle(Theme.secondary)
-                }
-                .padding(.horizontal, 4)
-
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel("Ringside", detail: "\(highlights.count) live")
+                    .padding(.horizontal, 4)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         ForEach(highlights) { item in
                             card(item)
+                                .containerRelativeFrame(.horizontal) { width, _ in
+                                    highlights.count == 1 ? width : width * 0.86
+                                }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .scrollTargetLayout()
                 }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollClipDisabled()
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("friends.highlights")
@@ -179,56 +171,59 @@ struct RingsideHighlightsStrip: View {
     }
 
     private func card(_ item: RingsideHighlight) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return VStack(alignment: .leading, spacing: 16) {
             Button { openMatch(item.competitionID) } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.opponentName.uppercased())
-                        .themeLabel(tracking: 0.9)
-                        .foregroundStyle(Theme.secondary)
-                    Text(item.headline)
-                        .font(.headline)
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(item.detail)
-                        .font(.caption)
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                layout {
+                    PersonAvatar(
+                        name: item.opponentName, photo: item.opponentPhoto, size: 58
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.opponentName)
+                            .font(.headline)
+                            .foregroundStyle(Theme.ink)
+                        Text(item.headline)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.ink)
+                        Text(item.detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CompetitionPressButtonStyle())
 
-            HStack(spacing: 6) {
-                ForEach([CompetitionReactionKind.clap, .fire, .salute], id: \.self) { kind in
+            HStack(spacing: 0) {
+                ForEach(CompetitionReactionKind.allCases, id: \.self) { kind in
+                    if kind != .clap { Spacer(minLength: 0) }
                     let isSent = sent[item.id] == kind
                     Button {
                         sent[item.id] = kind
                         react(item.competitionID, item.dayOrdinal, kind)
                     } label: {
-                        Text(kind.emoji)
-                            .font(.callout)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(
-                                isSent ? Theme.ink : Theme.ground,
-                                in: Capsule()
-                            )
+                        CompetitionReactionEmoji(kind: kind, size: 24)
+                            .frame(width: 50, height: 50)
+                            .background(Theme.ink.opacity(0.1), in: Circle())
                             .overlay {
-                                Capsule().strokeBorder(
-                                    isSent ? Theme.ink : Theme.outline,
-                                    lineWidth: 1
-                                )
+                                Circle()
+                                    .strokeBorder(Theme.youFill, lineWidth: 2.5)
+                                    .opacity(isSent ? 1 : 0)
                             }
-                            .contentShape(Rectangle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CompetitionPressButtonStyle())
+                    .sensoryFeedback(.selection, trigger: isSent)
                     .accessibilityLabel("Send \(kind.spokenName) to \(item.opponentName)")
                     .accessibilityIdentifier("friends.highlight.react.\(kind.rawValue)")
                 }
             }
         }
-        .padding(14)
-        .frame(width: 236, alignment: .leading)
-        .themePanel()
+        .padding(Theme.cardInset)
+        .stage(light: UnitPoint(x: 0.16, y: 0.3), strength: 0.26, radius: 150, cornerRadius: Theme.cardRadius)
     }
 }

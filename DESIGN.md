@@ -2,71 +2,80 @@
 name: HealthComp
 description: Private seven-day Activity matches, staged like a title fight.
 colors:
-  move: "#E4003A"
-  exercise: "#009A4E"
-  stand: "#0072BC"
-  sleep: "#5856D6"
-  sleep-dark: "#7D7AFF"
-  you: "#8F5C00"
-  you-dark: "#F2A100"
   you-fill: "#F2A100"
+  you: "#111111"
+  you-dark: "#F2A100"
   on-you-fill: "#111111"
+  spotlight: "#FFE3AE"
+  ring-move: "#FA114F"
+  ring-exercise: "#62B800"
+  ring-exercise-dark: "#A6FF00"
+  ring-stand: "#00A9BF"
+  ring-stand-dark: "#00FFF6"
+  mark-move: "#E4003A"
+  mark-exercise: "#009A4E"
+  mark-stand: "#0072BC"
+  sleep: "#5856D6"
+  sleep-dark: "#8E8BFF"
   ink: "#111111"
-  ink-dark: "#F5F5F0"
-  on-ink: "#FAFAF7"
-  on-ink-dark: "#0F0F10"
-  ground: "#FAFAF7"
-  ground-dark: "#0F0F10"
+  ink-dark: "#F7F5EF"
+  on-ink: "#FFFFFF"
+  on-ink-dark: "#111111"
+  ground: "#F1F0EB"
+  ground-dark: "#000000"
+  stage: "#121213"
+  stage-dark: "#1B1B1D"
+  panel: "#FFFFFF"
+  panel-dark: "#1B1B1D"
+  control: "#E2E1D9"
+  control-dark: "#2C2C30"
+  segment: "#FFFFFF"
+  segment-dark: "#4A4A50"
   secondary: "#5E5E62"
-  secondary-dark: "#A3A3A8"
-  tertiary: "#66666B"
-  tertiary-dark: "#8E8E93"
+  secondary-dark: "#B1AFA8"
+  tertiary: "#6B6B70"
+  tertiary-dark: "#96948E"
   faint: "#B8B8B2"
-  faint-dark: "#48484D"
-  panel: "#EFEFEA"
-  panel-dark: "#19191B"
-  control: "#E6E6E0"
-  control-dark: "#222225"
-  hairline: "#DEDED8"
-  hairline-dark: "#2C2C30"
-  track: "#E2E2DC"
-  track-dark: "#26262A"
-  outline: "#CFCFC9"
-  outline-dark: "#3A3A40"
-  belt-well: "#0F0F10"
-  belt-well-dark: "#19191B"
+  faint-dark: "#4D4D52"
+  hairline: "#E8E7E1"
+  hairline-dark: "#2E2E32"
+  track: "#E9E8E2"
+  track-dark: "#343438"
+  outline: "#D3D2CB"
+  outline-dark: "#3F3F45"
 typography:
-  display:
+  score:
     fontFamily: "SF Pro Compressed, system-ui, sans-serif"
-    fontSize: "56px"
+    fontSize: "64px"
     fontWeight: 800
     lineHeight: 1
     fontFeature: "tnum"
-  headline:
-    fontFamily: "SF Pro Condensed, system-ui, sans-serif"
-    fontSize: "34px"
+  verdict:
+    fontFamily: "SF Pro Compressed, system-ui, sans-serif"
+    fontSize: "60px"
     fontWeight: 800
-    lineHeight: 1.2
-  title:
-    fontFamily: "SF Pro Condensed, system-ui, sans-serif"
+    lineHeight: 1
+  section:
+    fontFamily: "SF Pro, system-ui, sans-serif"
     fontSize: "20px"
-    fontWeight: 800
+    fontWeight: 700
     lineHeight: 1.25
+  row:
+    fontFamily: "SF Pro, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 600
+    lineHeight: 1.3
   body:
     fontFamily: "SF Pro, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.33
-  label:
-    fontFamily: "SF Pro Condensed, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 700
-    lineHeight: 1.38
-    letterSpacing: "1.2px"
 rounded:
-  chip: "8px"
-  control: "14px"
-  panel: "20px"
+  inset: "16px"
+  compact-button: "20px"
+  card: "26px"
+  button: "28px"
+  stage: "30px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -78,24 +87,28 @@ components:
   button-primary:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.on-ink}"
-    rounded: "{rounded.control}"
-    padding: "12px 18px"
-    height: "54px"
+    rounded: "{rounded.button}"
+    padding: "12px 22px"
+    height: "56px"
   button-secondary:
     backgroundColor: "{colors.control}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "12px 18px"
-    height: "54px"
-  button-quiet:
-    textColor: "{colors.secondary}"
-    height: "44px"
-  panel:
+    rounded: "{rounded.button}"
+    padding: "12px 22px"
+    height: "56px"
+  button-compact:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-ink}"
+    rounded: "{rounded.compact-button}"
+    padding: "9px 17px"
+  card:
     backgroundColor: "{colors.panel}"
-    rounded: "{rounded.panel}"
-  section-label:
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
+    rounded: "{rounded.card}"
+    padding: "20px"
+  stage:
+    backgroundColor: "{colors.stage}"
+    rounded: "{rounded.stage}"
+    padding: "20px"
 ---
 
 # Design System: HealthComp
@@ -104,202 +117,199 @@ components:
 
 **Creative North Star: "The Scoreboard"**
 
-HealthComp looks like the board above an arena. Numbers are the heroes: heavy,
-compressed numerals sized to be read across a room, under condensed capital
-labels. Everything that is not a number is flat and neutral, a page tone and a
-panel tone one step apart, so the board never competes with the score. Colour
-is rationed to a single meaning: it is you. Your rings keep Apple's Move,
-Exercise and Stand hues; your score, name and wins are amber; your opponent and
-every piece of structure are ink and grey.
+HealthComp looks like the board above an arena, with the two people on it. A
+match is always the same picture: your face, a slash, their face, and the score
+under each in heavy compressed numerals. That picture stands on a black stage in
+light mode and in dark mode. Everything around it is quiet: a warm page, white
+cards, system text.
 
-The mood is sporty and bold. Weight is heavy, edges are firm, type is
-condensed, and the mark's 12-degree slash runs through bars, splits and
-transitions as the line between you and them.
+The mood is a title night, but the furniture is iOS. The drama lives in the
+stage, the light and the set pieces. Lists, sheets, menus and settings look and
+behave like the system's own.
 
-It is not an Apple Fitness clone: no black field of glowing concentric rings as
-the main visual. And it is not licensed fight branding: the title-fight framing
-uses original art and wording only, never anything that reads as a real
-promotion's graphics.
+It is not an Apple Fitness clone: rings appear only where they are a person's
+real Activity rings. It is not licensed fight branding either: the title-fight
+framing uses original art and wording only.
 
 **Key Characteristics:**
-- Heavy compressed score numerals over condensed capital labels.
-- One accent, amber, and it always means the viewer.
-- Flat surfaces; depth comes from tone, not shadow.
-- The 12-degree slash as the recurring divider and the origin of motion.
-- System typeface only (SF Pro in its compressed and condensed widths).
-- Light and dark are both first-class; the watch is always dark.
+- Faces first. Two large, untouched pictures and one slash say "match".
+- One scoreboard. The same stage on Home, in a match, in widgets, in the Live
+  Activity and on the watch.
+- One comparison row: your number, a label, their number, and a bar that grows
+  from the middle.
+- Amber means you, and it is only ever seen bright: on black, or as a fill.
+- One light. A warm spotlight stands behind whoever leads.
+- System typeface only.
 
 ## Colors
 
-A neutral warm-grey board with one amber voice and Apple's three ring hues.
+### You and them
+- **Amber** (`you-fill`): your score, your wins, your side of a bar and the ring
+  around your picture. As text it appears only on black. On a light page your
+  text is ink; amber is never darkened to make it readable.
+- **Ink** (`ink`): the other person, primary text and primary buttons.
 
-### Primary
-- **Your Amber** (`you`, `you-dark`, `you-fill`): the viewer's score, name, wins
-  and side of any split. As text it darkens in light mode to hold 4.5:1; as a
-  fill it stays bright in both modes and carries `on-you-fill` content.
+### Rings
+- **Ring hues** (`ring-move`, `ring-exercise`, `ring-stand`) match Apple's
+  Activity rings and mark a row about that ring. In light mode the green and
+  cyan are deepened so that a small marker still reads.
+- **Mark hues** (`mark-*`) belong to the logo and the belt.
+- **Sleep** (`sleep`): a night, in a match that counts sleep.
 
-### Secondary
-- **Move Red** (`move`), **Exercise Green** (`exercise`), **Stand Blue**
-  (`stand`): the viewer's own ring detail, and the three bars of the mark.
-  Never used for an opponent, a status or decoration.
-
-### Neutral
-- **Ink** (`ink`): primary text, the opponent, and neutral primary buttons.
-- **Ground** (`ground`): the page, and the navigation bar so each screen reads
-  as one surface.
-- **Secondary** and **Tertiary** (`secondary`, `tertiary`): supporting text.
-- **Panel** (`panel`): cards and grouped rows, one tone off the ground.
-- **Control** (`control`): secondary buttons and a pressed row.
-- **Hairline**, **Outline**, **Track**, **Faint** (`hairline`, `outline`,
-  `track`, `faint`): dividers, strokes, empty bar tracks and placeholders.
-- **Belt Well** (`belt-well`): the dark stage behind belt art in both modes.
+### Surfaces
+- **Ground**: the page. Warm grey in light mode, black in dark mode.
+- **Card** (`panel`): white on the ground, or one tone up in dark mode.
+- **Sheet**: in dark mode a sheet is one tone up, as on iOS: every surface has a
+  `raised` value that applies inside a sheet, so its edge stays visible.
+- **Stage** (`stage`): the black surface of a live match, a score, a person or
+  the belt. Content on a stage always uses the dark palette.
+- **Spotlight** (`spotlight`): a soft warm light on a stage. It is a light, not
+  a colour for shapes.
 
 ### Named Rules
-**The Colour Means You Rule.** Ring hues and amber are only ever the viewer's
-own. The opponent and all structure stay neutral. No new colours are added;
-the one exception is indigo `sleep`, your night in a Rings + Sleep match, used
-like a fourth ring (owner, 2026-11-15).
+**The Bright Amber Rule.** Amber text on black, amber fill anywhere, never brown.
 
-**The Neutral Action Rule.** Primary buttons are ink, not amber. Colour is not
-spent on calls to action.
+**The Neutral Action Rule.** Primary buttons are ink. Colour is not spent on
+calls to action.
+
+**The Untouched Picture Rule.** A person's picture is cropped to a circle and
+nothing else. No tint, no greyscale, no blend. A person who is behind is dimmed,
+not recoloured.
 
 ## Typography
 
-**Display Font:** SF Pro Compressed, heavy (system)
-**Body Font:** SF Pro (system)
-**Label Font:** SF Pro Condensed, bold (system)
+SF Pro for everything. SF Pro Compressed Heavy only for a score, a record or a
+verdict ("You beat Sam"). Section titles are bold title 3; row titles are
+headline; details are subheadline in the secondary grey.
 
-**Character:** One family at three widths. Compressed carries the score,
-condensed carries structure, regular carries sentences. Nothing is bundled;
-everything is a Dynamic Type text style.
+Buttons and menu commands use title case, as iOS does: "Add Friend". Page titles,
+section titles, rows and sentences use sentence case: "Match calendar". There are
+no small capitals and no tracked labels. The only capitals are the belt's
+"AND NEW" and "AND STILL".
 
-### Hierarchy
-- **Display** (heavy, compressed, 28 to 96pt by context, tabular figures):
-  scores and the verdict. Sized with `@ScaledMetric` so it still follows
-  Dynamic Type.
-- **Headline** (heavy, condensed, large title): the one big statement on a
-  result or ceremony screen.
-- **Title** (heavy, condensed, title 3): names and row leads.
-- **Body** (regular, subheadline, with callout and caption as steps down):
-  sentences and supporting detail.
-- **Label** (bold, condensed, footnote, 1.2pt tracking, capitals): section and
-  status labels. The most used style in the app.
+A score has a slash: 2,211 / 2,039. A record has thin grey dashes: 6–3–1. Details
+joined with a middle dot break at the dot when they do not fit (`DotText`).
 
-### Named Rules
-**The Three Widths Rule.** Compressed for numbers that are scores, condensed
-for labels and names, regular for prose. A width is never chosen for looks.
-
-**The Scaled Score Rule.** Fixed-size score numerals go through `@ScaledMetric`
-relative to a text style. No bare point sizes for text.
+Text uses Dynamic Type styles. Score sizes go through `@ScaledMetric`. At
+accessibility sizes, side-by-side layouts stack with `AnyLayout`.
 
 ## Layout
 
-iPhone in portrait only. One navigation stack rooted at Home, with no tab bar;
-each screen does one job. Detail lives in a pushed screen, a sheet (large, or
-medium then large) or a ••• menu, and the one primary action is pinned.
+iPhone in portrait. One navigation stack rooted at Home, no tab bar, one job per
+screen. Detail lives in a pushed screen, a sheet or a ••• menu, and the one
+primary action is pinned at the bottom over a soft fade (`pinnedFooter`). Content
+fades into the page under the navigation bar (`pageEdge`), so a title never sits
+on a black card. A sheet pins its title and its close button (`pinnedHeader`).
+When the large heading is part of the content, the bar repeats it after it scrolls
+away (`barTitle`).
 
-Spacing sits on a 4pt base. 16 is the page gutter and the default panel
-padding; 12 and 8 are the working gaps inside a panel; 20 and 24 separate
-sections. Panels span the full width inside the gutter. Layouts are checked at
-the largest accessibility text size.
+Page gutter 16. Cards are 12 apart, 28 before a new section. Card padding 20
+(`Theme.cardInset`). Rows are 64 to 74 high with a 46-point picture and a gap of
+14, so every row title starts at the same place. Dividers run from the text to
+the edge of the card. A note under a card is a footnote, 20 from the edge of the
+screen. Every screen is checked at the largest text size, in light and in dark.
+
+Home has one order for every format: what needs you, what is live, what is next,
+recent results, history.
 
 ## Elevation & Depth
 
-Flat. Depth is carried by tone: a panel is one step off the ground, a control
-one step off the panel, and a hairline separates rows inside a panel. Bars are
-opaque in the ground colour with no shadow line.
-
-### Named Rules
-**The Flat Board Rule.** No shadows on everyday screens. Glow and flash are
-allowed only inside the set pieces: the versus intro, the judges' decision and
-the belt ceremonies.
+Tone, not shadow. A card is lighter than the page; a stage is black. Light is the
+only effect: the spotlight behind the leader on a stage, stronger on a result.
+Shadows are allowed under a floating control and under a reaction bubble.
 
 ## Shapes
 
-Continuous-corner rectangles at three sizes: panels (20), buttons and controls
-(14), and small chips and thumbnails (8). Avatars are circles, with an amber
-ring on the viewer's own. Against those soft containers the signature shape is
-hard: the slanted bar, a parallelogram cut at the mark's 12 degrees, whose
-neighbours leave a slash-shaped gap. The mark itself is three ring-coloured
-bars facing one ink block across that slash.
+Continuous corners: stage 30, large button 28, card 26, compact button 20, inset
+16. Pictures are circles; bots are rounded squares. Against these soft shapes the
+one hard shape is the 12-degree slanted bar: the divider between two people, the
+week's days, comparison bars and row markers.
 
 ## Components
 
-The intended feel is **tactile and punchy**: a control should feel physical and
-satisfying to hit. The shared button styles answer a press with an opacity
-dip, a small scale and a light haptic tap.
+### Stage
+`.stage(light:)` gives the black surface, the spotlight and the dark palette. Use
+it for a live match, a person, a challenge and the belt. `CompetitionScoreStage`
+is the full scoreboard; `CompetitionCompactStage` is a further match on Home. A
+result, a recap, a badge, the welcome screen and every set piece use a whole
+black page. A match that does not count the usual three rings says so before the
+day: "Move only · Day 3 of 7".
+
+### Comparison row
+`CompetitionComparisonRow` is the only way to compare two numbers. The higher
+number is bold ink, the lower is grey, and both bars share one scale.
+
+### Rings
+`ActivityRingsWell` holds Apple's own `HKActivityRingView` on black, one person to
+a set, labelled with that person's picture. Do not draw anything else that looks
+like an Activity ring.
+
+### Person
+`PersonAvatar` draws every picture. You wear the amber ring. The belt holder wears
+the belt plate. A reaction is a small bubble on the picture of the person who
+sent it. A winner is shown by their picture, so a past week leads with the person
+who won it.
+
+Where pictures overlap, the upper one cuts a thin gap out of the lower one
+(`cutsOut` inside a compositing group), so the surface shows through. Do not draw
+a ring in the surface colour. A toolbar ignores blend modes, so nothing overlaps
+there: the request count sits beside the friends symbol. Names under pictures that
+face each other share one size.
+
+### Belt and medals
+The belt, its four films and the badges are rendered from one 3D model set: gold,
+enamel and leather under the same light. Do not draw them in vector. An unearned
+badge is the same medal in plain stone. An earned medal turns under a finger and
+is engraved on the back.
 
 ### Buttons
-- **Shape:** continuous rounded rectangle (14), full width, 54 minimum height.
-- **Primary:** ink fill, on-ink condensed headline label, 18 by 12 padding.
-- **Secondary:** control fill, ink label, same geometry.
-- **Quiet:** text only in secondary grey, 44 minimum height, for rare and
-  destructive actions.
-- **Pressed / Disabled:** opacity 0.8 and scale 0.97 (no scale under Reduce
-  Motion) over 140ms ease-out, with a light impact haptic; disabled 0.45.
-- **Busy:** the label stays and dims; a spinner replaces it only after 200ms.
-- **Press card:** tappable cards scale to 0.96 on press, skipped under Reduce
-  Motion.
+Primary is ink, secondary is the control tone, quiet is text only. A press dips
+the opacity, scales to 0.97 and gives a light haptic tap. A disabled button goes
+to the control tone and stays opaque.
 
-### Cards / Containers
-- **Corner Style:** continuous, 20.
-- **Background:** panel tone on the ground.
-- **Shadow Strategy:** none (see Elevation & Depth).
-- **Border:** none; hairlines only between rows inside a panel.
-- **Internal Padding:** 16.
-- **Rows:** a pressed row fills with the control tone in place; rows do not
-  scale, which would break the panel's edge.
+### Widgets, Live Activity and watch
+The same stage, pictures, slash and bars at a smaller size. Pictures come from
+small files that the app writes to the App Group; without one, the first letter
+stands in.
 
-### Inputs / Fields
-- System text fields and toggles.
-- Segments are the app's own (`CompetitionSegments`): a control-tone track
-  with a ground-tone thumb outlined in `outline`, since ground on control is
-  only 1.2:1. The selected label is heavy ink, the others semibold secondary
-  (5.2:1 light, 6.3:1 dark). The thumb moves with Settle.
+## Motion
 
-### Navigation
-- Opaque ground-coloured bar with no shadow line, inline titles, ink text.
-  Rare actions sit in a ••• menu; sheets use system detents.
+- **Grow** (450 ms, one overshoot): a bar or a length, once.
+- **Settle** (300 ms, no bounce): anything live that moves or resizes.
+- **Sweep** (800 ms, smooth): the spotlight moving to a new leader, and a total
+  that counts up.
+- **Pop** (460 ms, small bounce): a picture or a bubble that arrives.
+- **Scroll** (450 ms, smooth): a page that scrolls itself.
+- **Fade** (200 ms): appearance, and what motion becomes under Reduce Motion.
+- **Press** (140 ms): touch.
+- **Late** (150 ms after 200 ms): what arrives after its cause.
 
-### Section Label
-- Condensed bold footnote in capitals with 1.2pt tracking, ink, marked as a
-  header for VoiceOver.
+A match card opens into its match with the system zoom transition.
 
-### Score Numerals
-- Compressed heavy tabular figures. A changing score rolls digit by digit; under
-  Reduce Motion it cross-fades.
-
-### Motion
-- **Grow** (450ms, one overshooting curve): length or possession changing
-  once. Geometry only, never colour. The only overshoot in the system.
-- **Settle** (300ms, no bounce): anything live that moves or resizes.
-- **Fade** (200ms ease-out): appearance only, and what motion becomes under
-  Reduce Motion.
-- **Press** (140ms ease-out): touch.
-- **Late** (150ms after a 200ms wait): anything that arrives after its cause.
-- Grow and settle land on their final state under Reduce Motion and when the
-  display is dimmed.
+### Set pieces
+The match intro, the judges' decision, the belt films and the result are one
+sequence, and each hands its last frame to the next screen. In the intro the two
+pictures land either side of the slash, then fly to their places on the
+scoreboard as the page opens along the slash. In the decision three judges count
+up the total, the light goes out, and the winner grows into the picture at the
+top of the result. Every set piece can be skipped with a tap, plays once, and has
+a still version for Reduce Motion.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep colour for the viewer: ring hues for their rings, amber for their
-  score, name and wins.
-- **Do** make the number the largest thing on the screen, in compressed heavy
-  tabular figures.
-- **Do** build surfaces from ground, panel and control tones with hairlines.
-- **Do** use the Theme tokens, `SectionLabel`, `themePanel` and the three button
-  styles before making a new one.
-- **Do** choose motion from the five named animations by what changed.
+- **Do** start from the stage, the comparison row, the person row and the card
+  before making a new component.
+- **Do** make the faces and the score the largest things on the screen.
+- **Do** keep words few: a title, a number, one line of detail.
 - **Do** give every moving piece a still state for Reduce Motion.
-- **Do** make controls feel tactile and punchy when refining them.
 
 ### Don't:
-- **Don't** colour an opponent, a status or a button with ring hues or amber.
-- **Don't** add a colour that is not in the Theme.
-- **Don't** add shadows to everyday screens.
-- **Don't** make glowing concentric rings on black the main visual.
+- **Don't** put amber text on a light surface.
+- **Don't** recolour, tint or mask a person's picture into another shape.
+- **Don't** set labels in capitals or with extra tracking.
+- **Don't** add a coloured background to a screen. The page is the ground or
+  black.
+- **Don't** draw a ring that is not somebody's Activity ring.
 - **Don't** use anything that reads as a real fight promotion's graphics, name,
   logo or catchphrases.
-- **Don't** set text in a bare point size.
-- **Don't** add a second overshooting curve.

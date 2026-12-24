@@ -313,14 +313,4 @@ final class AccountFeatureTests: XCTestCase {
         await signOutStore.receive(.delegate(.signOutRequested))
     }
 
-    func testAppleSignInButtonContrastsWithCurrentColorScheme() {
-        XCTAssertEqual(
-            AppleSignInAppearance.buttonStyle(for: .light),
-            .black
-        )
-        XCTAssertEqual(
-            AppleSignInAppearance.buttonStyle(for: .dark),
-            .white
-        )
-    }
 }

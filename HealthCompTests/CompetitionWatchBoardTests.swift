@@ -84,7 +84,7 @@ final class CompetitionWatchBoardTests: XCTestCase {
     }
 
     func testPayloadRoundTripsWithoutThePersonID() throws {
-        let sent = CompetitionWatchPayload(snapshot: fixture("several"), sentAt: 100)
+        let sent = CompetitionWatchPayload(snapshot: fixture("several"), sentAt: 100, faces: ["you.jpg"])
         let received = try XCTUnwrap(CompetitionWatchPayload(sent.dictionary))
         XCTAssertEqual(received, sent)
         guard case let .store(snapshot) = received.action(after: nil) else {
@@ -138,7 +138,7 @@ final class CompetitionWatchBoardTests: XCTestCase {
         XCTAssertEqual(rows.map(\.value), ["+54", "2nd", "−371", "−19", ""])
         XCTAssertEqual(rows.map(\.isYours), [true, false, false, false, false])
         XCTAssertEqual(rows[0].spoken, "You lead Sam by 54 points. Day 5.")
-        XCTAssertEqual(rows[1].spoken, "Four-Way, Day 4 of 7. You're 2nd. 48 behind Sam.")
+        XCTAssertEqual(rows[1].spoken, "Four-Way, Day 4 of 7. You’re 2nd. 48 behind Sam.")
         XCTAssertEqual(rows[2].spoken, "Robin leads by 371 points. 372 points to take the lead. 31 of 403 today.")
         XCTAssertEqual(rows[4].spoken, "Jo, Final.")
 
@@ -179,16 +179,16 @@ final class CompetitionWatchBoardTests: XCTestCase {
 
     func testStatusInlineAndCornerForEveryState() {
         let rows: [(scenario: String, status: String, inline: String, corner: String)] = [
-            ("live", "Day 5", "+54 · Day 5 · Sam", "DAY 5 · SAM"),
-            ("trailing", "Day 3", "−54 · Day 3 · Sam", "DAY 3 · SAM"),
-            ("square", "Day 2", "0 · Day 2 · Sam", "DAY 2 · SAM"),
-            ("lastDay", "Last day", "+19 · Last day · Sam", "LAST DAY · SAM"),
-            ("pending", "Pending", "+19 · Pending · Sam", "PENDING · SAM"),
-            ("won", "Final", "+114 · Final · Sam", "FINAL · SAM"),
-            ("lost", "Final", "−20 · Final · Sam", "FINAL · SAM"),
-            ("tied", "Final", "0 · Final · Sam", "FINAL · SAM"),
-            ("closeFinal", "Final", "−0.15 · Final · Sam", "FINAL · SAM"),
-            ("scheduled", "Day 1 is Sunday", "Day 1 is Sun · Sam", "DAY 1 · SAM"),
+            ("live", "Day 5", "+54 · Day 5 · Sam", "Day 5 · Sam"),
+            ("trailing", "Day 3", "−54 · Day 3 · Sam", "Day 3 · Sam"),
+            ("square", "Day 2", "0 · Day 2 · Sam", "Day 2 · Sam"),
+            ("lastDay", "Last day", "+19 · Last day · Sam", "Last day · Sam"),
+            ("pending", "Pending", "+19 · Pending · Sam", "Pending · Sam"),
+            ("won", "Final", "+114 · Final · Sam", "Final · Sam"),
+            ("lost", "Final", "−20 · Final · Sam", "Final · Sam"),
+            ("tied", "Final", "0 · Final · Sam", "Final · Sam"),
+            ("closeFinal", "Final", "−0.15 · Final · Sam", "Final · Sam"),
+            ("scheduled", "Day 1 is Sunday", "Day 1 is Sun · Sam", "Day 1 · Sam"),
         ]
         for row in rows {
             let shown = match(row.scenario)
@@ -201,8 +201,8 @@ final class CompetitionWatchBoardTests: XCTestCase {
     func testRedactedCopyNamesNoOneAndShowsNoMargin() {
         let live = match("live")
         XCTAssertEqual(live.inlineText(at: now, redacted: true, locale: en), "Day 5")
-        XCTAssertEqual(live.cornerLabel(at: now, redacted: true, locale: en), "DAY 5")
-        XCTAssertEqual(match("scheduled").cornerLabel(at: now, redacted: true, locale: en), "DAY 1")
+        XCTAssertEqual(live.cornerLabel(at: now, redacted: true, locale: en), "Day 5")
+        XCTAssertEqual(match("scheduled").cornerLabel(at: now, redacted: true, locale: en), "Day 1")
     }
 
     func testBeltRowAndCardCopy() {
@@ -526,9 +526,9 @@ final class CompetitionWatchBoardTests: XCTestCase {
     }
 
     func testWeekHeaderTitleAdaptsToMatchFormatAndStanding() {
-        XCTAssertEqual(match("live").weekHeaderTitle(at: now), "Week rounds")
-        XCTAssertEqual(match("groupDoubles").weekHeaderTitle(at: now), "Week rounds")
-        XCTAssertEqual(match("groupFFA").weekHeaderTitle(at: now), "Week vs 1st")
+        XCTAssertEqual(match("live").weekHeaderTitle(at: now), "This week")
+        XCTAssertEqual(match("groupDoubles").weekHeaderTitle(at: now), "This week")
+        XCTAssertEqual(match("groupFFA").weekHeaderTitle(at: now), "You and 1st")
 
         var ffaLeading = match("groupFFA")
         ffaLeading.group?.rows = [
@@ -536,7 +536,7 @@ final class CompetitionWatchBoardTests: XCTestCase {
             .init(place: 2, name: "Sam", points: 1_712, isYou: false),
             .init(place: 3, name: "Priya", points: 1_498, isYou: false),
         ]
-        XCTAssertEqual(ffaLeading.weekHeaderTitle(at: now), "Week vs 2nd")
+        XCTAssertEqual(ffaLeading.weekHeaderTitle(at: now), "You and 2nd")
     }
 
     func testCustomMetricsRoundTripAndSpokenSummary() throws {

@@ -90,18 +90,18 @@ final class GroupMatchPresentationTests: XCTestCase {
     }
 
     func testLiveLeadTargetsTheNextPlaceUp() {
-        XCTAssertEqual(fixture(.liveFFA).leadText, "You're 2nd. 48 behind Sam.")
+        XCTAssertEqual(fixture(.liveFFA).leadText, "You’re 2nd. 48 behind Sam.")
     }
 
     func testAGapSmallerThanAPointIsNotShownAsZero() throws {
         let match = try dayOne([.you: 10_000, .sam: 10_001, .priya: 0, .leo: 0])
         XCTAssertEqual(match.lead, .chasing(place: 2, gap: 1, behind: [.seat(Player.sam.seatID)]))
-        XCTAssertEqual(match.leadText, "You're 2nd. 0.01 behind Sam.")
+        XCTAssertEqual(match.leadText, "You’re 2nd. 0.01 behind Sam.")
     }
 
     func testLeadNamesEveryoneTiedOnTheNextPlace() throws {
         let match = try dayOne([.you: 100, .sam: 300, .priya: 300, .leo: 0])
-        XCTAssertEqual(match.leadText, "You're 3rd. 2 behind Sam and Priya.")
+        XCTAssertEqual(match.leadText, "You’re 3rd. 2 behind Sam and Priya.")
     }
 
     func testFirstAloneLeadsAndTiedFirstNeverSaysYouLead() throws {

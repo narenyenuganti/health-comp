@@ -33,10 +33,7 @@ struct WatchMatchProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<WatchMatchEntry>) -> Void) {
         let now = Date.now
         let snapshot = stored
-        let stale = (snapshot?.matches ?? []).compactMap {
-            $0.updatedAt?.addingTimeInterval(CompetitionWidgetSnapshot.Match.staleAfter)
-        }
-        let boundaries = Array(Set((snapshot?.timelineDates(after: now) ?? []) + stale.filter { $0 > now })).sorted()
+        let boundaries = snapshot?.timelineDates(after: now) ?? []
         let entries = ([now] + boundaries).map { WatchMatchEntry(date: $0, snapshot: snapshot) }
         completion(Timeline(entries: entries, policy: boundaries.isEmpty ? .never : .atEnd))
     }
@@ -87,15 +84,12 @@ struct WatchMatchComplicationView: View {
     @ViewBuilder
     private func widgetBackground(for content: CompetitionWidgetContent) -> some View {
         if family == .accessoryRectangular, case let .match(match) = content {
-            let tint: Color = if !match.isStale(at: entry.date), match.side == .you {
-                Theme.youFill.opacity(0.22)
-            } else {
-                Color(uiColor: UIColor(hex: 0x3A3D46)).opacity(0.38)
-            }
-            LinearGradient(
-                colors: [tint, Color(uiColor: UIColor(hex: 0x0B0B0D))],
-                startPoint: .topLeading,
-                endPoint: .bottom
+            let light = match.group == nil ? match.side : .you
+            StageBackground(
+                light: match.isStale(at: entry.date) ? nil : UnitPoint(
+                    x: light == .you ? 0.2 : light == .them ? 0.8 : 0.5, y: 0.4
+                ),
+                strength: 0.34, radius: 110, base: .black
             )
         } else {
             Color.black
@@ -113,7 +107,7 @@ struct WatchMatchComplicationView: View {
                 AccessoryWidgetBackground()
                 VStack(spacing: 0) {
                     Text(staleTime ?? circular.caption)
-                        .font(.caption2.weight(.bold).width(.condensed))
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -137,7 +131,7 @@ struct WatchMatchComplicationView: View {
         let stale = match.isStale(at: entry.date)
         return Text(text)
             .font(.score(size: size))
-            .foregroundStyle(stale ? Theme.secondary : match.side == .you ? Theme.you : Theme.ink)
+            .foregroundStyle(stale ? Theme.secondary : match.side == .you ? Theme.youFill : Theme.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
             .widgetAccentable(match.side == .you && !stale)
@@ -159,7 +153,7 @@ struct WatchMatchComplicationView: View {
         default:
             VStack(alignment: .leading, spacing: 0) {
                 Text(text.title)
-                    .font(.headline.width(.condensed))
+                    .font(.headline)
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -185,7 +179,7 @@ private struct WatchRectangularView: View {
                 let lines = match.rectangularLines(at: date)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(match.name)
-                        .font(.headline.width(.condensed))
+                        .font(.headline)
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .privacySensitive()
@@ -200,7 +194,7 @@ private struct WatchRectangularView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     header
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
-                        number(match.userPointsText(), Theme.you)
+                        number(match.userPointsText(), Theme.youFill)
                             .widgetAccentable()
                         Spacer(minLength: 4)
                         SlantedBar()
@@ -239,9 +233,7 @@ private struct WatchRectangularView: View {
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .font(.caption2.weight(.bold).width(.condensed))
-            .tracking(0.8)
-            .textCase(.uppercase)
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(Theme.secondary)
             .lineLimit(1)
     }

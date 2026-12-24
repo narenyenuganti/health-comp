@@ -97,7 +97,8 @@ extension View {
         isFirstView: Bool,
         replay: Binding<Bool> = .constant(false),
         judgesReplay: Binding<Bool> = .constant(false),
-        onFinished: @escaping () -> Void
+        seats: PortraitSeats? = nil,
+        onFinished: @escaping (_ hasShownWinner: Bool) -> Void
     ) -> some View {
         modifier(CompetitionBeltCeremony(
             event: event,
@@ -106,6 +107,7 @@ extension View {
             isFirstView: isFirstView,
             replay: replay,
             judgesReplay: judgesReplay,
+            seats: seats,
             onFinished: onFinished
         ))
     }
@@ -118,7 +120,8 @@ private struct CompetitionBeltCeremony: ViewModifier {
     let isFirstView: Bool
     @Binding var replay: Bool
     @Binding var judgesReplay: Bool
-    let onFinished: () -> Void
+    let seats: PortraitSeats?
+    let onFinished: (_ hasShownWinner: Bool) -> Void
 
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppStorage(CompetitionMotionSeen.storageKey) private var seen = CompetitionMotionSeen()
@@ -127,6 +130,7 @@ private struct CompetitionBeltCeremony: ViewModifier {
     @State private var isCovered = false
     @State private var pendingAnnouncement: String?
     @State private var showsJudges = false
+    @State private var hasShownWinner = false
     @State private var isReplay = false
 
     private var script: CompetitionBeltCeremonyScript? {
@@ -138,21 +142,23 @@ private struct CompetitionBeltCeremony: ViewModifier {
         content
             .overlay {
                 if isCovered || (!didStart && isFirstView && (competitionJudgesAreOn || script != nil) && !voiceOver) {
-                    Theme.beltWell.ignoresSafeArea()
+                    Color.black.ignoresSafeArea()
                 }
             }
             .fullScreenCover(isPresented: $isShowing, onDismiss: announcePending) {
                 if showsJudges, let competition {
                     CompetitionJudgesReveal(
                         bout: CompetitionJudgesBout(competition),
-                        onFinished: finishJudges,
-                        onSkip: finishJudges,
+                        seats: seats,
+                        leadsToBelt: !isReplay && script != nil,
+                        onFinished: { finishJudges(hasShownWinner: true) },
+                        onSkip: { finishJudges() },
                         onBackground: {
                             mark(.judges)
                             finish()
                         }
                     )
-                    .presentationBackground(Theme.ground)
+                    .presentationBackground(.black)
                 } else if let script {
                     CompetitionBeltCeremonyPlayer(
                         script: script,
@@ -170,7 +176,7 @@ private struct CompetitionBeltCeremony: ViewModifier {
                 } else if hasPendingBelt {
                     playBelt()
                 } else {
-                    onFinished()
+                    onFinished(false)
                 }
             }
             .onChange(of: replay) { _, isOn in
@@ -208,11 +214,19 @@ private struct CompetitionBeltCeremony: ViewModifier {
             return
         }
         showsJudges = true
-        isCovered = true
-        present(true)
+        cover()
     }
 
-    private func finishJudges() {
+    private func cover() {
+        isCovered = true
+        guard !isReplay, !isShowing else { return present(true) }
+        Task {
+            try? await Task.sleep(for: .seconds(competitionCeremonyDelay))
+            present(true)
+        }
+    }
+
+    private func finishJudges(hasShownWinner: Bool = false) {
         mark(.judges)
         if voiceOver, let competition {
             let decision = competitionJudgesDecision(days: competition.days, you: competition.userPoints, them: competition.opponentPoints)
@@ -221,16 +235,17 @@ private struct CompetitionBeltCeremony: ViewModifier {
             pendingAnnouncement = "\(result), \(decision.label.lowercased()), \(competitionPointsText(competition.userPoints)) to \(competitionPointsText(competition.opponentPoints))\(belt)."
             if !isReplay, script != nil { mark(.belt) }
             finish()
-        } else if isReplay {
-            finish()
+        } else if isReplay || script == nil {
+            finish(hasShownWinner: hasShownWinner)
         } else {
+            self.hasShownWinner = hasShownWinner
             playBelt()
         }
     }
 
     private func finishBelt() {
         mark(.belt)
-        verdict()
+        verdict(hasShownWinner: hasShownWinner)
     }
 
     private func announcePending() {
@@ -251,22 +266,21 @@ private struct CompetitionBeltCeremony: ViewModifier {
                 if !isShowing { announcePending() }
                 finish()
             } else {
-                isCovered = true
-                present(true)
+                cover()
             }
         } else {
             finish()
         }
     }
 
-    private func verdict() {
+    private func verdict(hasShownWinner: Bool = false) {
         isCovered = false
-        if !isReplay { onFinished() }
+        if !isReplay { onFinished(hasShownWinner) }
         isReplay = false
     }
 
-    private func finish() {
-        verdict()
+    private func finish(hasShownWinner: Bool = false) {
+        verdict(hasShownWinner: hasShownWinner)
         present(false)
     }
 
@@ -278,7 +292,7 @@ private struct CompetitionBeltCeremony: ViewModifier {
 }
 
 private struct CompetitionBeltCeremonyPlayer: View {
-    private static let hold: Duration = .seconds(1.2)
+    private var hold: Duration { .seconds(script.detail != nil || script.defenses != nil ? 2 : 1.2) }
 
     let script: CompetitionBeltCeremonyScript
     let onLeaving: () -> Void
@@ -288,6 +302,7 @@ private struct CompetitionBeltCeremonyPlayer: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var player: AVPlayer?
     @State private var poster: UIImage?
+    @State private var isLit = false
     @State private var showsWords = false
     @State private var thuds = 0
     @State private var isLeaving = false
@@ -298,6 +313,7 @@ private struct CompetitionBeltCeremonyPlayer: View {
                 .ignoresSafeArea()
             if let player {
                 CompetitionBeltCeremonyVideo(player: player, clip: script.clip)
+                    .opacity(isLit ? 1 : 0)
                     .ignoresSafeArea()
             }
             if let poster {
@@ -321,7 +337,7 @@ private struct CompetitionBeltCeremonyPlayer: View {
         }
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
-        .statusBarHidden()
+        .statusBarHidden(competitionHidesStatusBar)
         .opacity(isLeaving ? 0 : 1)
         .contentShape(Rectangle())
         .onTapGesture { skip() }
@@ -365,7 +381,7 @@ private struct CompetitionBeltCeremonyPlayer: View {
             poster = image
             showsWords = true
         }
-        try? await Task.sleep(for: Duration.seconds(0.2) + Self.hold)
+        try? await Task.sleep(for: .seconds(2.8))
     }
 
     private func playClip() async {
@@ -383,6 +399,7 @@ private struct CompetitionBeltCeremonyPlayer: View {
         }
         guard item.status == .readyToPlay else { return }
         player.play()
+        withAnimation(Motion.fade) { isLit = true }
 
         func wait(until time: TimeInterval) async -> Bool {
             let remaining = time - player.currentTime().seconds
@@ -410,7 +427,7 @@ private struct CompetitionBeltCeremonyPlayer: View {
             }
         }
         guard await wait(until: item.duration.seconds) else { return }
-        try? await Task.sleep(for: Self.hold)
+        try? await Task.sleep(for: hold)
     }
 
     private func skip() {
@@ -440,36 +457,46 @@ private struct CompetitionBeltCeremonyWords: View {
     let rolls: Bool
 
     @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 96
-    @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
     @ScaledMetric(relativeTo: .title) private var countSize: CGFloat = 30
     @State private var rolled = 0
+    @State private var hasLanded = false
+
+    private var isUp: Bool { hasLanded || !rolls }
 
     var body: some View {
         VStack(spacing: 8) {
             Text(script.headline)
                 .font(.score(size: headlineSize))
-                .foregroundStyle(script.isYours ? Theme.you : Theme.ink)
+                .foregroundStyle(script.isYours ? Theme.youFill : Theme.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            Text(script.title)
-                .font(.system(size: titleSize, weight: .heavy).width(.condensed))
-                .foregroundStyle(Theme.ink)
-                .minimumScaleFactor(0.6)
-            if let detail = script.detail {
-                Text(detail.uppercased())
-                    .themeLabel()
-                    .foregroundStyle(Theme.secondary)
+                .scaleEffect(isUp ? 1 : 1.4)
+                .animation(rolls ? Motion.pop : nil, value: isUp)
+            VStack(spacing: 4) {
+                Text(script.title)
+                    .font(.title2.bold())
+                    .foregroundStyle(Theme.ink)
+                    .minimumScaleFactor(0.6)
+                if let detail = script.detail {
+                    Text(detail)
+                        .font(.body)
+                        .foregroundStyle(Theme.secondary)
+                }
             }
+            .offset(y: isUp ? 0 : 14)
+            .opacity(isUp ? 1 : 0)
+            .animation(rolls ? Motion.beat(0) : nil, value: isUp)
             if let defenses = script.defenses {
                 HStack(spacing: 10) {
                     CompetitionDefensePips(count: defenses, lit: rolled, color: Theme.youFill)
                     Text(String(rolled))
                         .font(.score(size: countSize).monospacedDigit())
                         .foregroundStyle(Theme.ink)
-                    Text(rolled == 1 ? "DEFENSE" : "DEFENSES")
-                        .themeLabel()
+                    Text(rolled == 1 ? "defense" : "defenses")
+                        .font(.body)
                         .foregroundStyle(Theme.secondary)
                 }
+                .padding(.top, 4)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(competitionDefensesText(rolled))
                 .accessibilityIdentifier("competition.belt.ceremony.count")
@@ -489,7 +516,8 @@ private struct CompetitionBeltCeremonyWords: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
-        .containerRelativeFrame(.vertical, alignment: .top) { height, _ in height * 0.38 }
+        .onAppear { hasLanded = true }
+        .containerRelativeFrame(.vertical, alignment: .top) { height, _ in height * 0.325 }
     }
 }
 
@@ -550,7 +578,7 @@ func competitionJudgesDecision(
         )
     }
     let outcome: CompetitionOutcome = you == them ? .tie : you > them ? .win : .loss
-    var label = outcome == .tie ? "DRAW" : "BY TOTAL POINTS"
+    var label = outcome == .tie ? "Draw" : "By total points"
     let complete = Set(ordered.map(\.ordinal)) == Set(1...7) && ordered.count == 7
         && cards.allSatisfy { $0.yourTotal != nil && $0.theirTotal != nil }
     if complete, outcome != .tie {

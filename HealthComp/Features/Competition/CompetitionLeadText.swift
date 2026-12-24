@@ -21,10 +21,10 @@ func competitionLeadText(
     let margin = competitionDisplayedMargin(
         userPoints: userPoints, opponentPoints: opponentPoints
     )
-    guard margin != 0 else { return Text("All square.") }
+    guard margin != 0 else { return Text("All square") }
     let points = Text(competitionPointsText(abs(margin), locale: locale))
         .bold()
     return margin > 0
-        ? Text("You lead by \(points.foregroundStyle(Theme.you)).")
-        : Text("\(opponentDisplayName) leads by \(points.foregroundStyle(Theme.ink)).")
+        ? Text("You lead by \(points.foregroundStyle(Theme.you))")
+        : Text("\(opponentDisplayName) leads by \(points.foregroundStyle(Theme.ink))")
 }

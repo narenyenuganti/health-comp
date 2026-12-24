@@ -32,7 +32,7 @@ struct CompetitionLocalDateFormattingChecks {
         expect(competitionPointsText(382.2, locale: us), "382")
         expect(competitionPointsText(0.5, locale: us), "1")
         expect(competitionPointsText(2.5, locale: us), "3")
-        expect(competitionPointsText(nil, locale: us), "--")
+        expect(competitionPointsText(nil, locale: us), "–")
         expect(competitionPointsText(412.3, fractionDigits: 2, locale: us), "412.30")
         expect(competitionPointsText(1217, locale: de), "1.217")
         expect(normalized(competitionPointsText(1217, locale: fr)), "1 217")

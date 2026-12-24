@@ -15,7 +15,7 @@ final class RecordsAndBadgesUITests: XCTestCase {
 
         element("competition.ownProfile.badges").tap()
         XCTAssertTrue(app.navigationBars["Badges"].waitForExistence(timeout: 3))
-        XCTAssertEqual(element("competition.badges.count").label, "4 OF 9")
+        XCTAssertEqual(element("competition.badges.count").label, "4 of 9")
         XCTAssertEqual(
             element("competition.badge.comeback").label,
             "Comeback, earned twice. Win a week you trailed going into the last day."
@@ -27,7 +27,7 @@ final class RecordsAndBadgesUITests: XCTestCase {
 
         element("competition.badge.rival").tap()
         XCTAssertTrue(element("competition.badge.earned").waitForExistence(timeout: 3))
-        XCTAssertEqual(element("competition.badge.earned").label, "EARNED ONCE")
+        XCTAssertEqual(element("competition.badge.earned").label, "Earned once")
         shot("badge-sheet")
         element("competition.badge.latest").tap()
         XCTAssertTrue(element("competition.result").waitForExistence(timeout: 5))
@@ -42,7 +42,7 @@ final class RecordsAndBadgesUITests: XCTestCase {
             normalized(element("competition.ownRecords.best-week").label),
             "Best week: 2,223. Sep 7 – 13 · beat Sam"
         )
-        XCTAssertTrue(element("competition.ownRecords.weeks-won-in-a-row").label.hasPrefix("Weeks won in a row: 4."))
+        XCTAssertTrue(element("competition.ownRecords.win-streak").label.hasPrefix("Win streak: 4."))
         shot("records")
         element("competition.ownRecords.best-week").tap()
         XCTAssertTrue(element("competition.result").waitForExistence(timeout: 5))
@@ -61,7 +61,7 @@ final class RecordsAndBadgesUITests: XCTestCase {
         XCTAssertTrue(sam.waitForExistence(timeout: 5))
         sam.tap()
         XCTAssertTrue(app.navigationBars["Sam"].waitForExistence(timeout: 5))
-        let daysWon = element("competition.person.rings.unit").buttons["Days won"]
+        let daysWon = element("competition.person.rings.unit").buttons["Days"]
         scrollTo(daysWon, within: 0.6)
         let move = element("competition.person.rings.move")
         XCTAssertTrue(move.label.hasPrefix("Move: you won 0 weeks, Sam 10."), move.label)
@@ -79,9 +79,9 @@ final class RecordsAndBadgesUITests: XCTestCase {
         shot("history")
         filter.buttons["Lost"].tap()
         XCTAssertTrue(element("competition.history.shown").waitForExistence(timeout: 3))
-        XCTAssertEqual(element("competition.history.shown").label, "3 OF 10")
+        XCTAssertEqual(element("competition.history.shown").label, "3 of 10")
         filter.buttons["Won"].tap()
-        XCTAssertEqual(element("competition.history.shown").label, "6 OF 10")
+        XCTAssertEqual(element("competition.history.shown").label, "6 of 10")
         let comeback = element("competition.sharing.archived.a5000000-0000-4000-8000-000000000009")
         scrollTo(comeback)
         XCTAssertTrue(comeback.label.hasSuffix(". You won 4 of 7 days. Comeback badge"), comeback.label)
@@ -123,7 +123,6 @@ final class RecordsAndBadgesUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "rivalry",
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments

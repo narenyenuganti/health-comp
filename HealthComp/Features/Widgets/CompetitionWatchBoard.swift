@@ -3,12 +3,15 @@ import Foundation
 struct CompetitionWatchPayload: Equatable, Sendable {
     private static let sentAtKey = "sentAt"
     private static let snapshotKey = "snapshot"
+    private static let facesKey = "faces"
 
     var sentAt: TimeInterval
     var snapshot: Data?
+    var faces: [String]?
 
-    init(snapshot: CompetitionWidgetSnapshot?, sentAt: TimeInterval) {
+    init(snapshot: CompetitionWidgetSnapshot?, sentAt: TimeInterval, faces: [String]? = nil) {
         self.sentAt = sentAt
+        self.faces = faces
         self.snapshot = snapshot.flatMap { snapshot in
             var copy = snapshot
             copy.matches = snapshot.matches.map {
@@ -24,11 +27,13 @@ struct CompetitionWatchPayload: Equatable, Sendable {
         guard let sentAt = dictionary[Self.sentAtKey] as? TimeInterval else { return nil }
         self.sentAt = sentAt
         snapshot = dictionary[Self.snapshotKey] as? Data
+        faces = dictionary[Self.facesKey] as? [String]
     }
 
     var dictionary: [String: Any] {
         var dictionary: [String: Any] = [Self.sentAtKey: sentAt]
         dictionary[Self.snapshotKey] = snapshot
+        dictionary[Self.facesKey] = faces
         return dictionary
     }
 
@@ -136,8 +141,6 @@ extension CompetitionWidgetSnapshot.Rivalry {
 }
 
 extension CompetitionWidgetSnapshot.Match {
-    static let staleAfter: TimeInterval = 3_600
-
     enum Side: Equatable, Sendable { case you, square, them }
 
     var side: Side {
@@ -147,17 +150,20 @@ extension CompetitionWidgetSnapshot.Match {
         return margin > 0 ? .you : margin < 0 ? .them : .square
     }
 
-    func isStale(at date: Date) -> Bool {
-        guard state(at: date).isLiveOrPending, let updatedAt else { return false }
-        return date.timeIntervalSince(updatedAt) > Self.staleAfter
-    }
-
     func boardStatus(at date: Date, locale: Locale = .current) -> String {
         switch state(at: date) {
         case .finalPending: "Pending"
         case .final: "Final"
         default: status(at: date, compact: true, locale: locale)
         }
+    }
+
+    var groupHeadline: (title: String?, line: String?) {
+        if let place = groupPlaceText { return ("You are \(place)", group?.lead) }
+        guard group?.isDoubles == true, group?.lead != nil else { return (nil, group?.lead) }
+        let margin = competitionDisplayedMargin(userPoints: userPoints, opponentPoints: opponentPoints)
+        guard margin != 0 else { return ("All square", nil) }
+        return (margin > 0 ? "Your team leads" : "Your team is behind", "By \(competitionPointsText(abs(margin)))")
     }
 
     func inlineText(at date: Date, redacted: Bool = false, locale: Locale = .current) -> String {
@@ -173,7 +179,7 @@ extension CompetitionWidgetSnapshot.Match {
 
     func cornerLabel(at date: Date, redacted: Bool = false, locale: Locale = .current) -> String {
         let status = state(at: date) == .scheduled ? "Day 1" : boardStatus(at: date, locale: locale)
-        return (redacted ? status : "\(status) · \(group?.title ?? name)").uppercased()
+        return (redacted ? status : "\(status) · \(group?.title ?? name)")
     }
 
     func chase(
@@ -246,8 +252,8 @@ extension CompetitionWidgetSnapshot.Match {
     }
 
     func weekHeaderTitle(at date: Date) -> String {
-        guard let group, !group.isDoubles else { return "Week rounds" }
-        return group.yourPlace == 1 ? "Week vs 2nd" : "Week vs 1st"
+        guard let group, !group.isDoubles else { return "This week" }
+        return group.yourPlace == 1 ? "You and 2nd" : "You and 1st"
     }
 
     var customMetricsAccessibilityText: String? {

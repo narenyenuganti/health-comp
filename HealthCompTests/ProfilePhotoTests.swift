@@ -315,6 +315,7 @@ final class ProfilePhotoFeatureTests: XCTestCase {
             $0.photoReportsInFlight = []
             $0.profilePhotos = [:]
             $0.reportedPhotoOwners = [sam]
+            $0.ownersWithoutPhoto = [sam]
         }
         await store.send(.profilePhotoLoaded(sam, photo))
         await store.send(.photoReportConfirmed(sam))

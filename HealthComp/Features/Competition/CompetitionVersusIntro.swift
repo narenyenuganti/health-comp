@@ -15,11 +15,6 @@ struct CompetitionVersusIntroContent: Equatable {
     var announcement: String { "You versus \(them). \(dayLine)." }
 }
 
-private struct VersusPhotos {
-    var you: ProfilePhoto?
-    var them: ProfilePhoto?
-}
-
 func competitionVersusIntroContent(
     _ competition: LocalCompetitionPresentation,
     in publication: LocalCompetitionPublication,
@@ -65,7 +60,7 @@ func competitionVersusIntroContent(
         theirTape: tape(theirRecord, .them),
         holder: holder,
         headline: holder != nil ? "Title on the line"
-            : record == nil && !waits ? "First fight" : nil,
+            : record == nil && !waits ? "First match" : nil,
         dayLine: dayLine,
         themPhoto: competition.opponentProfileID
     )
@@ -123,55 +118,46 @@ private struct CompetitionVersusIntroHost: ViewModifier {
 
     @AppStorage(CompetitionMotionSeen.storageKey)
     private var seen = CompetitionMotionSeen()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.profilePhotos) private var photos
-    @State private var playing: CompetitionVersusIntroContent?
-    @State private var playingPhotos = VersusPhotos()
-    @State private var playingGroup: GroupMatchVersusContent?
-    @State private var groupPhotos: [UUID: ProfilePhoto] = [:]
+    @State private var playing: VersusScene?
+    @State private var seats = PortraitSeats()
 
-    private var due: CompetitionVersusIntroContent? {
+    private var due: VersusScene? {
         guard let matchID, !seen.hasSeen(.versus, matchID) else { return nil }
-        return introContent()
+        return scene()
     }
 
-    private var dueGroup: GroupMatchVersusContent? {
-        guard let matchID, !seen.hasSeen(.versus, matchID) else { return nil }
-        return groupContent()
-    }
-
-    private func groupContent(isReplay: Bool = false) -> GroupMatchVersusContent? {
-        guard CompetitionVersusIntroGate.isEnabled, playing == nil, playingGroup == nil, scenePhase == .active,
-              let matchID, let publication,
-              let match = publication.dashboard.groupMatches.first(where: { $0.id == matchID })
+    private func scene(isReplay: Bool = false) -> VersusScene? {
+        guard CompetitionVersusIntroGate.isEnabled, playing == nil, scenePhase == .active,
+              let matchID, let publication
         else { return nil }
-        return groupMatchVersusIntroContent(match, source: publication.source, locale: locale, isReplay: isReplay)
-    }
-
-    private func introContent(isReplay: Bool = false) -> CompetitionVersusIntroContent? {
-        guard CompetitionVersusIntroGate.isEnabled, playing == nil, playingGroup == nil, scenePhase == .active,
-              let matchID, let publication,
-              let competition = publication.dashboard.competitions.first(where: { $0.id == matchID })
-        else { return nil }
-        return competitionVersusIntroContent(competition, in: publication, locale: locale, isReplay: isReplay)
+        if let competition = publication.dashboard.competitions.first(where: { $0.id == matchID }) {
+            return competitionVersusIntroContent(
+                competition, in: publication, locale: locale, isReplay: isReplay
+            ).map(VersusScene.init)
+        }
+        return publication.dashboard.groupMatches.first { $0.id == matchID }.flatMap {
+            groupMatchVersusIntroContent($0, source: publication.source, locale: locale, isReplay: isReplay)
+        }.map(VersusScene.init)
     }
 
     func body(content: Content) -> some View {
         content
+            .environment(\.versusSeats, seats)
+            .environment(
+                \.areVersusSeatsEmpty,
+                playing != nil && !reduceMotion && !CompetitionVersusIntroGate.assumesReduceMotion
+            )
             .overlay {
                 if let playing {
-                    CompetitionVersusIntroView(content: playing, photos: playingPhotos) {
+                    VersusIntroView(scene: playing, seats: seats) {
                         self.playing = nil
                         isPlaying = false
                     }
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                } else if let playingGroup {
-                    GroupMatchVersusIntroView(content: playingGroup, photos: groupPhotos) {
-                        self.playingGroup = nil
-                        isPlaying = false
-                    }
+                    .transition(.opacity)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 }
             }
@@ -182,38 +168,16 @@ private struct CompetitionVersusIntroHost: ViewModifier {
             .onChange(of: replay) { _, requested in
                 guard requested else { return }
                 replay = false
-                if let intro = introContent(isReplay: true) {
-                    play(intro)
-                } else if let group = groupContent(isReplay: true) {
-                    play(group)
-                }
-            }
-            .onChange(of: dueGroup, initial: true) { _, due in
-                guard let due else { return }
-                play(due)
+                if let scene = scene(isReplay: true) { play(scene) }
             }
     }
 
-    private func play(_ intro: CompetitionVersusIntroContent) {
-        seen = seen.marking(.versus, intro.id)
+    private func play(_ scene: VersusScene) {
+        seen = seen.marking(.versus, scene.id)
         if voiceOver || CompetitionVersusIntroGate.assumesVoiceOver {
-            announce(intro.announcement)
+            announce(scene.announcement)
         } else {
-            playingPhotos = VersusPhotos(you: photos.own, them: photos.photo(intro.themPhoto))
-            playing = intro
-            isPlaying = true
-        }
-    }
-
-    private func play(_ intro: GroupMatchVersusContent) {
-        seen = seen.marking(.versus, intro.id)
-        if voiceOver || CompetitionVersusIntroGate.assumesVoiceOver {
-            announce(intro.announcement)
-        } else {
-            groupPhotos = Dictionary(uniqueKeysWithValues: intro.panels.joined().compactMap { person in
-                (person.isYou ? photos.own : photos.photo(person.profileID)).map { (person.id, $0) }
-            })
-            playingGroup = intro
+            playing = scene
             isPlaying = true
         }
     }
@@ -229,100 +193,314 @@ private struct CompetitionVersusIntroHost: ViewModifier {
     }
 }
 
+@MainActor
+final class PortraitSeats {
+    static let hero = "hero"
+
+    var frames: [String: CGRect] = [:]
+}
+
+extension EnvironmentValues {
+    @Entry var versusSeats: PortraitSeats?
+    @Entry var areVersusSeatsEmpty = false
+}
+
+extension View {
+    func versusSeat(_ id: String) -> some View {
+        modifier(VersusSeat(id: id))
+    }
+
+    func afterVersusSeats() -> some View {
+        modifier(AfterVersusSeats())
+    }
+}
+
+private struct AfterVersusSeats: ViewModifier {
+    @Environment(\.versusSeats) private var seats
+    @Environment(\.areVersusSeatsEmpty) private var isEmpty
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isEmpty && seats != nil ? 0 : 1)
+            .animation(Motion.fade, value: isEmpty)
+    }
+}
+
+private struct VersusSeat: ViewModifier {
+    let id: String
+    @Environment(\.versusSeats) private var seats
+    @Environment(\.areVersusSeatsEmpty) private var isEmpty
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isEmpty && seats != nil ? 0 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                seats?.frames[id] = frame
+            }
+    }
+}
+
+struct VersusScene: Equatable {
+    struct Person: Equatable, Identifiable {
+        let id: String
+        let name: String
+        var photo: UUID? = nil
+        var isYou = false
+        var isBot = false
+        var holdsBelt = false
+    }
+
+    struct Side: Equatable {
+        let people: [Person]
+        let title: String
+        var record: String? = nil
+    }
+
+    let id: CompetitionID
+    let sides: [Side]
+    let headline: String?
+    let detail: String
+    var isForTheBelt = false
+    let announcement: String
+    let identifier: String
+
+    init(_ content: CompetitionVersusIntroContent) {
+        id = content.id
+        sides = [
+            Side(
+                people: [Person(
+                    id: "you", name: content.you, isYou: true, holdsBelt: content.holder == .you
+                )],
+                title: "You",
+                record: content.yourTape
+            ),
+            Side(
+                people: [Person(
+                    id: "them", name: content.them, photo: content.themPhoto,
+                    holdsBelt: content.holder == .them
+                )],
+                title: content.them,
+                record: content.theirTape
+            ),
+        ]
+        headline = content.headline
+        detail = content.dayLine
+        isForTheBelt = content.holder != nil
+        announcement = content.announcement
+        identifier = "competition.versus"
+    }
+
+    init(_ content: GroupMatchVersusContent) {
+        id = content.id
+        sides = content.panels.map { people in
+            Side(
+                people: people.map {
+                    Person(
+                        id: $0.id.uuidString, name: $0.name, photo: $0.profileID,
+                        isYou: $0.isYou, isBot: $0.isBot
+                    )
+                },
+                title: people.map(\.name).formatted(.list(type: .and))
+            )
+        }
+        headline = content.title
+        detail = content.footer
+        announcement = content.announcement
+        identifier = "competition.group.versus"
+    }
+}
+
 enum VersusClock {
     static let slam = 0.15
     static let contact = 0.45
-    static let stamp = 0.6
-    static let names = 0.8
-    static let tape = 1.0
-    static let split = 3.68
-    static let end = 4.0
-    static let composed = 3.67
-    static let reducedHold = 3.6
+    static let names = 0.6
+    static let footer = 1.0
+    static let settled = 1.35
+    static let split = 2.8
+    static let composed = 2.7
+    static let flight = 0.55
+    static let stagger = 0.06
+    static let reducedHold = 3.2
 
     static let slamCurve = UnitCurve.bezier(
         startControlPoint: UnitPoint(x: 0.55, y: 0),
         endControlPoint: UnitPoint(x: 1, y: 0.45)
     )
-    static let openCurve = UnitCurve.bezier(
-        startControlPoint: UnitPoint(x: 0.7, y: 0),
-        endControlPoint: UnitPoint(x: 0.3, y: 1)
+    static let flightCurve = UnitCurve.bezier(
+        startControlPoint: UnitPoint(x: 0.45, y: 0),
+        endControlPoint: UnitPoint(x: 0.15, y: 1)
     )
 
     static func ramp(_ t: Double, _ start: Double, _ duration: Double) -> Double {
         min(max((t - start) / duration, 0), 1)
     }
 
+    static func ease(_ t: Double, _ start: Double, _ duration: Double) -> Double {
+        UnitCurve.easeOut.value(at: ramp(t, start, duration))
+    }
+
     static func hotLine(_ t: Double) -> Double {
         switch t {
-        case contact..<(contact + 0.24): 1 - ramp(t, contact, 0.24)
-        case split..<(split + 0.14): 1 - ramp(t, split, 0.14)
+        case contact..<(contact + 0.5): 1 - ease(t, contact, 0.5)
+        case (split - 0.1)..<split: ramp(t, split - 0.1, 0.1)
+        case split...: 1 - ramp(t, split + 0.2, 0.3)
         default: 0
         }
     }
 
-    static func flash(_ t: Double) -> Double {
-        t < contact ? 0 : 0.4 * (1 - UnitCurve.easeOut.value(at: ramp(t, contact, 0.12)))
+    static func travel(_ t: Double, delay: Double = 0) -> CGFloat {
+        CGFloat(flightCurve.value(at: ramp(t, split + delay, flight)))
+    }
+
+    static func bloom(_ t: Double) -> Double {
+        t < contact ? 0 : 0.55 * (1 - ease(t, contact, 0.45))
     }
 
     static func punch(_ t: Double) -> Double {
-        let up = UnitCurve.easeOut.value(at: ramp(t, contact, 0.027))
-        let back = UnitCurve.easeOut.value(at: ramp(t, contact + 0.027, 0.153))
-        return 1 + 0.035 * (up - back)
+        1 + 0.03 * (ease(t, contact, 0.03) - ease(t, contact + 0.03, 0.25))
+    }
+
+    static func recoil(_ t: Double, after landing: Double) -> Double {
+        let elapsed = t - landing
+        return elapsed < 0 ? 0 : exp(-9 * elapsed) * sin(17 * elapsed)
     }
 }
 
-private struct VersusStage {
+private struct VersusLayout {
     static let slope = tan(12 * Double.pi / 180)
 
     let size: CGSize
     let insets: EdgeInsets
-    let labelLine: CGFloat
+    let line: CGFloat
+    let scene: VersusScene
+    private(set) var nameSize: CGFloat = 0
+    private var titleWidths: [CGFloat] = []
 
-    var kx: CGFloat { size.width / 393 }
-    var ky: CGFloat { size.height / 880 }
-    var k: CGFloat { min(kx, ky) }
-    var footerTop: CGFloat { size.height - (42 + 2 * labelLine + max(insets.bottom, 8) + 12) }
-    var center: CGPoint { CGPoint(x: size.width / 2, y: footerTop / 2) }
-
-    func slashX(_ y: CGFloat) -> CGFloat { center.x + (center.y - y) * Self.slope }
-
-    func yourBox(holdsBelt: Bool) -> CGRect {
-        let top = insets.top + 8
-        let bottom = top + (holdsBelt ? 200 : 150) * ky
-        return CGRect(x: 20, y: top, width: slashX(bottom) - 21 - 20, height: bottom - top)
+    init(size: CGSize, insets: EdgeInsets, line: CGFloat, scene: VersusScene) {
+        self.size = size
+        self.insets = insets
+        self.line = line
+        self.scene = scene
+        func title(_ side: VersusScene.Side, _ size: CGFloat) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: size, weight: .heavy, width: .compressed)
+            return (side.title as NSString).size(withAttributes: [.font: font]).width + 2
+        }
+        let full = (isPaired ? 42 : count == 2 ? 58 : 34) * k
+        nameSize = full
+        for (index, side) in scene.sides.enumerated() {
+            let span = span(index)
+            let room = span.upperBound - span.lowerBound
+            for _ in 0..<4 where title(side, nameSize) > room {
+                nameSize = max(nameSize * room / title(side, nameSize), full * 0.54)
+            }
+        }
+        titleWidths = scene.sides.map { title($0, nameSize) }
     }
 
-    func theirBox(holdsBelt: Bool) -> CGRect {
-        let bottom = footerTop - 14
-        let top = bottom - (holdsBelt ? 200 : 178) * ky
-        let left = slashX(top) + 21
-        return CGRect(x: left, y: top, width: size.width - 20 - left, height: bottom - top)
+    var k: CGFloat { min(size.width / 393, size.height / 852) }
+    var count: Int { scene.sides.count }
+    var isPaired: Bool { scene.sides.contains { $0.people.count > 1 } }
+    var picture: CGFloat { (isPaired ? 104 : count == 2 ? 170 : count == 3 ? 118 : 102) * k }
+    var gap: CGFloat { 18 * k }
+    var footerTop: CGFloat {
+        size.height - max(insets.bottom, 14) - (scene.isForTheBelt ? 92 : 24) * k
+            - line * (count == 2 && !isPaired ? 2.6 : 3.6)
+    }
+    var block: CGFloat { picture + (count == 2 ? 100 : 56) * k }
+    var step: CGFloat {
+        min((footerTop - insets.top - block) / CGFloat(max(count - 1, 1)), block * 1.05)
+    }
+    var firstFace: CGFloat {
+        let used = step * CGFloat(count - 1) + block
+        return insets.top + (footerTop - insets.top - used) / 2 + picture / 2
+    }
+    var centre: CGPoint {
+        CGPoint(x: size.width / 2, y: firstFace + step * CGFloat(count - 1) / 2)
     }
 
-    func initialY(isYours: Bool, holdsBelt: Bool) -> CGFloat {
-        let half = 0.35 * 660 * k
-        return isYours
-            ? max(456 * ky, yourBox(holdsBelt: holdsBelt).maxY + 12 + half)
-            : min(316 * ky, theirBox(holdsBelt: holdsBelt).minY - 12 - half)
+    func slashX(_ y: CGFloat) -> CGFloat { centre.x + (centre.y - y) * Self.slope }
+    func isLeading(_ side: Int) -> Bool { side.isMultiple(of: 2) }
+    func direction(_ side: Int) -> CGFloat { isLeading(side) ? -1 : 1 }
+
+    func landing(_ side: Int) -> Double {
+        VersusClock.contact + (count == 2 ? 0 : 0.13 * Double(side))
+    }
+
+    func delay(_ side: Int) -> Double {
+        count > 2 ? VersusClock.stagger * Double(side) : 0
+    }
+
+    func size(_ person: VersusScene.Person) -> CGFloat {
+        person.isYou ? PersonAvatar.size(aroundPicture: picture) : picture
+    }
+
+    private var stride: CGFloat { picture * 0.78 }
+
+    func width(_ side: Int) -> CGFloat {
+        let people = scene.sides[side].people
+        return (people.map(size).max() ?? picture) + stride * CGFloat(people.count - 1)
+    }
+
+    func middle(_ side: Int) -> CGPoint {
+        let y = firstFace + step * CGFloat(side)
+        let half = width(side) / 2
+        let x = slashX(y) + direction(side) * (gap + half) * 1.022
+        return CGPoint(x: min(max(x, half + 16), size.width - half - 16), y: y)
+    }
+
+    func face(_ side: Int, _ seat: Int) -> CGPoint {
+        let middle = middle(side)
+        let people = CGFloat(scene.sides[side].people.count)
+        return CGPoint(x: middle.x + (CGFloat(seat) - (people - 1) / 2) * stride, y: middle.y)
+    }
+
+    private func wordsTop(_ side: Int) -> CGFloat {
+        let people = scene.sides[side].people
+        let tallest = people.map(size).max() ?? picture
+        let plate = people.contains(where: \.holdsBelt) ? tallest * 0.12 : 0
+        return middle(side).y + tallest / 2 + plate + 8 * k
+    }
+
+    private func span(_ side: Int) -> ClosedRange<CGFloat> {
+        let top = wordsTop(side)
+        guard isLeading(side) else {
+            return min(slashX(top + 10 * k) + 10, size.width - 15)...(size.width - 14)
+        }
+        return 14...max(slashX(top + (count == 2 && !isPaired ? 96 : 48) * k) - 10, 15)
+    }
+
+    func words(_ side: Int) -> CGRect {
+        let span = span(side)
+        let text = min(titleWidths[side], span.upperBound - span.lowerBound)
+        let x = min(max(middle(side).x, span.lowerBound + text / 2), span.upperBound - text / 2)
+        let half = min(x - span.lowerBound, span.upperBound - x)
+        return CGRect(x: x - half, y: wordsTop(side), width: half * 2, height: 160 * k)
     }
 }
 
-private struct VersusSlashSide: Shape {
-    let isYours: Bool
-    let centerY: CGFloat
-    let inset: CGFloat
+private struct VersusSlash: Shape {
+    let layout: VersusLayout
 
     func path(in rect: CGRect) -> Path {
-        func x(_ y: CGFloat) -> CGFloat {
-            rect.midX + (centerY - y) * VersusStage.slope + (isYours ? -inset : inset)
+        Path { path in
+            path.move(to: CGPoint(x: layout.slashX(-20), y: -20))
+            path.addLine(to: CGPoint(x: layout.slashX(rect.maxY + 20), y: rect.maxY + 20))
         }
-        let edge = isYours ? rect.minX : rect.maxX
+    }
+}
+
+private struct VersusHalf: Shape {
+    let layout: VersusLayout
+    let isLeading: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let overlap: CGFloat = isLeading ? 1 : -1
+        let edge = isLeading ? rect.minX - 40 : rect.maxX + 40
         return Path { path in
             path.addLines([
                 CGPoint(x: edge, y: rect.minY),
-                CGPoint(x: x(rect.minY), y: rect.minY),
-                CGPoint(x: x(rect.maxY), y: rect.maxY),
+                CGPoint(x: layout.slashX(rect.minY) + overlap, y: rect.minY),
+                CGPoint(x: layout.slashX(rect.maxY) + overlap, y: rect.maxY),
                 CGPoint(x: edge, y: rect.maxY),
             ])
             path.closeSubpath()
@@ -330,66 +508,73 @@ private struct VersusSlashSide: Shape {
     }
 }
 
-private struct CompetitionVersusIntroView: View {
-    let content: CompetitionVersusIntroContent
-    let photos: VersusPhotos
+struct VersusIntroView: View {
+    let scene: VersusScene
+    let seats: PortraitSeats
     let finished: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    private var reduceMotion: Bool { systemReduceMotion || CompetitionVersusIntroGate.assumesReduceMotion }
-    @ScaledMetric(relativeTo: .subheadline) private var labelLine: CGFloat = 20
+    @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 20
     @State private var start = Date.now
     @State private var isSkipped = false
     @State private var isShown = false
+    @State private var isOpening = false
     @State private var hits = 0
-    @State private var stamps = 0
+    @State private var taps = 0
+
+    private var reduceMotion: Bool { systemReduceMotion || CompetitionVersusIntroGate.assumesReduceMotion }
+    private var isHeld: Bool { CompetitionVersusIntroGate.holds && !isSkipped }
 
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
-            let stage = VersusStage(
+            let layout = VersusLayout(
                 size: CGSize(
                     width: proxy.size.width + insets.leading + insets.trailing,
                     height: proxy.size.height + insets.top + insets.bottom
                 ),
                 insets: insets,
-                labelLine: labelLine
+                line: line,
+                scene: scene
             )
             TimelineView(.animation(paused: reduceMotion || isHeld)) { timeline in
                 frame(
-                    stage,
+                    layout,
                     at: reduceMotion || isHeld
                         ? VersusClock.composed
                         : timeline.date.timeIntervalSince(start)
                 )
             }
-            .frame(width: stage.size.width, height: stage.size.height)
+            .frame(width: layout.size.width, height: layout.size.height)
             .contentShape(Rectangle())
             .onTapGesture(perform: skip)
             .opacity(reduceMotion && !isShown ? 0 : 1)
             .environment(\.colorScheme, .dark)
+            .statusBarHidden(insets.top > 24 && !isOpening)
             .position(
-                x: stage.size.width / 2 - insets.leading,
-                y: stage.size.height / 2 - insets.top
+                x: layout.size.width / 2 - insets.leading,
+                y: layout.size.height / 2 - insets.top
             )
         }
         .sensoryFeedback(.impact(weight: .heavy), trigger: hits)
-        .sensoryFeedback(.impact(weight: .light), trigger: stamps)
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
         .onAppear { start = Date.now }
-        .task(id: isSkipped) { await play() }
+        .task(id: isSkipped) {
+            let people = scene.sides.count > 2 ? scene.sides.count - 1 : 0
+            await play(until: VersusClock.split + VersusClock.flight + VersusClock.stagger * Double(people))
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(content.announcement)
+        .accessibilityLabel(scene.announcement)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { skip() }
+        .accessibilityIdentifier(scene.identifier)
     }
-
-    private var isHeld: Bool { CompetitionVersusIntroGate.holds && !isSkipped }
 
     private func sleep(until t: Double) async throws {
         try await Task.sleep(for: .seconds(max(t - Date.now.timeIntervalSince(start), 0)))
     }
 
-    private func play() async {
+    private func play(until end: Double) async {
         do {
             if isHeld {
                 isShown = true
@@ -399,7 +584,7 @@ private struct CompetitionVersusIntroView: View {
                 if !isSkipped {
                     withAnimation(Motion.fade) { isShown = true }
                     try await Task.sleep(for: .seconds(0.2))
-                    stamps += 1
+                    taps += 1
                     Sounds.play(.versus)
                     try await Task.sleep(for: .seconds(VersusClock.reducedHold))
                 }
@@ -410,10 +595,18 @@ private struct CompetitionVersusIntroView: View {
                     Sounds.play(.versus, in: VersusClock.contact - Date.now.timeIntervalSince(start))
                     try await sleep(until: VersusClock.contact)
                     hits += 1
-                    try await sleep(until: VersusClock.stamp)
-                    stamps += 1
+                    for side in scene.sides.indices.dropFirst(scene.sides.count == 2 ? 2 : 1) {
+                        try await sleep(until: VersusClock.contact + 0.13 * Double(side))
+                        taps += 1
+                    }
+                    if scene.sides.count == 2 {
+                        try await sleep(until: VersusClock.names)
+                        taps += 1
+                    }
                 }
-                try await sleep(until: VersusClock.end)
+                try await sleep(until: VersusClock.split)
+                isOpening = true
+                try await sleep(until: end)
             }
             finished()
         } catch {
@@ -422,196 +615,212 @@ private struct CompetitionVersusIntroView: View {
     }
 
     private func skip() {
-        guard isHeld || !isSkipped && Date.now.timeIntervalSince(start) < VersusClock.split else {
+        let elapsed = Date.now.timeIntervalSince(start)
+        guard isHeld || !isSkipped && elapsed < VersusClock.split else { return }
+        if !isHeld, !reduceMotion, elapsed < VersusClock.settled {
+            Sounds.stop()
+            withAnimation(Motion.fade) { finished() }
             return
         }
         start = Date.now.addingTimeInterval(-VersusClock.split)
         isSkipped = true
     }
 
-    private func frame(_ stage: VersusStage, at t: Double) -> some View {
-        let open = VersusClock.openCurve.value(
-            at: VersusClock.ramp(t, VersusClock.split, VersusClock.end - VersusClock.split)
-        ) * (stage.size.width + 40)
+    private func frame(_ layout: VersusLayout, at t: Double) -> some View {
+        let clear = max(
+            layout.slashX(0), layout.size.width - layout.slashX(layout.size.height)
+        ) + 30
+        let open = clear * VersusClock.travel(t)
         return ZStack {
-            if t < VersusClock.split {
-                scene(stage, at: t)
-            } else {
-                scene(stage, at: t)
-                    .clipShape(VersusSlashSide(isYours: true, centerY: stage.center.y, inset: -1))
-                    .offset(x: -open)
-                scene(stage, at: t)
-                    .clipShape(VersusSlashSide(isYours: false, centerY: stage.center.y, inset: -1))
-                    .offset(x: open)
+            half(layout, isLeading: true, at: t).offset(x: -open)
+            half(layout, isLeading: false, at: t).offset(x: open)
+            RadialGradient(
+                colors: [.white, Theme.spotlight.opacity(0.5), Theme.spotlight.opacity(0)],
+                center: UnitPoint(
+                    x: layout.centre.x / layout.size.width, y: layout.centre.y / layout.size.height
+                ),
+                startRadius: 0,
+                endRadius: layout.size.width * 0.9
+            )
+            .opacity(VersusClock.bloom(t))
+            .blendMode(.plusLighter)
+            let faces = ZStack {
+                ForEach(Array(scene.sides.enumerated()), id: \.offset) { side, group in
+                    ForEach(Array(group.people.enumerated()), id: \.element.id) { seat, person in
+                        face(person, layout: layout, side: side, seat: seat, open: open, at: t)
+                    }
+                }
             }
-            Color.white.opacity(VersusClock.flash(t))
-            Path { path in
-                path.move(to: CGPoint(x: stage.slashX(0), y: 0))
-                path.addLine(to: CGPoint(x: stage.slashX(stage.size.height), y: stage.size.height))
-            }
-            .stroke(.white, lineWidth: 7)
-            .shadow(color: .white, radius: 7)
-            .shadow(color: .white, radius: 18)
-            .opacity(VersusClock.hotLine(t))
+            if layout.isPaired { faces.compositingGroup() } else { faces }
         }
         .scaleEffect(VersusClock.punch(t))
     }
 
-    private func scene(_ stage: VersusStage, at t: Double) -> some View {
+    private func half(_ layout: VersusLayout, isLeading: Bool, at t: Double) -> some View {
+        ZStack {
+            backdrop(layout, at: t)
+            VersusSlash(layout: layout)
+                .stroke(.white, lineWidth: 4)
+                .shadow(color: .white, radius: 5)
+                .shadow(color: Theme.spotlight, radius: 22)
+                .opacity(VersusClock.hotLine(t))
+        }
+        .clipShape(VersusHalf(layout: layout, isLeading: isLeading))
+    }
+
+    private func backdrop(_ layout: VersusLayout, at t: Double) -> some View {
         ZStack {
             Color.black
-            panel(stage, isYours: true, at: t)
-            panel(stage, isYours: false, at: t)
-            who(stage, isYours: true, at: t)
-            who(stage, isYours: false, at: t)
-            footer(stage, at: t)
-            stamp(stage, at: t)
+                .opacity(VersusClock.ramp(t, 0, VersusClock.slam))
+            ForEach(scene.sides.indices, id: \.self) { side in
+                spotlight(layout, side: side, at: t)
+            }
+            VersusSlash(layout: layout)
+                .trim(
+                    from: 0.5 - 0.5 * VersusClock.ease(t, VersusClock.contact, 0.18),
+                    to: 0.5 + 0.5 * VersusClock.ease(t, VersusClock.contact, 0.18)
+                )
+                .stroke(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Theme.ink.opacity(0), location: 0.02),
+                            .init(color: Theme.ink.opacity(0.34), location: 0.2),
+                            .init(color: Theme.ink.opacity(0.34), location: 0.56),
+                            .init(color: Theme.ink.opacity(0), location: 0.8),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 2.5
+                )
+            Group {
+                ForEach(Array(scene.sides.enumerated()), id: \.offset) { index, side in
+                    words(side, layout: layout, index: index, at: t)
+                }
+                footer(layout, at: t)
+            }
+            .opacity(1 - VersusClock.ramp(t, VersusClock.split, 0.14))
         }
     }
 
-    private func panel(_ stage: VersusStage, isYours: Bool, at t: Double) -> some View {
-        let side: CGFloat = isYours ? -1 : 1
-        let away = 1 - VersusClock.slamCurve.value(
-            at: VersusClock.ramp(t, VersusClock.slam, VersusClock.contact - VersusClock.slam)
+    private func spotlight(_ layout: VersusLayout, side: Int, at t: Double) -> some View {
+        let radius = layout.picture * (layout.isPaired ? 1.75 : 1.2) + 20 * layout.k
+        let lit = VersusClock.ease(t, layout.landing(side), 0.5)
+        let hold = VersusClock.ramp(t, VersusClock.contact, VersusClock.split - VersusClock.contact)
+        return RadialGradient(
+            stops: [
+                .init(color: Theme.spotlight.opacity(0.44), location: 0),
+                .init(color: Theme.spotlight.opacity(0.19), location: 0.45),
+                .init(color: Theme.spotlight.opacity(0), location: 1),
+            ],
+            center: .center,
+            startRadius: 0,
+            endRadius: radius
         )
-        let creep = VersusClock.ramp(t, VersusClock.contact, VersusClock.split - VersusClock.contact)
-        let dx = stage.size.width + 60
-        let holdsBelt = content.holder == (isYours ? .you : .them)
-        let center = CGPoint(
-            x: (isYours ? 240 : 150) * stage.kx,
-            y: stage.initialY(isYours: isYours, holdsBelt: holdsBelt)
-        )
-        return ZStack {
-            isYours ? Theme.youFill : Theme.panel
-            if let photo = isYours ? photos.you : photos.them {
-                let image = Image(uiImage: photo.image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 470 * stage.k, height: 470 * stage.k)
-                    .clipped()
-                    .grayscale(1)
-                Group {
-                    if isYours {
-                        image.contrast(1.15).blendMode(.multiply)
-                    } else {
-                        image.opacity(0.55)
-                    }
-                }
-                .frame(width: 0, height: 0, alignment: isYours ? .trailing : .leading)
-                .offset(x: -side * (12 - 14 * creep), y: side * (6 - 7 * creep))
-                .position(center)
-            } else {
-                Text(String((isYours ? content.you : content.them).prefix(1)).uppercased())
-                    .font(.score(size: 660 * stage.k))
-                    .foregroundStyle(isYours ? Theme.onYouFill : Theme.ink)
-                    .fixedSize()
-                    .frame(width: 0, height: 0, alignment: isYours ? .trailing : .leading)
-                    .offset(x: -side * (12 - 14 * creep), y: side * (6 - 7 * creep))
-                    .position(center)
-            }
-        }
-        .clipShape(VersusSlashSide(isYours: isYours, centerY: stage.center.y, inset: 5))
-        .offset(x: side * away * dx, y: side * away * dx * 0.2)
+        .frame(width: radius * 2, height: radius * 2)
+        .scaleEffect(0.7 + 0.3 * lit + 0.1 * hold)
+        .opacity(lit)
+        .position(layout.middle(side))
     }
 
-    private func who(_ stage: VersusStage, isYours: Bool, at t: Double) -> some View {
-        let holdsBelt = content.holder == (isYours ? .you : .them)
-        let box = isYours
-            ? stage.yourBox(holdsBelt: holdsBelt)
-            : stage.theirBox(holdsBelt: holdsBelt)
-        let side: CGFloat = isYours ? -1 : 1
-        let landing = Spring(duration: 0.32, bounce: 0)
-            .value(target: 1.0, time: max(t - VersusClock.names, 0))
-        let tape = isYours ? content.yourTape : content.theirTape
-        let name = (isYours ? content.you : content.them).uppercased()
-            .replacing("-", with: "-\n")
-            .replacing(" ", with: "\n")
-        return VStack(alignment: isYours ? .leading : .trailing, spacing: 8 * stage.k) {
-            Text(name)
-                .font(.score(size: 128 * stage.k))
-                .lineLimit(name.split(separator: "\n").count)
-                .minimumScaleFactor(0.1)
-                .multilineTextAlignment(isYours ? .leading : .trailing)
-                .offset(x: side * 56 * (1 - landing))
-                .opacity(t < VersusClock.names ? 0 : landing)
-            if tape != nil || holdsBelt {
-                VStack(alignment: isYours ? .leading : .trailing, spacing: 6 * stage.k) {
-                    if holdsBelt {
-                        Image(isYours ? "BeltHeroGold" : "BeltHeroPewter")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 220 * stage.k)
-                            .offset(x: side * 16)
-                            .frame(width: box.width, alignment: isYours ? .leading : .trailing)
-                    }
-                    if let tape {
-                        Text(tape)
-                            .font(.title3.weight(.heavy).width(.condensed))
-                            .tracking(1.2)
-                            .textCase(.uppercase)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                    }
-                }
-                .opacity(VersusClock.ramp(t, VersusClock.tape, 0.2))
-                .layoutPriority(1)
+    private func face(
+        _ person: VersusScene.Person, layout: VersusLayout, side: Int, seat: Int, open: CGFloat, at t: Double
+    ) -> some View {
+        let size = layout.size(person)
+        let landing = layout.landing(side)
+        let away = CGFloat(
+            1 - VersusClock.slamCurve.value(at: VersusClock.ramp(t, landing - 0.3, 0.3))
+        )
+        let hold = CGFloat(VersusClock.ramp(t, landing, VersusClock.split - landing))
+        let recoil = CGFloat(VersusClock.recoil(t, after: landing))
+        let flight = VersusClock.travel(t, delay: layout.delay(side))
+        let rest = layout.face(side, seat)
+        let middle = layout.middle(side).x
+        let edge = layout.isLeading(side) ? middle : layout.size.width - middle
+        let run = edge + layout.width(side) / 2
+        let reach: CGFloat = away * run + (26 * recoil - 5 * hold) * layout.k
+        var scale: CGFloat = 1 + 0.03 * hold
+        var place = CGPoint(x: rest.x + layout.direction(side) * reach, y: rest.y)
+        if let seat = seats.frames[person.id], seat.minY >= 0 {
+            scale += (seat.width / size - scale) * flight
+            place.x += (seat.midX - place.x) * flight
+            place.y += (seat.midY - place.y) * flight
+        } else {
+            place.x += layout.direction(side) * open
+        }
+        return PersonAvatar(
+            name: person.name,
+            photo: person.photo,
+            size: size,
+            isYou: person.isYou,
+            isBot: person.isBot,
+            holdsBelt: person.holdsBelt
+        )
+        .cutsOut(layout.isPaired ? 4 * layout.k : nil, isBot: person.isBot)
+        .scaleEffect(scale)
+        .position(place)
+        .opacity(t < landing - 0.3 ? 0 : 1)
+    }
+
+    private func words(
+        _ side: VersusScene.Side, layout: VersusLayout, index: Int, at t: Double
+    ) -> some View {
+        let box = layout.words(index)
+        let words = side.title.replacing("-", with: "-\n").replacing(" ", with: "\n")
+        let start = max(VersusClock.names, layout.landing(index) + 0.15)
+        let landed = VersusClock.ease(t, start, 0.28)
+        let record = VersusClock.ease(t, start + 0.14, 0.28)
+        return VStack(spacing: 2 * layout.k) {
+            ViewThatFits(in: .horizontal) {
+                Text(side.title)
+                    .font(.score(size: layout.nameSize))
+                    .lineLimit(1)
+                Text(words)
+                    .font(.score(size: min(layout.nameSize, 28 * layout.k)))
+                    .lineLimit(words.split(separator: "\n").count)
+                    .minimumScaleFactor(0.4)
+            }
+            .foregroundStyle(Theme.ink)
+            .opacity(landed)
+            .offset(y: 16 * (1 - landed))
+            if let text = side.record {
+                DotText(text)
+                    .font(.headline)
+                    .foregroundStyle(Theme.secondary)
+                    .minimumScaleFactor(0.6)
+                    .opacity(record)
+                    .offset(y: 10 * (1 - record))
             }
         }
-        .foregroundStyle(isYours ? Theme.onYouFill : Theme.ink)
-        .frame(
-            width: box.width,
-            height: box.height,
-            alignment: isYours ? .topLeading : .bottomTrailing
-        )
+        .multilineTextAlignment(.center)
+        .frame(width: max(box.width, 0), height: box.height, alignment: .top)
         .position(x: box.midX, y: box.midY)
     }
 
-    private func footer(_ stage: VersusStage, at t: Double) -> some View {
-        let width = stage.size.width - 48
-        let fill = VersusClock.ramp(t, VersusClock.tape, VersusClock.split - VersusClock.tape)
-        return VStack(alignment: .trailing, spacing: 8) {
-            Text(content.headline ?? " ")
-                .font(.subheadline.weight(.heavy).width(.condensed))
-                .tracking(1.6)
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.ink)
-            ZStack(alignment: .leading) {
-                SlantedBar().fill(Theme.track)
-                SlantedBar().fill(Theme.ink).frame(width: width * fill)
+    private func footer(_ layout: VersusLayout, at t: Double) -> some View {
+        let landed = VersusClock.ease(t, VersusClock.footer, 0.35)
+        return VStack(spacing: 4) {
+            if scene.isForTheBelt {
+                CompetitionBeltArt(glints: !isHeld && t > VersusClock.settled)
+                    .frame(width: 236 * layout.k)
+                    .padding(.bottom, 2)
             }
-            .frame(height: 10)
-            Text(content.dayLine)
-                .font(.subheadline.weight(.bold).width(.condensed))
-                .tracking(0.4)
+            if let headline = scene.headline {
+                Text(headline)
+                    .font(.title3.bold())
+                    .foregroundStyle(Theme.ink)
+            }
+            Text(scene.detail)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.5)
-        .frame(width: width)
-        .opacity(VersusClock.ramp(t, VersusClock.tape, 0.2))
-        .padding(.top, 16)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .offset(y: stage.footerTop)
-    }
-
-    private func stamp(_ stage: VersusStage, at t: Double) -> some View {
-        let landed = VersusClock.slamCurve.value(at: VersusClock.ramp(t, VersusClock.stamp, 0.12))
-        let height = 100 * stage.k
-        return ZStack {
-            SlantedBar().fill(.black)
-            Text("VS")
-                .font(.score(size: 92 * stage.k))
-                .foregroundStyle(.white)
-                .fixedSize()
-                .frame(height: height)
-                .transformEffect(CGAffineTransform(
-                    a: 1, b: 0, c: -VersusStage.slope, d: 1,
-                    tx: VersusStage.slope * height / 2, ty: 0
-                ))
-        }
-        .frame(width: 132 * stage.k, height: height)
-        .scaleEffect(2.6 - 1.6 * landed)
+        .multilineTextAlignment(.center)
+        .lineLimit(2)
+        .minimumScaleFactor(0.6)
+        .padding(.horizontal, 24)
+        .padding(.bottom, max(layout.insets.bottom, 14) + 4)
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .bottom)
         .opacity(landed)
-        .position(stage.center)
+        .offset(y: 14 * (1 - landed))
     }
 }

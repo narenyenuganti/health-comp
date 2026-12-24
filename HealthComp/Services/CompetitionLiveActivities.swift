@@ -50,7 +50,8 @@ enum CompetitionLiveActivityPlanner {
               let url = CompetitionRoute.competition(p.id).url
         else { return nil }
         return MatchActivityAttributes(
-            matchID: p.id.rawValue.uuidString.lowercased(), endsAt: endsAt, url: url
+            matchID: p.id.rawValue.uuidString.lowercased(), endsAt: endsAt, url: url,
+            opponentPhotoID: p.opponentProfileID.map(CompetitionFaceFiles.id)
         )
     }
 

@@ -8,23 +8,21 @@ struct FriendsToolbarButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "person.2")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 34, height: 34)
-                .background(Theme.control, in: Circle())
-                .overlay(alignment: .topTrailing) {
-                    if requestCount > 0 {
-                        Text(requestCount > 99 ? "99+" : String(requestCount))
-                            .font(.caption2.weight(.semibold))
-                            .dynamicTypeSize(.large)
-                            .foregroundStyle(Theme.onInk)
-                            .padding(.horizontal, 5)
-                            .frame(minWidth: 18, minHeight: 18)
-                            .background(Theme.ink, in: Capsule())
-                            .offset(x: 4, y: -4)
-                    }
+            HStack(alignment: .top, spacing: -4) {
+                Image(systemName: "person.2")
+                    .foregroundStyle(Theme.ink)
+                    .frame(height: 36)
+                if requestCount > 0 {
+                    Text(requestCount > 99 ? "99+" : String(requestCount))
+                        .font(.caption2.weight(.semibold))
+                        .dynamicTypeSize(.large)
+                        .foregroundStyle(Theme.onInk)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Theme.ink, in: Capsule())
                 }
+            }
+            .frame(minWidth: 48)
         }
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("friends.open")
@@ -97,27 +95,6 @@ extension FriendsFeature.ChangeFailure {
     }
 }
 
-private struct FriendsRowButtonStyle: ButtonStyle {
-    var isProminent = true
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline.width(.condensed))
-            .foregroundStyle(isProminent ? Theme.onInk : Theme.secondary)
-            .tint(isProminent ? Theme.onInk : Theme.secondary)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background(
-                isProminent ? Theme.ink : Theme.control,
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
-            .animation(Motion.press, value: configuration.isPressed)
-            .animation(Motion.press, value: isEnabled)
-    }
-}
-
 struct FriendsPersonLabel: View {
     let person: FriendPerson
     let detail: String?
@@ -128,16 +105,16 @@ struct FriendsPersonLabel: View {
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
         layout {
-            PersonAvatar(name: person.displayName, photo: person.id, size: 40)
+            PersonAvatar(name: person.displayName, photo: person.id, size: 46)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.displayName)
-                    .font(.body.weight(.semibold))
+                    .font(.headline)
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
-                    Text(detail)
+                    DotText(detail)
                         .font(.subheadline)
                         .foregroundStyle(detailColor)
                         .fixedSize(horizontal: false, vertical: true)
@@ -174,10 +151,10 @@ struct FriendsView: View {
         VStack(spacing: 0) {
             searchField
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
+                .padding(.top, 8)
                 .padding(.bottom, 10)
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 28) {
                     if isSearchShown {
                         searchContent
                     } else {
@@ -188,10 +165,11 @@ struct FriendsView: View {
                 .moving(Motion.settle, value: state)
                 .moving(Motion.settle, value: isSearchShown)
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 24)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .pageEdge()
+            .scrollDismissesKeyboard(.immediately)
             .refreshable { [store] in
                 await store.send(.competition(.friends(.requested))).finish()
             }
@@ -202,10 +180,7 @@ struct FriendsView: View {
         .safeAreaInset(edge: .bottom) {
             if pinsInvite, !isSearchShown {
                 inviteButton
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             }
         }
         .navigationTitle("Friends")
@@ -305,16 +280,10 @@ struct FriendsView: View {
                 .accessibilityIdentifier("friends.search.clear")
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
-        .frame(minHeight: 48)
-        .background(Theme.control, in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            if isFieldFocused {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(Theme.ink, lineWidth: 2)
-            }
-        }
+        .padding(.leading, Theme.cardInset)
+        .padding(.trailing, 4)
+        .frame(minHeight: 50)
+        .background(Theme.control, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
     }
 
     @ViewBuilder
@@ -349,14 +318,15 @@ struct FriendsView: View {
                     FriendsPersonLabel(person: person, detail: person.username.map { "@\($0)" })
                 }
                 .buttonStyle(CompetitionRowButtonStyle())
+                .simultaneousGesture(TapGesture().onEnded { isFieldFocused = false })
                 .accessibilityIdentifier("friends.result.\(id)")
                 resultControl(person)
                     .accessibilityIdentifier("friends.result.action.\(id)")
             }
             failureLine(person)
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .padding(.horizontal, Theme.cardInset)
         .accessibilityElement(children: .contain)
     }
 
@@ -366,13 +336,13 @@ struct FriendsView: View {
         switch person.relationship {
         case .none:
             Button { change(person, .add) } label: { BusyLabel("Add", isBusy: isBusy) }
-                .buttonStyle(FriendsRowButtonStyle())
+                .buttonStyle(CompactButtonStyle())
                 .disabled(isBusy)
                 .accessibilityValue(person.displayName)
                 .accessibilityInputLabels(["Add \(person.displayName)", "Add"])
         case .incoming:
             Button { change(person, .accept) } label: { BusyLabel("Accept", isBusy: isBusy) }
-                .buttonStyle(FriendsRowButtonStyle())
+                .buttonStyle(CompactButtonStyle())
                 .disabled(isBusy)
                 .accessibilityValue(person.displayName)
                 .accessibilityInputLabels(["Accept \(person.displayName)", "Accept"])
@@ -380,7 +350,7 @@ struct FriendsView: View {
             requestedButton(person, isBusy: isBusy)
         case .friend:
             Label("Friends", systemImage: "checkmark")
-                .font(.headline.width(.condensed))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.secondary)
                 .labelStyle(.titleAndIcon)
                 .frame(minHeight: 44)
@@ -408,16 +378,20 @@ struct FriendsView: View {
                 quietLine("No friends yet. Search for someone or send your link.", id: "friends.empty")
             }
             if !list.incoming.isEmpty {
-                section("REQUESTS · \(list.incoming.count)", id: "friends.requests") {
+                section("Requests", detail: "\(list.incoming.count)", id: "friends.requests") {
                     panel(list.incoming) { requestRow($0) }
                 }
             }
             if !list.friends.isEmpty {
                 let ordered = sortedFriends(list.friends, by: sortOrder, competitions: competitions)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        SectionLabel("FRIENDS · \(list.friends.count)")
-                        Spacer(minLength: 8)
+                let isStacked = dynamicTypeSize.isAccessibilitySize
+                let header = isStacked
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                VStack(alignment: .leading, spacing: 4) {
+                    header {
+                        SectionLabel("All friends")
+                        if !isStacked { Spacer(minLength: 8) }
                         if list.friends.count > 1 {
                             Menu {
                                 Picker("Sort by", selection: $sortOrder) {
@@ -428,12 +402,11 @@ struct FriendsView: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Text(sortOrder.title)
-                                        .font(.caption.weight(.bold).width(.condensed))
-                                    Image(systemName: "arrow.up.arrow.down")
+                                        .font(.subheadline)
+                                    Image(systemName: "chevron.up.chevron.down")
                                         .font(.caption2.weight(.bold))
                                 }
-                                .foregroundStyle(Theme.you)
-                                .padding(.horizontal, 8)
+                                .foregroundStyle(Theme.secondary)
                                 .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                                 .contentShape(Rectangle())
                             }
@@ -448,7 +421,7 @@ struct FriendsView: View {
                 .accessibilityIdentifier("friends.list")
             }
             if !list.outgoing.isEmpty {
-                section("SENT · \(list.outgoing.count)", id: "friends.sent") {
+                section("Sent", detail: "\(list.outgoing.count)", id: "friends.sent") {
                     panel(list.outgoing) { sentRow($0) }
                 }
             }
@@ -472,7 +445,7 @@ struct FriendsView: View {
                 personLink(person)
                 HStack(spacing: 10) {
                     Button { change(person, .accept) } label: { BusyLabel("Accept", isBusy: isBusy) }
-                        .buttonStyle(FriendsRowButtonStyle())
+                        .buttonStyle(CompactButtonStyle())
                         .disabled(isBusy)
                         .accessibilityValue(person.displayName)
                         .accessibilityInputLabels(["Accept \(person.displayName)", "Accept"])
@@ -492,9 +465,9 @@ struct FriendsView: View {
             }
             failureLine(person)
         }
-        .padding(.vertical, 12)
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
+        .padding(.vertical, 14)
+        .padding(.leading, Theme.cardInset)
+        .padding(.trailing, 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("friends.request.\(id)")
     }
@@ -508,15 +481,15 @@ struct FriendsView: View {
             }
             failureLine(person)
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .padding(.horizontal, Theme.cardInset)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("friends.sent.\(id)")
     }
 
     private func requestedButton(_ person: FriendPerson, isBusy: Bool) -> some View {
         Button { cancelling = person } label: { BusyLabel("Requested", isBusy: isBusy) }
-            .buttonStyle(FriendsRowButtonStyle(isProminent: false))
+            .buttonStyle(CompactButtonStyle(isProminent: false))
             .disabled(isBusy)
             .accessibilityValue(person.displayName)
             .accessibilityHint("Cancels your request")
@@ -547,22 +520,22 @@ struct FriendsView: View {
                         competitions: competitions,
                         locale: locale,
                         timeZone: timeZone
-                    )
+                    ) ?? "No matches yet"
                 )
                 if let todayPoints {
                     Text(competitionPointsText(todayPoints, locale: locale))
-                        .font(.headline.weight(.heavy).width(.condensed).monospacedDigit())
+                        .font(.score(.title3))
                         .foregroundStyle(Theme.ink)
                 } else if let margin {
                     let sign = margin > 0 ? "+" : margin < 0 ? "\u{2212}" : ""
                     Text("\(sign)\(competitionPointsText(abs(margin), locale: locale))")
-                        .font(.headline.weight(.heavy).width(.condensed).monospacedDigit())
-                        .foregroundStyle(margin > 0 ? Theme.you : Theme.ink)
+                        .font(.score(.title3))
+                        .foregroundStyle(Theme.ink)
                 }
                 DisclosureChevron()
             }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .padding(.horizontal, Theme.cardInset)
             .contentShape(Rectangle())
         }
         .buttonStyle(CompetitionRowButtonStyle())
@@ -584,7 +557,7 @@ struct FriendsView: View {
                     .disabled(!store.competition.challengeLinkLoadFailed)
             }
         }
-        .buttonStyle(SecondaryButtonStyle())
+        .buttonStyle(PrimaryButtonStyle())
         .accessibilityIdentifier("friends.invite")
     }
 
@@ -598,11 +571,12 @@ struct FriendsView: View {
 
     private func section<Content: View>(
         _ title: String,
+        detail: String,
         id: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title).padding(.horizontal, 4)
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel(title, detail: detail).padding(.horizontal, 4)
             content()
         }
         .accessibilityElement(children: .contain)
@@ -613,7 +587,7 @@ struct FriendsView: View {
         _ people: [FriendPerson],
         @ViewBuilder row: @escaping (FriendPerson) -> Row
     ) -> some View {
-        let divider: CGFloat = dynamicTypeSize.isAccessibilitySize ? 14 : 66
+        let divider: CGFloat = dynamicTypeSize.isAccessibilitySize ? Theme.cardInset : Theme.rowInset
         return VStack(spacing: 0) {
             ForEach(Array(people.enumerated()), id: \.element.id) { index, person in
                 if index > 0 { CompetitionRowDivider(inset: divider) }
@@ -621,14 +595,14 @@ struct FriendsView: View {
             }
         }
         .themePanel()
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     @ViewBuilder
     private func failureLine(_ person: FriendPerson) -> some View {
         if let failure = state.failure(for: person.id) {
             Text(failure.message)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(Motion.appear)
@@ -802,7 +776,7 @@ struct PersonFriendNotes: View {
     var body: some View {
         if let failure {
             Text(failure.message)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(Motion.appear)
@@ -832,13 +806,12 @@ struct FriendProfileView: View {
 
     @State private var dialog: PersonFriendDialog?
     @State private var isBlocking = false
+    @State private var isNamePast = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
-    @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 52
     @ScaledMetric(relativeTo: .largeTitle) private var recordSize: CGFloat = 64
-    @ScaledMetric(relativeTo: .title2) private var tapeValueSize: CGFloat = 21
 
     private var person: FriendPerson { controls.person }
     private var hasWeeks: Bool { rivalry?.weeks.isEmpty == false }
@@ -856,21 +829,31 @@ struct FriendProfileView: View {
                 }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     header
                     if isBlocked == true {
                         quietLine("\(person.displayName) can’t challenge you.")
-                    } else if let rivalry, let record = rivalry.record, hasWeeks {
-                        recordSection(record, rivalry: rivalry)
+                    } else if let rivalry, hasWeeks {
+                        beltRow(rivalry)
                     } else if isFirstMatch {
-                        beltPrize("FIRST MATCH", line: "Win this week to take it.")
+                        beltPrize("Win this week to take it.")
                     } else if person.relationship == .friend {
-                        beltPrize("NOT PLAYED YET", line: "Win your first week with \(person.displayName) to take it.")
+                        beltPrize("Win your first week with \(person.displayName) to take it.")
                     } else {
                         quietLine("Friends can challenge each other without a link.")
                     }
                     if isBlocked == false, let career, let ownCareer {
                         tape(you: ownCareer, them: career)
+                    }
+                    if isBlocked == false, let rivalry, let identity = rivalry.record?.opponentIdentity, hasWeeks {
+                        NavigationLink(value: CompetitionHomeRoute.person(identity)) {
+                            CompetitionPageCard(
+                                title: "All weeks", detail: competitionWeeksText(rivalry.weeks.count) + " together"
+                            )
+                        }
+                        .buttonStyle(CompetitionPressButtonStyle())
+                        .accessibilityLabel("All weeks with \(person.displayName)")
+                        .accessibilityIdentifier("competition.profile.weeks")
                     }
                     PersonFriendNotes(failure: nil, isReported: controls.isReported)
                     if !pinsButton {
@@ -878,21 +861,19 @@ struct FriendProfileView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("friends.person")
             }
+            .pageEdge()
         }
         .background(Theme.ground)
         .safeAreaInset(edge: .bottom) {
             if pinsButton {
                 footer
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             }
         }
         .moving(Motion.settle, value: person)
@@ -906,6 +887,7 @@ struct FriendProfileView: View {
             if reported { AccessibilityNotification.Announcement("Reported. Thanks.").post() }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .barTitle(person.displayName, isShown: isNamePast)
         .toolbar {
             if drawerBack == nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -939,37 +921,42 @@ struct FriendProfileView: View {
                 CompetitionMoreLabel()
             }
         }
+        .padding(usesDrawerStyle ? -7 : 0)
         .accessibilityIdentifier("competition.more")
     }
 
-    private var rowLayout: AnyLayout {
-        dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
-    }
-
     private var header: some View {
-        rowLayout {
-            PersonAvatar(
+        CompetitionPortraitStage(
+            avatar: PersonAvatar(
                 name: person.displayName,
                 photo: isBlocked == false ? person.id : nil,
-                size: 96,
-                initialFont: .largeTitle.weight(.heavy).width(.condensed)
-            )
-            VStack(alignment: .leading, spacing: 0) {
-                Text(person.displayName.uppercased(with: locale))
-                    .font(.score(size: dynamicTypeSize.isAccessibilitySize ? min(nameSize, 72) : nameSize))
-                    .foregroundStyle(Theme.ink)
-                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.5)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                size: 120,
+                holdsBelt: rivalry?.belt.holder == .them
+            ),
+            name: person.displayName,
+            username: person.username,
+            identifier: "friends.person",
+            isNamePast: $isNamePast
+        ) {
+            if isBlocked != true, let rivalry, let record = rivalry.record, hasWeeks {
+                competitionRecordText(record)
+                    .font(.score(size: min(recordSize, 96)).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .accessibilityLabel(record.accessibilityText)
+                    .accessibilityIdentifier("friends.person.record")
+                    .padding(.top, 8)
+                DotText("Your record · \(competitionWeeksText(rivalry.weeks.count))")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(person.displayName)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("friends.person.name")
-                if let username = person.username {
-                    Text(verbatim: "@\(username)")
-                        .foregroundStyle(Theme.secondary)
-                        .accessibilityIdentifier("friends.person.username")
+                if competitionRivalryPieces(weeks: rivalry.weeks.count, isLedger: false).form {
+                    CompetitionFormStrip(
+                        outcomes: rivalry.weeks.compactMap(\.terminalResult?.outcome),
+                        opponentName: person.displayName,
+                        isLive: rivalry.isLive
+                    )
+                    .padding(.top, 20)
                 }
             }
         }
@@ -983,162 +970,45 @@ struct FriendProfileView: View {
             .padding(.horizontal, 4)
     }
 
-    @ViewBuilder
-    private func recordSection(_ record: CompetitionOpponentRecord, rivalry: CompetitionProfileRivalry) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    recordLabel
-                    Spacer(minLength: 8)
-                    weeksLabel(rivalry.weeks.count)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    recordLabel
-                    weeksLabel(rivalry.weeks.count)
-                }
-            }
-            competitionRecordText(record)
-                .font(.score(size: dynamicTypeSize.isAccessibilitySize ? min(recordSize, 96) : recordSize).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .accessibilityLabel(record.accessibilityText)
-                .accessibilityIdentifier("friends.person.record")
-            if competitionRivalryPieces(weeks: rivalry.weeks.count, isLedger: false).form {
-                CompetitionFormStrip(
-                    outcomes: rivalry.weeks.compactMap(\.terminalResult?.outcome),
-                    opponentName: person.displayName,
-                    isLive: rivalry.isLive
-                )
-            }
-        }
-        beltRow(rivalry)
-    }
-
-    private var recordLabel: some View {
-        SectionLabel("YOUR RECORD WITH \(person.displayName.uppercased(with: locale))")
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func weeksLabel(_ count: Int) -> some View {
-                Text(competitionWeeksText(count).uppercased(with: locale))
-                    .themeLabel()
-                    .foregroundStyle(Theme.secondary)
-    }
-
     private func beltRow(_ rivalry: CompetitionProfileRivalry) -> some View {
-        let belt = rivalry.belt
-        let since = belt.holder == nil ? nil : belt.current.flatMap {
-            competitionBeltSinceText($0, weeks: rivalry.weeks, now: rivalry.now, locale: locale, timeZone: timeZone)
-        }
-        let defenses = belt.holder == nil ? 0 : belt.current?.defenses ?? 0
-        let title = competitionBeltTitle(belt, name: person.displayName)
-        let holdLayout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
-        return VStack(alignment: .leading, spacing: 12) {
-            if let holder = belt.holder {
-                CompetitionBeltHeroArt(holder: holder)
-            }
-            holdLayout {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(belt.holder == .you ? Theme.you : Theme.ink)
-                    if let since {
-                        Text(since)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                if defenses > 0 {
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        Spacer(minLength: 0)
-                    }
-                    VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                        CompetitionDefensePips(
-                            count: defenses,
-                            color: belt.holder == .you ? Theme.youFill : Theme.ink
-                        )
-                        Text(competitionDefensesText(defenses).uppercased(with: locale))
-                            .themeLabel()
-                            .foregroundStyle(Theme.secondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .padding(.top, belt.holder == nil ? 16 : 0)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .themePanel()
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            [title, since, defenses > 0 ? competitionDefensesText(defenses) : nil]
-                .compactMap { $0 }
-                .joined(separator: ", ")
+        CompetitionBeltStandingCard(
+            belt: rivalry.belt, name: person.displayName, weeks: rivalry.weeks, now: rivalry.now
         )
         .accessibilityIdentifier("friends.person.belt")
     }
 
-    private func beltPrize(_ label: String, line: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            CompetitionBeltHeroArt(holder: .you)
-            VStack(alignment: .leading, spacing: 4) {
-                SectionLabel(label)
-                Text("No one holds the belt yet")
-                    .font(.headline)
-                    .foregroundStyle(Theme.ink)
-                    .padding(.top, 2)
-                Text(line)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(16)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .themePanel()
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("friends.person.prize")
+    private func beltPrize(_ line: String) -> some View {
+        CompetitionBeltCard(title: "No one holds the belt yet", detail: line, isHeld: false)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("friends.person.prize")
     }
 
     private func tape(you: CompetitionCareer, them: CompetitionCareer) -> some View {
-        let rows = [
-            ("CAREER", you.text, them.text),
-            ("BELTS", String(you.belts), String(them.belts)),
-            ("WIN STREAK", String(you.winStreak), String(them.winStreak)),
-            ("BEST WEEK", competitionPointsText(you.bestWeek), competitionPointsText(them.bestWeek)),
-        ]
-        let name = person.displayName
-        return VStack(spacing: 10) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                CompetitionTapeRow(
-                    you: "YOU", label: "TALE OF THE TAPE", them: name.uppercased(with: locale), valueFont: .themeLabel
-                )
-            }
-            ForEach(rows, id: \.0) { label, yours, theirs in
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(label)
-                            .themeLabel(tracking: 1.1)
-                            .foregroundStyle(Theme.secondary)
-                        Text("You \(yours)").foregroundStyle(Theme.you)
-                        Text("\(name) \(theirs)").foregroundStyle(Theme.ink)
-                    }
-                    .font(.subheadline.bold())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    CompetitionTapeRow(you: yours, label: label, them: theirs, valueFont: .score(size: tapeValueSize))
-                }
-            }
-        }
-        .padding(16)
-        .themePanel()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rows.map { "\($0.0): You \($0.1), \(name) \($0.2)" }.joined(separator: ", "))
+        CompetitionTapeCard(
+            title: "Careers",
+            lines: [
+                CompetitionTapeLine(
+                    label: "Record", you: you.text, them: them.text,
+                    yourAmount: Double(you.wins), theirAmount: Double(them.wins)
+                ),
+                CompetitionTapeLine(
+                    label: "Belts", you: String(you.belts), them: String(them.belts),
+                    yourAmount: Double(you.belts), theirAmount: Double(them.belts)
+                ),
+                CompetitionTapeLine(
+                    label: "Win streak", you: String(you.winStreak), them: String(them.winStreak),
+                    yourAmount: Double(you.winStreak), theirAmount: Double(them.winStreak)
+                ),
+                CompetitionTapeLine(
+                    label: "Best week",
+                    you: competitionPointsText(you.bestWeek),
+                    them: competitionPointsText(them.bestWeek),
+                    yourAmount: you.bestWeek,
+                    theirAmount: them.bestWeek
+                ),
+            ],
+            opponentName: person.displayName
+        )
         .accessibilityIdentifier("friends.person.tape")
     }
 
@@ -1147,7 +1017,7 @@ struct FriendProfileView: View {
         VStack(spacing: 10) {
             if let failure = controls.failure {
                 Text(failure.message)
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1155,13 +1025,8 @@ struct FriendProfileView: View {
                     .accessibilityIdentifier("friends.person.error")
             }
             if isBlocked == false {
-                if let identity = rivalry?.record?.opponentIdentity, hasWeeks {
-                    NavigationLink("All Weeks with \(person.displayName)", value: CompetitionHomeRoute.person(identity))
-                        .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("competition.profile.weeks")
-                    if person.relationship == .incoming {
-                        action
-                    } else if let title = rivalry?.challengeTitle, let challenge {
+                if hasWeeks, person.relationship != .incoming {
+                    if let title = rivalry?.challengeTitle, let challenge {
                         Button(title, action: challenge)
                             .buttonStyle(PrimaryButtonStyle())
                             .accessibilityIdentifier("friends.person.challenge")

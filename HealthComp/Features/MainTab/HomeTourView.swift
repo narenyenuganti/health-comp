@@ -47,6 +47,7 @@ struct HomeTourView: View {
     @State private var isLogoUpdating = false
     @State private var isRingsPresented = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(name: String, finish: @escaping () -> Void) {
         self.name = name
@@ -57,19 +58,19 @@ struct HomeTourView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
                     Button { tapped(.match) } label: {
-                        CompetitionHeroCard(competition: match, source: .remoteParticipants)
+                        CompetitionScoreStage(competition: match)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(CompetitionPressButtonStyle())
                     .accessibilityIdentifier("tour.match")
-                    .tourTarget(.match, step: step, outset: 10)
+                    .tourTarget(.match, step: step, radius: Theme.stageRadius)
 
                     Button { tapped(.history) } label: { historyRow }
                         .buttonStyle(CompetitionPressButtonStyle())
                         .accessibilityIdentifier("tour.history")
-                        .tourTarget(.history, step: step)
+                        .tourTarget(.history, step: step, radius: Theme.cardRadius)
 
                     Text("Sample match. Yours will show here.")
                         .font(.footnote)
@@ -77,13 +78,23 @@ struct HomeTourView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 16)
+                .padding(.bottom, 16)
             }
+            .pageEdge()
             .onChange(of: step) { _, step in
-                withAnimation(reduceMotion ? nil : Motion.fade) { proxy.scrollTo(step, anchor: .center) }
+                withAnimation(reduceMotion ? nil : Motion.fade) {
+                    proxy.scrollTo(step, anchor: step == .history ? UnitPoint(x: 0.5, y: 0.86) : .top)
+                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { bar }
+        .overlayPreferenceValue(HomeTourSpotKey.self) { spot in
+            GeometryReader { proxy in
+                if let spot { HomeTourSpotlight(frame: proxy[spot.bounds], radius: spot.radius) }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { coach }
         .background(Theme.ground)
         .sheet(isPresented: $isRingsPresented, onDismiss: advance) {
@@ -95,49 +106,80 @@ struct HomeTourView: View {
     }
 
     private var bar: some View {
-        HStack(spacing: 12) {
-            Button { tapped(.rings) } label: {
-                BrandMark(spins: isLogoUpdating).frame(height: 26)
+        VStack(alignment: .leading, spacing: isGlass ? 10 : 3) {
+            HStack(spacing: 0) {
+                Button { tapped(.rings) } label: {
+                    BrandMark(spins: isLogoUpdating)
+                        .frame(height: 26)
+                        .frame(width: 52, height: 44)
+                        .contentShape(Capsule())
+                }
+                .accessibilityLabel("Today’s rings")
+                .accessibilityIdentifier("tour.logo")
+                .tourTarget(.rings, step: step, radius: 22)
+                .background(barFill, in: Capsule())
+                Spacer()
+                HStack(spacing: isGlass ? 0 : 12) {
+                    CompetitionChallengeButton { tapped(.challenge) }
+                        .frame(width: 48, height: 44)
+                        .accessibilityIdentifier("tour.challenge")
+                        .tourTarget(.challenge, step: step, radius: 22)
+                    FriendsToolbarButton(requestCount: 0) { tapped(.friends) }
+                        .frame(width: 52, height: 44)
+                        .accessibilityIdentifier("tour.friends")
+                        .tourTarget(.friends, step: step, radius: 22)
+                    Button { tapped(.account) } label: {
+                        PersonAvatar(name: name, size: 34, isYou: true)
+                            .frame(width: 48, height: 44)
+                            .contentShape(Capsule())
+                    }
+                    .accessibilityLabel("Account")
+                    .accessibilityIdentifier("tour.account")
+                    .tourTarget(.account, step: step, radius: 22)
+                }
+                .font(.title3)
+                .background(barFill, in: Capsule())
             }
-            .accessibilityLabel("Today’s rings")
-            .accessibilityIdentifier("tour.logo")
-            .tourTarget(.rings, step: step, outset: 8)
-            Spacer()
-            CompetitionChallengeButton { tapped(.challenge) }
-                .accessibilityIdentifier("tour.challenge")
-                .tourTarget(.challenge, step: step, isRound: true)
-            FriendsToolbarButton(requestCount: 0) { tapped(.friends) }
-                .accessibilityIdentifier("tour.friends")
-                .tourTarget(.friends, step: step, isRound: true)
-            Button { tapped(.account) } label: {
-                PersonAvatar(name: name, size: 34, isYou: true, initialFont: .headline.width(.condensed))
+            .buttonStyle(.plain)
+            .padding(.leading, isGlass ? 0 : -10)
+            .padding(.trailing, isGlass ? 0 : -7)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Text("Home")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityHidden(true)
             }
-            .accessibilityLabel("Account")
-            .accessibilityIdentifier("tour.account")
-            .tourTarget(.account, step: step, isRound: true)
         }
-        .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, 16)
-        .frame(height: 52)
+        .padding(.top, isGlass ? 6 : 0)
+        .padding(.bottom, isGlass ? 10 : 12)
         .background(Theme.ground)
     }
 
+    private var isGlass: Bool {
+        if #available(iOS 26, *) { true } else { false }
+    }
+
+    private var barFill: Color { isGlass ? Theme.panel : .clear }
+
     private var historyRow: some View {
         HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
+            PersonAvatar(name: "Alex", size: 46)
+            VStack(alignment: .leading, spacing: 2) {
                 Text("History")
                     .font(.headline)
                     .foregroundStyle(Theme.ink)
-                Text("Alex \(competitionRecordText(wins: 2, losses: 1, ties: 0))")
+                Text("Alex \(Text(verbatim: "2–1").fontWeight(.semibold))")
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
             }
             Spacer(minLength: 8)
             DisclosureChevron()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(.horizontal, Theme.cardInset)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
         .themePanel()
         .contentShape(Rectangle())
     }
@@ -145,8 +187,8 @@ struct HomeTourView: View {
     private var coach: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("TOUR · \(step.rawValue + 1) OF \(Step.allCases.count)")
-                    .themeLabel()
+                Text("Tour · \(step.rawValue + 1) of \(Step.allCases.count)")
+                    .font(.subheadline.weight(.medium))
                 Spacer(minLength: 8)
                 Button("Skip", action: finish)
                     .font(.subheadline.weight(.semibold))
@@ -155,27 +197,47 @@ struct HomeTourView: View {
                     .padding(.vertical, -12)
                     .accessibilityIdentifier("tour.skip")
             }
-            .foregroundStyle(Theme.onInk.opacity(0.7))
+            .foregroundStyle(Theme.secondary)
             Text(step.title)
-                .font(.title2.weight(.heavy).width(.condensed))
+                .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("tour.title")
             Text(step.detail)
                 .font(.subheadline)
-                .foregroundStyle(Theme.onInk.opacity(0.8))
+                .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Label(step.prompt, systemImage: "hand.tap.fill")
-                .font(.subheadline.weight(.semibold))
-                .padding(.top, 4)
+            Button { tapped(step) } label: {
+                Label(step.prompt, systemImage: "hand.tap.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .padding(.bottom, -12)
+            .accessibilityIdentifier("tour.next")
         }
-        .foregroundStyle(Theme.onInk)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .foregroundStyle(Theme.ink)
         .buttonStyle(.plain)
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: 480, alignment: .leading)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20))
+        .stage(light: UnitPoint(x: 0.12, y: 0.2), strength: 0.22, radius: 200)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        .background {
+            Theme.ground
+                .overlay(.black.opacity(0.5))
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24)
+                        Color.black
+                    }
+                }
+                .padding(.top, -24)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        }
         .moving(Motion.fade, value: step)
     }
 
@@ -200,53 +262,73 @@ struct HomeTourView: View {
     }
 }
 
-private struct HomeTourTarget: ViewModifier {
-    let isOn: Bool
-    let isRound: Bool
-    let outset: CGFloat
+private struct HomeTourSpot {
+    let bounds: Anchor<CGRect>
+    let radius: CGFloat
+}
 
-    func body(content: Content) -> some View {
-        content
-            .opacity(isOn ? 1 : 0.3)
-            .overlay {
-                if isOn {
-                    HomeTourPulse(isRound: isRound)
-                        .padding(-outset)
-                        .transition(.opacity)
-                }
-            }
-            .moving(Motion.settle, value: isOn)
+private struct HomeTourSpotKey: PreferenceKey {
+    static let defaultValue: HomeTourSpot? = nil
+
+    static func reduce(value: inout HomeTourSpot?, nextValue: () -> HomeTourSpot?) {
+        value = value ?? nextValue()
     }
 }
 
-private struct HomeTourPulse: View {
-    let isRound: Bool
+private struct HomeTourSpotlight: View {
+    private static let gap: CGFloat = 5
+
+    let frame: CGRect
+    let radius: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isFaded = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: isRound ? 100 : 20)
-            .strokeBorder(Theme.ink, lineWidth: 2)
-            .opacity(isFaded ? 0.2 : 1)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.8).repeatForever()) { isFaded = true }
-            }
+        let spot = frame.insetBy(dx: -Self.gap, dy: -Self.gap)
+        ZStack {
+            HomeTourShade(spot: spot, radius: radius + Self.gap)
+                .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
+            HomeTourShade(spot: spot, radius: radius + Self.gap, isEdge: true)
+                .stroke(.white, lineWidth: 2.5)
+                .opacity(isFaded ? 0.35 : 1)
+        }
+        .moving(Motion.settle, value: spot)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.8).repeatForever()) { isFaded = true }
+        }
+    }
+}
+
+private struct HomeTourShade: Shape {
+    var spot: CGRect
+    var radius: CGFloat
+    var isEdge = false
+
+    var animatableData: AnimatablePair<CGRect.AnimatableData, CGFloat> {
+        get { AnimatablePair(spot.animatableData, radius) }
+        set {
+            spot.animatableData = newValue.first
+            radius = newValue.second
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = isEdge ? Path() : Path(rect.insetBy(dx: -400, dy: -400))
+        path.addRoundedRect(
+            in: spot, cornerSize: CGSize(width: radius, height: radius), style: .continuous
+        )
+        return path
     }
 }
 
 private extension View {
-    func tourTarget(
-        _ target: HomeTourView.Step,
-        step: HomeTourView.Step,
-        isRound: Bool = false,
-        outset: CGFloat = 5
-    ) -> some View {
-        modifier(HomeTourTarget(isOn: target == step, isRound: isRound, outset: outset))
-            .id(target)
+    func tourTarget(_ target: HomeTourView.Step, step: HomeTourView.Step, radius: CGFloat) -> some View {
+        anchorPreference(key: HomeTourSpotKey.self, value: .bounds) { bounds in
+            target == step ? HomeTourSpot(bounds: bounds, radius: radius) : nil
+        }
+        .id(target)
     }
 }
 

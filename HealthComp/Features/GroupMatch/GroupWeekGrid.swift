@@ -68,64 +68,54 @@ extension GroupMatchPresentation {
     }
 }
 
-struct GroupMatchTag: View {
-    let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .font(.caption.weight(.bold).width(.condensed))
-            .kerning(1.2)
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.secondary, lineWidth: 1.5) }
-            .fixedSize()
-    }
-}
-
 struct GroupWeekGrid: View {
     let match: GroupMatchPresentation
     let openDay: (Int) -> Void
 
-    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 26
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 34
     @Environment(\.locale) private var locale
 
     var body: some View {
         let subjects = match.standingRows.map(\.subject)
-        HStack(spacing: 2) {
-            VStack(alignment: .leading, spacing: 4) {
-                Color.clear.frame(width: 1, height: rowHeight)
-                ForEach(subjects, id: \.self) { subject in
-                    rowName(subject)
-                        .frame(height: rowHeight)
+        VStack(alignment: .leading, spacing: 14) {
+            SectionLabel("This week")
+            HStack(spacing: 2) {
+                VStack(spacing: 6) {
+                    Color.clear.frame(width: 1, height: 20)
+                    ForEach(subjects, id: \.self) { subject in
+                        picture(subject)
+                            .frame(height: rowHeight)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, 6)
+                .accessibilityHidden(true)
+                ForEach(1...7, id: \.self) { ordinal in
+                    dayColumn(ordinal, subjects: subjects)
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.trailing, 6)
-            .accessibilityHidden(true)
-            ForEach(1...7, id: \.self) { ordinal in
-                dayColumn(ordinal, subjects: subjects)
-            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.5)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(12)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .themePanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("competition.group.week")
     }
 
-    private func rowName(_ subject: MatchStandingSubject) -> some View {
-        let isYou = subject == match.viewerSubject
-        let name = match.format == .doubles ? (isYou ? "Your team" : "Their team") : match.name(of: subject)
-        return Text(name)
-            .font(.subheadline.weight(isYou ? .bold : .regular))
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
+    private func picture(_ subject: MatchStandingSubject) -> some View {
+        HStack(spacing: -9) {
+            ForEach(match.members(of: subject)) { seat in
+                PersonAvatar(
+                    name: seat.name, photo: seat.profileID, size: match.format == .doubles ? 26 : 30,
+                    isYou: seat.id == match.viewerSeatID, isBot: seat.isBot
+                )
+                .cutsOut(1.5, isBot: seat.isBot)
+            }
+        }
+        .compositingGroup()
     }
 
     private func dayColumn(_ ordinal: Int, subjects: [MatchStandingSubject]) -> some View {
@@ -135,11 +125,12 @@ struct GroupWeekGrid: View {
             match.dayStandings(ordinal: ordinal).map { ($0.subject, $0.centipoints) }, uniquingKeysWith: { $1 }
         )
         return Button { openDay(ordinal) } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 Text(letter(ordinal))
-                    .font(.subheadline.weight(.bold).width(.condensed))
+                    .font(.caption.weight(ordinal == match.liveDay ? .bold : .medium))
                     .foregroundStyle(ordinal == match.liveDay ? Theme.ink : Theme.secondary)
-                    .frame(maxWidth: .infinity, minHeight: rowHeight)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 20)
                 ForEach(subjects, id: \.self) { subject in
                     cell(
                         played && hasScore(subject, ordinal) ? totals[subject] : nil,
@@ -161,14 +152,15 @@ struct GroupWeekGrid: View {
     private func cell(_ centipoints: Int?, won: Bool, isYou: Bool) -> some View {
         let text = centipoints.map { competitionPointsText(Double($0) / 100, locale: locale) } ?? "–"
         let color: Color = if won { isYou ? Theme.onYouFill : Theme.onInk } else {
-            centipoints == nil ? Theme.secondary : Theme.ink
+            centipoints == nil ? Theme.faint : Theme.secondary
         }
         let fill: Color = won ? (isYou ? Theme.youFill : Theme.ink) : .clear
         return Text(text)
-            .font(.subheadline.weight(.bold).width(.condensed).monospacedDigit())
+            .font(.footnote.weight(won ? .bold : .medium).monospacedDigit())
             .foregroundStyle(color)
+            .padding(.horizontal, 2)
             .frame(maxWidth: .infinity, minHeight: rowHeight)
-            .background(fill, in: RoundedRectangle(cornerRadius: 8))
+            .background(fill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
     private func hasScore(_ subject: MatchStandingSubject, _ ordinal: Int) -> Bool {
@@ -177,7 +169,7 @@ struct GroupWeekGrid: View {
 
     private func letter(_ ordinal: Int) -> String {
         guard match.calendarDays.indices.contains(ordinal - 1) else { return "\(ordinal)" }
-        return String(weekdayText(match.calendarDays[ordinal - 1], locale: locale).prefix(1))
+        return competitionWeekdayLetter(match.calendarDays[ordinal - 1], locale: locale)
     }
 
     private func dayLabel(

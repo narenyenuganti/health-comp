@@ -19,7 +19,7 @@ final class ChallengeFriendUITests: XCTestCase {
 
     private static let readsClippedToTheAudit: Set<String> = [
         "Friends can challenge each other without a link.",
-        "Confirm this is the person you intended before creating the challenge.",
+        "Check that this is the right person.",
     ]
 
     override func setUpWithError() throws {
@@ -151,7 +151,7 @@ final class ChallengeFriendUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
         let kai = app.buttons["friends.friend.\(Person.kai)"]
         XCTAssertTrue(kai.waitForExistence(timeout: 5))
-        scrollTo(kai)
+        scrollTo(kai, above: app.buttons["friends.invite"])
         kai.tap()
         let challengeKai = app.buttons["friends.person.challenge"]
         XCTAssertTrue(challengeKai.waitForExistence(timeout: 5))
@@ -205,7 +205,7 @@ final class ChallengeFriendUITests: XCTestCase {
         let duelFormat = app.buttons["competition.group.format.duel"]
         XCTAssertTrue(duelFormat.waitForExistence(timeout: 3))
         XCTAssertTrue(duelFormat.isSelected)
-        XCTAssertTrue(duelFormat.label.contains("You against one person or a bot."), duelFormat.label)
+        XCTAssertTrue(duelFormat.label.contains("One on one"), duelFormat.label)
         app.buttons["competition.group.choose-players"].tap()
         XCTAssertTrue(app.buttons["competition.create.done"].waitForExistence(timeout: 3))
 
@@ -213,8 +213,8 @@ final class ChallengeFriendUITests: XCTestCase {
         let botRow = app.buttons["competition.create.bot"]
         reveal(botRow)
         XCTAssertTrue(botRow.isEnabled)
-        XCTAssertTrue(botRow.label.contains("Play a Bot"), botRow.label)
-        XCTAssertTrue(botRow.label.contains("Practice · Chill, Pacer, Erratic, Beast or Shadow"), botRow.label)
+        XCTAssertTrue(botRow.label.contains("Play a bot"), botRow.label)
+        XCTAssertTrue(botRow.label.contains("Practice against a set pace"), botRow.label)
 
         botRow.tap()
         let backButton = app.buttons["competition.create.back"]
@@ -449,6 +449,7 @@ final class ChallengeFriendUITests: XCTestCase {
 
         let maya = app.buttons["friends.friend.\(Person.maya)"]
         XCTAssertTrue(maya.waitForExistence(timeout: 5))
+        scrollTo(maya, above: app.buttons["friends.invite"])
         maya.tap()
         XCTAssertTrue(element("friends.person").waitForExistence(timeout: 5))
         openMenu()
@@ -506,17 +507,17 @@ final class ChallengeFriendUITests: XCTestCase {
                 menuItem("friends.menu.remove").tap()
                 XCTAssertTrue(app.staticTexts["Remove Dev Patel as a friend?"].waitForExistence(timeout: 3))
                 shot("dialog-remove-\(suffix)")
-                dismissDialog()
+                app.dismissDialog(cancel: "Cancel")
                 openMenu()
                 menuItem("friends.menu.block").tap()
                 XCTAssertTrue(app.staticTexts["Block Dev Patel?"].waitForExistence(timeout: 3))
                 shot("dialog-block-\(suffix)")
-                dismissDialog()
+                app.dismissDialog(cancel: "Cancel")
                 openMenu()
                 menuItem("friends.menu.report").tap()
                 XCTAssertTrue(app.staticTexts["Report Dev Patel?"].waitForExistence(timeout: 3))
                 shot("dialog-report-\(suffix)")
-                dismissDialog()
+                app.dismissDialog(cancel: "Cancel")
 
                 if sizeName == "ax5" {
                     launch(.challengeFriend, arguments: arguments)
@@ -569,7 +570,7 @@ final class ChallengeFriendUITests: XCTestCase {
     }
 
     private func closeMenu() {
-        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
         _ = menuItem("friends.menu.block").waitForNonExistence(timeout: 2)
     }
 
@@ -585,16 +586,6 @@ final class ChallengeFriendUITests: XCTestCase {
         button.tap()
     }
 
-    private func dismissDialog() {
-        let cancel = app.buttons["Cancel"].firstMatch
-        if cancel.exists, cancel.isHittable {
-            cancel.tap()
-        } else {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-        }
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 3))
-    }
-
     private func launch(_ scenario: Scenario, arguments: [String] = []) {
         if app.state != .notRunning { app.terminate() }
         app = XCUIApplication()
@@ -602,7 +593,6 @@ final class ChallengeFriendUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments
@@ -630,7 +620,7 @@ final class ChallengeFriendUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Friends"].waitForExistence(timeout: 5))
         let row = app.buttons["friends.friend.\(id)"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        scrollTo(row)
+        scrollTo(row, above: app.buttons["friends.invite"])
         row.tap()
     }
 
@@ -642,7 +632,9 @@ final class ChallengeFriendUITests: XCTestCase {
     }
 
     private func back() {
-        app.navigationBars.element(boundBy: app.navigationBars.count - 1).buttons.element(boundBy: 0).tap()
+        let button = app.navigationBars.element(boundBy: app.navigationBars.count - 1).buttons.element(boundBy: 0)
+        _ = waitUntil(3) { button.isHittable }
+        button.tap()
     }
 
     private func scrollTo(_ target: XCUIElement, above pinnedButton: XCUIElement? = nil) {

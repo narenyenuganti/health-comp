@@ -22,11 +22,15 @@ struct CompetitionResultView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
-    @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 52
+    @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 40
     @State private var isRevealed = false
+    @State private var hasShownWinner = false
+    @State private var seats = PortraitSeats()
+    @State private var isScrolled = false
+    @State private var isTitlePast = false
     @State private var winLanded = false
     @State private var isDeleteConfirmationPresented = false
-    @State private var showsWeek = false
     @State private var showsShare = false
     @State private var replaysCeremony = false
     @State private var replaysJudges = false
@@ -36,8 +40,12 @@ struct CompetitionResultView: View {
     private var motionSeen = CompetitionMotionSeen()
 
     var body: some View {
+        ScrollViewReader { page($0) }
+    }
+
+    private func page(_ scroller: ScrollViewProxy) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(spacing: 12) {
                 if let issue {
                     CompetitionIssueLine(issue: issue, retry: retry, id: competition.id)
                         .transition(Motion.appear)
@@ -46,94 +54,48 @@ struct CompetitionResultView: View {
                 muteButton?.failureNote
                     .transition(Motion.appear)
 
-                resultHero
-                    .verdictBeat(0, shown: isShown)
-
-                VStack(spacing: 12) {
-                    finalScore
-                    summaryLine
-                }
-                .verdictBeat(1, shown: isShown)
+                hero
+                    .id(PortraitSeats.hero)
 
                 if let text = beltText {
-                    beltBanner(text)
+                    beltMoment(text)
                         .verdictBeat(2, shown: isShown)
                         .transition(Motion.appear)
                 }
 
-                if let personalBest {
-                    headlineLine(personalBest, holder: .you, id: "competition.result.personal-best")
+                VStack(spacing: 12) {
+                    cards {
+                        scroller.scrollTo(PortraitSeats.hero, anchor: .top)
+                        replaysJudges = true
+                    }
                 }
-
-                if let recordLink {
-                    CompetitionRecordLinkRow(link: recordLink)
-                        .verdictBeat(2, shown: isShown)
-                }
-
-                if let split = competitionRingSplit(competition.days) {
-                    ringSplitPanel(split)
-                        .verdictBeat(2, shown: isShown)
-                }
-
-                if let reactions {
-                    reactionPanel(reactions)
-                        .verdictBeat(2, shown: isShown)
-                }
-
-                if isBestAvailableResult {
-                    Label(
-                        "Someone didn’t sync in time, so this result uses the scores that were in.",
-                        systemImage: "info.circle"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .verdictBeat(2, shown: isShown)
-                }
-
-                if !competition.days.isEmpty {
-                    weekCard
-                        .verdictBeat(2, shown: isShown)
-                }
-
-                Button {
-                    replaysJudges = true
-                } label: {
-                    Label("Watch the decision again", systemImage: "arrow.counterclockwise")
-                        .font(.themeLabel)
-                        .foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("competition.judges.replay")
-
-                if source == .remoteParticipants, !competition.isPractice {
-                    shareResultButton
-                        .verdictBeat(2, shown: isShown)
-                }
+                    .verdictBeat(3, shown: isShown)
+                    .padding(.top, 16)
 
                 if dynamicTypeSize.isAccessibilitySize {
-                    rematchControl
+                    footer
                 }
             }
             .moving(Motion.settle, value: layoutKey)
             .frame(maxWidth: 560)
             .padding(.horizontal, 16)
-            .padding(.vertical, 18)
+            .padding(.bottom, 18)
             .frame(maxWidth: .infinity)
+            .reportsScroll($isScrolled)
         }
+        .blackPageEdge(isScrolled: isScrolled)
         .background(Theme.ground)
         .safeAreaInset(edge: .bottom) {
             if !dynamicTypeSize.isAccessibilitySize {
-                rematchControl
+                footer
                     .frame(maxWidth: 560)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.ground)
+                    .verdictBeat(4, shown: isShown)
+                    .allowsHitTesting(isShown)
+                    .pinnedFooter()
             }
         }
+        .environment(\.colorScheme, .dark)
+        .blackPageBar()
         .moving(Motion.settle, value: rematchStage)
         .onChange(of: rematch) { oldValue, newValue in
             guard oldValue == .sending, newValue != .sending,
@@ -153,6 +115,7 @@ struct CompetitionResultView: View {
         .sensoryFeedback(.success, trigger: winLanded) { _, landed in landed }
         .navigationTitle(competition.opponentDisplayName)
         .navigationBarTitleDisplayMode(.inline)
+        .barTitle(headline, isShown: isTitlePast, isOnBlack: true)
         .toolbar {
             if hasMenuActions {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -160,6 +123,7 @@ struct CompetitionResultView: View {
                         menuActions
                     } label: {
                         CompetitionMoreLabel()
+                            .environment(\.colorScheme, .dark)
                     }
                     .accessibilityIdentifier("competition.more")
                     .confirmationDialog(
@@ -178,9 +142,6 @@ struct CompetitionResultView: View {
                     }
                 }
             }
-        }
-        .sheet(isPresented: $showsWeek) {
-            weekDrawer
         }
         .sheet(isPresented: $showsShare) {
             CompetitionRecapSheet(
@@ -202,12 +163,14 @@ struct CompetitionResultView: View {
             isFirstView: isFirstView,
             replay: $replaysCeremony,
             judgesReplay: $replaysJudges,
+            seats: seats,
             onFinished: startVerdict
         )
         .competitionReactionRain()
         .task(id: isRevealed) {
             guard isRevealed, isFirstView, outcome == .win else { return }
-            guard voiceOver || !competitionBeltCeremonyCanPlay(beltEvent, opponentName: opponentName)
+            guard voiceOver || !competitionBeltCeremonyCanPlay(beltEvent, opponentName: opponentName),
+                  !hasShownWinner
             else { return }
             if isStaged {
                 guard (try? await Task.sleep(for: .seconds(0.35))) != nil else { return }
@@ -216,9 +179,12 @@ struct CompetitionResultView: View {
         }
     }
 
-    private func startVerdict() {
+    private func startVerdict(hasShownWinner: Bool) {
+        self.hasShownWinner = hasShownWinner
         isRevealed = true
     }
+
+    private var heroMoves: Bool { isStaged && !hasShownWinner }
 
     private var isFirstView: Bool {
         !isArchived && !motionSeen.hasSeen(.verdict, competition.id)
@@ -251,46 +217,117 @@ struct CompetitionResultView: View {
         )
     }
 
-    private func headlineLine(_ text: String, holder: CompetitionBeltHolder?, id: String) -> some View {
-        Text(text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(holder == .you ? Theme.you : holder == .them ? Theme.ink : Theme.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier(id)
-            .verdictBeat(2, shown: isShown)
-    }
-
     private var beltText: (holder: CompetitionBeltHolder, title: String, detail: String?)? {
         beltEvent.flatMap { competitionBeltResultText($0, opponentName: opponentName) }
     }
 
-    private var resultHero: some View {
-        VStack(spacing: 10) {
-            Text(resultKicker)
-                .textCase(.uppercase)
-                .themeLabel()
-                .foregroundStyle(Theme.secondary)
-                .multilineTextAlignment(.center)
-            Text(resultTitle)
+    private var hero: some View {
+        VStack(spacing: 0) {
+            portraits
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    seats.frames[PortraitSeats.hero] = frame
+                }
+                .padding(.top, 10)
+            Text(headline)
                 .font(.score(size: headlineSize))
-                .foregroundStyle(titleColor)
+                .foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 .minimumScaleFactor(0.5)
+                .accessibilityLabel(resultTitle)
                 .accessibilityAddTraits(.isHeader)
-            if let disclosure = competitionFixtureDisclosure(
-                source: source,
-                opponentDisplayName: competition.opponentDisplayName
-            ) {
-                Text(disclosure)
-                    .font(.body)
+                .offset(y: isShown ? 0 : 22)
+                .opacity(isShown ? 1 : 0)
+                .animation(heroMoves ? Motion.settle.delay(0.34) : nil, value: isShown)
+                .reportsPassingBar($isTitlePast)
+                .padding(.top, 20)
+            finalScore
+                .verdictBeat(1, shown: isShown, moves: !hasShownWinner)
+                .padding(.top, 2)
+            VStack(spacing: 4) {
+                summaryLine
+                DotText(resultKicker)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
+                if let personalBest {
+                    Text(personalBest)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.you)
+                        .accessibilityIdentifier("competition.result.personal-best")
+                }
+                if let disclosure = competitionFixtureDisclosure(
+                    source: source,
+                    opponentDisplayName: competition.opponentDisplayName
+                ) {
+                    Text(disclosure)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                }
             }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .verdictBeat(2, shown: isShown)
+            .padding(.top, 8)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .background(alignment: .top) {
+            if winLanded, !reduceMotion {
+                CompetitionWinBurst()
+                    .frame(width: 560, height: 700)
+                    .offset(y: Self.winnerSize / 2 - 340)
+            }
+        }
+        .background(alignment: .top) {
+            WinnerLight()
+                .offset(y: Self.winnerSize / 2 - 330)
+                .opacity(isShown ? 1 : 0)
+                .animation(heroMoves ? Motion.sweep : nil, value: isShown)
+                .accessibilityHidden(true)
+        }
+    }
+
+    static let winnerSize: CGFloat = 172
+
+    @ViewBuilder
+    private var portraits: some View {
+        switch outcome {
+        case .tie:
+            HStack(spacing: -14) {
+                portrait(.you, size: 132)
+                portrait(.them, size: 124).cutsOut(4)
+            }
+            .compositingGroup()
+            .frame(height: Self.winnerSize)
+            .scaleEffect(isShown ? 1 : 0.6)
+            .opacity(isShown ? 1 : 0)
+            .animation(heroMoves ? Motion.pop.delay(0.1) : nil, value: isShown)
+        case .win, .loss:
+            let winner: CompetitionBeltHolder = outcome == .win ? .you : .them
+            let size = winner == .you ? Self.winnerSize : Self.winnerSize - 14
+            ZStack {
+                portrait(winner == .you ? .them : .you, size: 92)
+                    .opacity(isShown ? 0.55 : 0)
+                    .offset(x: isShown ? 118 : 0, y: 40)
+                    .animation(heroMoves ? Motion.pop.delay(0.42) : nil, value: isShown)
+                portrait(winner, size: size)
+                    .cutsOut(4)
+                    .scaleEffect(isShown ? 1 : 0.5)
+                    .opacity(isShown ? 1 : 0)
+                    .animation(heroMoves ? Motion.pop.delay(0.1) : nil, value: isShown)
+            }
+            .compositingGroup()
+            .frame(height: Self.winnerSize)
+        }
+    }
+
+    private func portrait(_ holder: CompetitionBeltHolder, size: CGFloat) -> some View {
+        PersonAvatar(
+            name: holder == .you ? competition.ownerDisplayName : opponentName,
+            photo: holder == .you ? nil : competition.opponentProfileID,
+            size: size,
+            isYou: holder == .you,
+            isBot: holder == .them && competition.isPractice
+        )
     }
 
     private var resultKicker: String {
@@ -301,14 +338,6 @@ struct CompetitionResultView: View {
 
     private var isMuted: Bool {
         muteButton?.isMuted == true
-    }
-
-    private var titleColor: Color {
-        switch outcome {
-        case .win: Theme.you
-        case .loss: Theme.ink
-        case .tie: Theme.secondary
-        }
     }
 
     private var weekRangeText: String? {
@@ -330,45 +359,28 @@ struct CompetitionResultView: View {
     }
 
     private var finalScore: some View {
-        VStack(spacing: 16) {
-            SectionLabel("FINAL SCORE")
-
-            CompetitionFinalScoreLayout { finalScoreOwners }
+        let you = isShown ? competition.userPoints : 0
+        let them = isShown ? competition.opponentPoints : 0
+        return HStack(spacing: 14) {
+            Text(competitionPointsText(you, fractionDigits: digits, locale: locale))
+                .foregroundStyle(Theme.youFill)
+                .contentTransition(reduceMotion ? .opacity : .numericText(value: you))
+            SlantedBar()
+                .fill(Theme.ink.opacity(0.28))
+                .frame(width: 2, height: scoreSize * 0.7)
+                .accessibilityHidden(true)
+            Text(competitionPointsText(them, fractionDigits: digits, locale: locale))
+                .foregroundStyle(Theme.ink)
+                .contentTransition(reduceMotion ? .opacity : .numericText(value: them))
         }
-        .frame(maxWidth: .infinity)
-        .padding(20)
-        .themePanel()
+        .font(.score(size: scoreSize).monospacedDigit())
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
+        .animation(heroMoves ? Motion.sweep.delay(0.4) : nil, value: isShown)
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("competition.result")
         .accessibilityLabel(
             "\(resultTitle). Final score. You \(competitionPointsAccessibilityText(competition.userPoints, fractionDigits: digits, locale: locale)). \(competition.opponentDisplayName) \(competitionPointsAccessibilityText(competition.opponentPoints, fractionDigits: digits, locale: locale))."
-        )
-    }
-
-    @ViewBuilder
-    private var finalScoreOwners: some View {
-        FinalScoreOwner(
-            name: "You",
-            avatar: PersonAvatar(name: competition.ownerDisplayName, size: 40, isYou: true),
-            points: competition.userPoints,
-            fractionDigits: digits,
-            tint: Theme.you
-        )
-        Rectangle()
-            .fill(Theme.outline)
-            .frame(width: 2, height: 52)
-            .rotationEffect(.degrees(12))
-            .accessibilityHidden(true)
-        FinalScoreOwner(
-            name: competition.opponentDisplayName,
-            avatar: PersonAvatar(
-                name: competition.opponentDisplayName,
-                photo: competition.opponentProfileID,
-                size: 40
-            ),
-            points: competition.opponentPoints,
-            fractionDigits: digits,
-            tint: Theme.ink
         )
     }
 
@@ -381,89 +393,101 @@ struct CompetitionResultView: View {
             locale: locale
         )
         let days = competitionDaysSummaryText(competition.days)
-        if margin != nil || days != nil {
-            let marginColor = competitionDisplayedMargin(
-                userPoints: competition.userPoints,
-                opponentPoints: competition.opponentPoints,
-                fractionDigits: digits
-            ) > 0 ? Theme.you : Theme.ink
-            let marginText = margin.map {
-                Text($0).bold().foregroundStyle(marginColor)
-            }
-            let daysText = days.map { Text($0).foregroundStyle(Theme.secondary) }
-            let separator = marginText != nil && daysText != nil
-                ? Text(" · ").foregroundStyle(Theme.tertiary)
-                : Text("")
-            ((marginText ?? Text("")) + separator + (daysText ?? Text("")))
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+        let text = [margin, days].compactMap { $0 }.joined(separator: " · ")
+        if !text.isEmpty {
+            DotText(text)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Theme.ink)
                 .accessibilityIdentifier("competition.result.summary")
         }
     }
 
-    private var weekCard: some View {
-        Button {
-            showsWeek = true
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    SectionLabel("THE WEEK")
-                    Spacer(minLength: 8)
-                    DisclosureChevron()
-                }
-                CompetitionWeekStrip(
-                    days: competition.days,
-                    currentDayOrdinal: nil
-                )
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .themePanel()
-            .contentShape(Rectangle())
+    @ViewBuilder
+    private func cards(replay: @escaping () -> Void) -> some View {
+        if let recordLink {
+            CompetitionRecordLinkRow(link: recordLink)
         }
-        .buttonStyle(CompetitionPressButtonStyle())
-        .accessibilityLabel(weekCardAccessibilityLabel)
-        .accessibilityHint("Opens the scores for each day")
-        .accessibilityIdentifier("competition.result.week")
+        if let reactions {
+            reactionPanel(reactions)
+        }
+        if let split = competitionRingSplit(competition.days) {
+            ringSplitPanel(split)
+        }
+        if !competition.days.isEmpty {
+            weekCard
+        }
+        if let lead = competitionLeadLine(competition.days, currentDayOrdinal: nil),
+           lead.margins.count > 2 {
+            leadCard(lead)
+        }
+        if isBestAvailableResult {
+            CompetitionNotice(
+                symbol: "info.circle.fill",
+                title: "Someone didn’t sync in time, so this result uses the scores that were in."
+            )
+        }
+        Button(action: replay) {
+            Label("Watch the Decision Again", systemImage: "play.circle.fill")
+        }
+        .buttonStyle(QuietButtonStyle(color: Theme.ink))
+        .accessibilityIdentifier("competition.judges.replay")
     }
 
-    private var weekCardAccessibilityLabel: String {
-        ["The week", competitionDaysSummaryText(competition.days)]
-            .compactMap { $0 }
-            .joined(separator: ". ")
-    }
-
-    private var weekDrawer: some View {
-        CompetitionDrawer(title: "The Week", subtitle: weekRangeText) {
-            CompetitionWeekChart(
+    private var weekCard: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            SectionLabel("The week", detail: weekRangeText)
+            CompetitionWeekList(
                 days: competition.days,
                 currentDayOrdinal: nil,
                 now: competition.evaluatedAt,
-                opponentName: competition.opponentDisplayName
+                opponentName: opponentName
             )
-            CompetitionRingLegend(
-                days: competition.days,
-                opponentName: competition.opponentDisplayName
-            )
-            if let ringTotals {
-                ringTotalsSection(ringTotals)
-            }
-            if !competition.reactions.isEmpty {
-                reactionsSection
-            }
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .themePanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("competition.result.week")
+    }
+
+    private func leadCard(_ lead: CompetitionLeadLine) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionLabel("Lead after each day", detail: competitionLeadChangesText(lead))
+            CompetitionLeadLineView(
+                line: lead,
+                days: competition.days,
+                currentDayOrdinal: nil,
+                opponentName: opponentName,
+                you: portraitAvatar(.you),
+                them: portraitAvatar(.them)
+            )
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .themePanel()
+    }
+
+    private func portraitAvatar(_ holder: CompetitionBeltHolder) -> PersonAvatar {
+        PersonAvatar(
+            name: holder == .you ? competition.ownerDisplayName : opponentName,
+            photo: holder == .you ? nil : competition.opponentProfileID,
+            size: 26,
+            isYou: holder == .you,
+            isBot: holder == .them && competition.isPractice
+        )
     }
 
     @ViewBuilder
     private func reactionPanel(_ control: CompetitionReactionControl) -> some View {
         let canReact = competitionCanReact(competition)
         let received = competition.receivedReaction(.result)
-        if canReact || received != nil {
-            VStack(alignment: .leading, spacing: 10) {
+        let earlier = competitionReactionsInWeekOrder(
+            competition.reactions.filter { $0.target != .result }
+        )
+        if canReact || received != nil || !earlier.isEmpty {
+            VStack(alignment: .leading, spacing: 16) {
                 if canReact {
-                    CompetitionReactionLabel("REACT TO THE RESULT")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    SectionLabel("React to the result")
                     control.picker(.result, in: competition)
                 }
                 if let received {
@@ -474,102 +498,22 @@ struct CompetitionResultView: View {
                     )
                     .transition(Motion.appear)
                 }
+                if !earlier.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(earlier.enumerated()), id: \.offset) { _, reaction in
+                            CompetitionReactionLine(reaction: reaction, opponentName: opponentName)
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("competition.reactions")
+                }
             }
-            .padding(16)
+            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .themePanel()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("competition.result.react")
             .transition(Motion.appear)
-        }
-    }
-
-    private var reactionsSection: some View {
-        let ordered = competitionReactionsInWeekOrder(competition.reactions)
-        return VStack(alignment: .leading, spacing: 12) {
-            SectionLabel("REACTIONS")
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(ordered.enumerated()), id: \.offset) { _, reaction in
-                    CompetitionReactionLine(reaction: reaction, opponentName: opponentName)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("competition.reactions")
-    }
-
-    private var ringTotals: [(title: String, color: Color, points: Double)]? {
-        let scored = competition.days.map(ringSegments).filter { !$0.isEmpty }
-        guard !scored.isEmpty, scored.allSatisfy({ $0.count == 3 }) else {
-            return nil
-        }
-        let totals = (0..<3).map { index in
-            scored.reduce(0.0) { $0 + $1[index].points }
-        }
-        return [
-            ("MOVE", Theme.move, totals[0]),
-            ("EXERCISE", Theme.exercise, totals[1]),
-            (competitionStandTitle(competition.days), Theme.stand, totals[2]),
-        ]
-    }
-
-    private func ringTotalsSection(
-        _ totals: [(title: String, color: Color, points: Double)]
-    ) -> some View {
-        let sum = totals.reduce(0.0) { $0 + $1.points }
-        let shown = competitionRoundedParts(totals.map(\.points), total: sum)
-        let labelsLayout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return VStack(alignment: .leading, spacing: 12) {
-            SectionLabel("HOW YOU SCORED")
-            GeometryReader { proxy in
-                HStack(spacing: 2) {
-                    ForEach(totals.indices, id: \.self) { index in
-                        SlantedBar()
-                            .fill(totals[index].color)
-                            .frame(
-                                width: ringShareWidth(
-                                    totals[index].points,
-                                    of: sum,
-                                    in: proxy.size.width - 4
-                                )
-                            )
-                    }
-                }
-            }
-            .frame(height: 24)
-            .accessibilityHidden(true)
-            labelsLayout { ringTotalLabels(totals, shown: shown) }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func ringShareWidth(
-        _ points: Double,
-        of sum: Double,
-        in width: CGFloat
-    ) -> CGFloat {
-        guard sum > 0 else { return 0 }
-        return max(2, width * points / sum)
-    }
-
-    @ViewBuilder
-    private func ringTotalLabels(
-        _ totals: [(title: String, color: Color, points: Double)],
-        shown: [Double]
-    ) -> some View {
-        ForEach(totals.indices, id: \.self) { index in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(totals[index].title)
-                    .themeLabel(tracking: 1.1)
-                    .foregroundStyle(Theme.secondary)
-                Text(competitionPointsText(shown[index], locale: locale))
-                    .font(.title2.weight(.heavy).width(.condensed).monospacedDigit())
-                    .foregroundStyle(Theme.ink)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -590,16 +534,27 @@ struct CompetitionResultView: View {
                     return (.sleep, "Sleep", sleep.ownerTotal, sleep.opponentTotal)
                 }
             }
-        let headerTitle = metrics.includesSleep ? "EACH METRIC" : "EACH RING"
+        let headerTitle = metrics.includesSleep ? "Each metric" : "Each ring"
         return Group {
             if rows.count > 1 {
-                VStack(alignment: .leading, spacing: 14) {
+                let maximum = rows.flatMap { [$0.you, $0.them] }.max() ?? 0
+                VStack(alignment: .leading, spacing: 20) {
                     SectionLabel(headerTitle)
-                    ForEach(rows, id: \.metric) { row in
-                        ringSplitRow(row.title, you: row.you, them: row.them)
+                    VStack(spacing: 18) {
+                        ForEach(Array(rows.enumerated()), id: \.element.metric) { index, row in
+                            CompetitionComparisonRow(
+                                title: row.title,
+                                you: row.you,
+                                them: row.them,
+                                maximum: maximum,
+                                marker: row.metric.ringColor,
+                                order: index,
+                                opponentName: opponentName
+                            )
+                        }
                     }
                 }
-                .padding(16)
+                .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .themePanel()
                 .accessibilityElement(children: .ignore)
@@ -614,89 +569,84 @@ struct CompetitionResultView: View {
         }
     }
 
-    private func ringSplitRow(_ name: String, you: Double, them: Double) -> some View {
-        let total = you + them
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-            GeometryReader { proxy in
-                let width = proxy.size.width - 2
-                HStack(spacing: 2) {
-                    SlantedBar()
-                        .fill(you > them ? Theme.youFill : Theme.track)
-                        .frame(width: total > 0 ? width * you / total : width / 2)
-                    SlantedBar()
-                        .fill(them > you ? Theme.ink : Theme.track)
-                }
-            }
-            .frame(height: 14)
-            HStack {
-                Text(competitionPointsText(you, locale: locale))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(you > them ? Theme.you : Theme.secondary)
-                Spacer(minLength: 8)
-                Text(competitionPointsText(them, locale: locale))
-                    .foregroundStyle(Theme.secondary)
-            }
-            .font(.caption.monospacedDigit())
-        }
-    }
-
     @ViewBuilder
-    private func beltBanner(
+    private func beltMoment(
         _ text: (holder: CompetitionBeltHolder, title: String, detail: String?)
     ) -> some View {
         if competitionBeltCeremonyCanPlay(beltEvent, opponentName: opponentName) {
             Button {
                 replaysCeremony = true
             } label: {
-                beltBannerContent(text)
+                beltMomentContent(text)
             }
             .buttonStyle(CompetitionPressButtonStyle())
             .accessibilityHint("Plays the belt ceremony again")
         } else {
-            beltBannerContent(text)
+            beltMomentContent(text)
         }
     }
 
-    private func beltBannerContent(
+    private func beltMomentContent(
         _ text: (holder: CompetitionBeltHolder, title: String, detail: String?)
     ) -> some View {
         VStack(spacing: 0) {
-            CompetitionBeltHeroArt(holder: text.holder)
-            VStack(spacing: 4) {
+            Color.clear
+                .aspectRatio(2.6, contentMode: .fit)
+                .overlay {
+                    GeometryReader { proxy in
+                        CompetitionBeltArt(glints: isShown)
+                            .frame(width: proxy.size.width * 1.26)
+                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                    }
+                }
+            VStack(spacing: 3) {
                 Text(text.title)
-                    .font(.title3.weight(.heavy).width(.condensed))
-                    .foregroundStyle(text.holder == .you ? Theme.you : Theme.ink)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
                 if let detail = text.detail {
-                    Text(detail)
+                    DotText(detail)
                         .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                 }
             }
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(16)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
-        .themePanel()
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .padding(.top, 8)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("competition.result.belt")
     }
 
     private var opponentName: String { competition.opponentDisplayName }
 
-    private var shareResultButton: some View {
-        Button {
-            showsShare = true
-        } label: {
-            Label("Share Result", systemImage: "square.and.arrow.up")
+    private var footer: some View {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))
+        return layout {
+            rematchControl
+            if source == .remoteParticipants, !competition.isPractice {
+                Button {
+                    showsShare = true
+                } label: {
+                    if isStacked {
+                        Label("Share Result", systemImage: "square.and.arrow.up")
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                            .frame(width: 24, height: 24)
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .fixedSize(horizontal: !isStacked, vertical: false)
+                .accessibilityLabel("Share Result")
+                .accessibilityHint("Opens a preview of the image to share")
+                .accessibilityIdentifier("competition.result.share")
+            }
         }
-        .buttonStyle(SecondaryButtonStyle())
-        .accessibilityHint("Opens a preview of the image to share")
-        .accessibilityIdentifier("competition.result.share")
     }
 
     @ViewBuilder
@@ -916,10 +866,10 @@ struct CompetitionResultView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.headline.width(.condensed))
+                        .font(.headline)
                         .foregroundStyle(Theme.ink)
                     if let detail {
-                        Text(detail)
+                        DotText(detail)
                             .font(.subheadline)
                             .foregroundStyle(Theme.secondary)
                     }
@@ -934,8 +884,8 @@ struct CompetitionResultView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(CompetitionRowButtonStyle())
-        .themePanel(cornerRadius: 14)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .themePanel(cornerRadius: Theme.insetRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.insetRadius, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             [title, detail?.replacing(" · ", with: ", ")]
@@ -1025,6 +975,13 @@ struct CompetitionResultView: View {
         )
     }
 
+    private var headline: String {
+        competitionResultHeadline(
+            outcome: outcome,
+            opponentDisplayName: competition.opponentDisplayName
+        )
+    }
+
     private var isArchived: Bool {
         if case .archived = competition.lifecycle { return true }
         return false
@@ -1066,6 +1023,15 @@ func competitionResultTitle(
     case .loss: "\(opponentDisplayName) won"
     case .tie: "All square with \(opponentDisplayName)"
     }
+}
+
+func competitionResultHeadline(
+    outcome: CompetitionOutcome,
+    opponentDisplayName: String
+) -> String {
+    let title = competitionResultTitle(outcome: outcome, opponentDisplayName: opponentDisplayName)
+    guard title.count > 44, let first = opponentDisplayName.split(separator: " ").first else { return title }
+    return competitionResultTitle(outcome: outcome, opponentDisplayName: String(first))
 }
 
 func competitionRingSplit(
@@ -1183,96 +1149,66 @@ func competitionDaysSummaryText(_ days: [LocalCompetitionDayPresentation]) -> St
         .map { verb, outcome in (verb, outcomes.filter { $0 == outcome }.count) }
         .filter { $0.1 > 0 }
     guard let first = parts.first else { return nil }
-    let rest = parts.dropFirst().map { "\($0.0) \($0.1)" }
-    return (["\(first.0) \(first.1) \(first.1 == 1 ? "day" : "days")"] + rest)
+    let rest = parts.dropFirst().map { "\($0.1) \($0.0)" }
+    return (["\(first.1) \(first.1 == 1 ? "day" : "days") \(first.0)"] + rest)
         .joined(separator: ", ")
 }
 
-struct CompetitionFinalScoreLayout: Layout {
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        let contentProposal = contentSizedProposal(proposal)
-        let layout = fittingLayout(proposal: contentProposal, subviews: subviews)
-        var layoutCache = layout.makeCache(subviews: subviews)
-        return layout.sizeThatFits(
-            proposal: contentProposal, subviews: subviews, cache: &layoutCache
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        let contentProposal = contentSizedProposal(proposal)
-        let layout = fittingLayout(proposal: contentProposal, subviews: subviews)
-        var layoutCache = layout.makeCache(subviews: subviews)
-        _ = layout.sizeThatFits(
-            proposal: contentProposal, subviews: subviews, cache: &layoutCache
-        )
-        layout.placeSubviews(
-            in: bounds, proposal: contentProposal, subviews: subviews,
-            cache: &layoutCache
-        )
-    }
-
-    private func contentSizedProposal(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(
-            width: proposal.width.flatMap { $0.isFinite ? $0 : nil },
-            height: proposal.height.flatMap { $0.isFinite ? $0 : nil }
-        )
-    }
-
-    private func fittingLayout(
-        proposal: ProposedViewSize,
-        subviews: Subviews
-    ) -> AnyLayout {
-        let horizontal = AnyLayout(HStackLayout(alignment: .bottom, spacing: 24))
-        guard let width = proposal.width, width.isFinite else {
-            return horizontal
-        }
-        var horizontalCache = horizontal.makeCache(subviews: subviews)
-        let idealWidth = horizontal.sizeThatFits(
-            proposal: .unspecified, subviews: subviews,
-            cache: &horizontalCache
-        ).width
-        return idealWidth <= width
-            ? horizontal
-            : AnyLayout(VStackLayout(spacing: 18))
+extension View {
+    func verdictBeat(_ step: Int, shown: Bool, moves: Bool = true) -> some View {
+        opacity(shown ? 1 : 0)
+            .animation(moves ? Motion.beat(step) : nil, value: shown)
     }
 }
 
-private struct FinalScoreOwner: View {
-    let name: String
-    let avatar: PersonAvatar
-    let points: Double
-    let fractionDigits: Int
-    let tint: Color
+struct CompetitionWinBurst: View {
+    private struct Shard {
+        let angle = Double.random(in: 0...(2 * .pi))
+        let speed = Double.random(in: 150...440)
+        let size = CGFloat.random(in: 6...12)
+        let turn = Double.random(in: -300...300)
+        let tumble = Double.random(in: 5...13)
+        let life = Double.random(in: 1.3...2.3)
+        let shade = Int.random(in: 0..<3)
+    }
 
-    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 52
+    private static let duration = 2.4
+    private static let shades = [Theme.youFill, Theme.spotlight, Color(hex: 0xC97E00)]
+    @State private var shards = (0..<84).map { _ in Shard() }
+    @State private var start = Date.now
+    @State private var isDone = false
+
     var body: some View {
-        VStack(spacing: 4) {
-            avatar
-                .padding(.bottom, 2)
-            Text(name)
-                .font(.subheadline.weight(.semibold))
-            Text(competitionPointsText(points, fractionDigits: fractionDigits))
-                .font(.score(size: scoreSize))
-                .monospacedDigit()
+        TimelineView(.animation(paused: isDone)) { timeline in
+            let elapsed = timeline.date.timeIntervalSince(start)
+            Canvas { context, size in
+                for shard in shards {
+                    let progress = elapsed / shard.life
+                    guard progress > 0, progress < 1 else { continue }
+                    let reach = 60 + shard.speed * (1 - pow(1 - progress, 3)) * 0.72
+                    let face = cos(elapsed * shard.tumble + shard.angle)
+                    var drawing = context
+                    drawing.opacity = min(1, (1 - progress) * 2.6) * (0.55 + 0.45 * abs(face))
+                    drawing.translateBy(
+                        x: size.width / 2 + cos(shard.angle) * reach,
+                        y: size.height / 2 + sin(shard.angle) * reach + 230 * progress * progress
+                    )
+                    drawing.rotate(by: .degrees(shard.turn * progress))
+                    drawing.scaleBy(x: 1, y: max(abs(face), 0.12))
+                    let box = CGRect(
+                        x: -shard.size / 2, y: -shard.size * 0.8,
+                        width: shard.size, height: shard.size * 1.6
+                    )
+                    drawing.fill(SlantedBar().path(in: box), with: .color(Self.shades[shard.shade]))
+                }
+            }
         }
-        .foregroundStyle(tint)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-private extension View {
-    func verdictBeat(_ step: Int, shown: Bool) -> some View {
-        opacity(shown ? 1 : Motion.pendingOpacity)
-            .animation(Motion.beat(step), value: shown)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            try? await Task.sleep(for: .seconds(Self.duration))
+            isDone = true
+        }
     }
 }
 

@@ -18,7 +18,7 @@ struct UsernameSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Pick a username")
-                    .font(.largeTitle.weight(.heavy).width(.condensed))
+                    .font(.largeTitle.bold())
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text("The people you play see it. Friends find you by it.")
@@ -28,7 +28,7 @@ struct UsernameSheet: View {
                 messages
                 if !pinsButtons { buttons }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 40)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -38,10 +38,7 @@ struct UsernameSheet: View {
         .safeAreaInset(edge: .bottom) {
             if pinsButtons {
                 buttons
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             }
         }
         .moving(Motion.settle, value: sheet.availability)
@@ -84,21 +81,17 @@ struct UsernameSheet: View {
                 submitted: { friends.send(.usernameContinueTapped) }
             )
             if isAvailable {
-                Image(systemName: "checkmark")
-                    .bold()
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title3)
                     .accessibilityHidden(true)
                     .transition(Motion.appear)
             }
         }
         .font(.body)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 20)
         .padding(.vertical, 8)
-        .frame(minHeight: 56)
-        .background(Theme.control, in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(Theme.ink, lineWidth: 2)
-        }
+        .frame(minHeight: 58)
+        .themePanel(cornerRadius: 29)
     }
 
     @ViewBuilder
@@ -112,7 +105,7 @@ struct UsernameSheet: View {
         }
         if let failure = sheet.failure {
             Text(Self.text(for: failure))
-                .font(.callout)
+                .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("account.username.error")
                 .transition(Motion.appear)

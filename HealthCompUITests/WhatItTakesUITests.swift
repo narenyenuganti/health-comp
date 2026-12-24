@@ -148,7 +148,7 @@ final class WhatItTakesUITests: XCTestCase {
         if app.state != .notRunning { app.terminate() }
         app = XCUIApplication()
         XCUIDevice.shared.appearance = appearanceArguments.contains("Dark") ? .dark : .light
-        app.launchArguments = arguments + ["-healthcomp.colorHintSeen", "YES"] + appearanceArguments
+        app.launchArguments = arguments + appearanceArguments
         app.launch()
     }
 

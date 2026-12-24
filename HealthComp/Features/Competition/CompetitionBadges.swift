@@ -55,8 +55,12 @@ struct CompetitionBadge: Equatable, Identifiable {
 
     var countText: String {
         if isEarned { return "×\(count)" }
-        guard let goal = kind.goal else { return "NOT YET" }
-        return kind == .hotStreak ? "BEST \(progress)" : "\(min(progress, goal)) OF \(goal)"
+        guard let goal = kind.goal else { return "Not yet" }
+        return kind == .hotStreak ? "Best \(progress)" : "\(min(progress, goal)) of \(goal)"
+    }
+
+    var gridText: String? {
+        isEarned ? (count > 1 ? countText : nil) : (kind.goal == nil ? nil : countText)
     }
 
     var accessibilityText: String {
@@ -296,7 +300,7 @@ func competitionOwnRecordSections(
     if longest.count > 1 {
         let last = weeks[longest.last]
         streaks.append(.init(
-            label: "Weeks won in a row", value: String(longest.count),
+            label: "Win streak", value: String(longest.count),
             detail: longest.last == weeks.count - 1 ? "Still going" : "Ended \(range(last))", weekID: last.id
         ))
     }
@@ -317,8 +321,8 @@ func competitionOwnRecordSections(
     if let record = best(competitionOpponentRecords(weeks), { Double($0.belt.you.longestReign) }),
        record.belt.you.longestReign > 0 {
         streaks.append(.init(
-            label: "Longest belt run", value: String(record.belt.you.longestReign),
-            detail: "Weeks holding it against \(record.opponentDisplayName)"
+            label: "Longest reign", value: String(record.belt.you.longestReign),
+            detail: "Weeks, against \(record.opponentDisplayName)"
         ))
     }
 
@@ -332,9 +336,9 @@ func competitionOwnRecordSections(
     }
 
     return [
-        CompetitionOwnRecordSection(title: "SCORING", rows: scoring),
-        CompetitionOwnRecordSection(title: "STREAKS", rows: streaks),
-        CompetitionOwnRecordSection(title: "EACH RING · BEST DAY", rows: rings),
+        CompetitionOwnRecordSection(title: "Scoring", rows: scoring),
+        CompetitionOwnRecordSection(title: "Streaks", rows: streaks),
+        CompetitionOwnRecordSection(title: "Best day by ring", rows: rings),
     ].filter { !$0.rows.isEmpty }
 }
 
@@ -345,21 +349,6 @@ struct CompetitionBadgePlate: View {
 
     var body: some View {
         CompetitionMedal(art: .badge(kind), isEarned: isEarned, size: size)
-    }
-}
-
-struct CompetitionBadgeTag: View {
-    let name: String
-
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        Text(name.uppercased(with: locale))
-            .themeLabel(tracking: 1)
-            .foregroundStyle(Theme.onYouFill)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(Theme.youFill, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -376,7 +365,7 @@ struct CompetitionDayMarks: View {
                 case nil: HatchBar()
                 }
             }
-            .frame(width: 7, height: 10)
+            .frame(width: 6, height: 9)
         }
         .accessibilityHidden(true)
     }
@@ -386,62 +375,38 @@ struct CompetitionBadgesRow: View {
     let badges: [CompetitionBadge]
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var plateSize: CGFloat = 46
 
     var body: some View {
-        let earned = badges.filter(\.isEarned).count
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                SectionLabel("BADGES · \(earned)")
-                Spacer(minLength: 8)
-                CompetitionAllLabel()
+        let earned = badges.filter(\.isEarned)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 8) {
+                SectionLabel("Badges", detail: "\(earned.count) of \(badges.count)")
+                DisclosureChevron()
             }
-            .padding(.horizontal, 4)
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    Text("\(earned) of \(badges.count) earned")
-                        .font(.headline)
-                        .foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    HStack(alignment: .top, spacing: 4) {
-                        ForEach(badges.prefix(5)) { badge in
-                            VStack(spacing: 6) {
-                                CompetitionBadgePlate(kind: badge.kind, isEarned: badge.isEarned, size: min(plateSize, 56))
-                                Text(badge.kind.name)
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(Theme.ink)
-                                    .multilineTextAlignment(.center)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(badge.countText)
-                                    .font(.themeLabel.monospacedDigit())
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
+            if !dynamicTypeSize.isAccessibilitySize {
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(badges.prefix(4)) { badge in
+                        VStack(spacing: 8) {
+                            CompetitionBadgePlate(kind: badge.kind, isEarned: badge.isEarned, size: 66)
+                            Text(badge.kind.name)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(badge.isEarned ? Theme.ink : Theme.secondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.85)
                         }
+                        .frame(maxWidth: .infinity)
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 16)
-            .themePanel()
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .themePanel()
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Badges, \(earned) of \(badges.count) earned")
+        .accessibilityLabel("Badges, \(earned.count) of \(badges.count) earned")
         .accessibilityHint("Opens your badges")
-    }
-}
-
-struct CompetitionAllLabel: View {
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("ALL")
-                .themeLabel()
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.bold))
-        }
-        .foregroundStyle(Theme.secondary)
     }
 }
 
@@ -453,7 +418,6 @@ struct CompetitionRivalTrophy: Equatable, Identifiable {
     let ties: Int
     let latestWin: CompetitionID
     let latestWeek: LocalCompetitionPresentation
-    let holdsBelt: Bool
 
     var id: String { opponentIdentity }
 
@@ -480,8 +444,7 @@ func competitionRivalTrophies(
             losses: record.losses,
             ties: record.ties,
             latestWin: latest.id,
-            latestWeek: latest,
-            holdsBelt: record.belt.holder == .you
+            latestWeek: latest
         ))
     }
     return trophies.sorted { lhs, rhs in
@@ -490,102 +453,13 @@ func competitionRivalTrophies(
     }
 }
 
-struct CompetitionChampionshipPlate: View {
-    let art: CompetitionMedalArt
-    let title: String
-    let subtitle: String
-    let engravedLines: [String]
-    let isEarned: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var angle: Double = 0
-    @State private var dragStart: Double?
-    @State private var flipCount = 0
-
-    private var isShowingBack: Bool {
-        let normalized = angle.truncatingRemainder(dividingBy: 360)
-        let positive = normalized < 0 ? normalized + 360 : normalized
-        return positive >= 90 && positive < 270
-    }
-
-    var body: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                if reduceMotion {
-                    if isShowingBack {
-                        backFace
-                    } else {
-                        frontFace
-                    }
-                } else {
-                    ZStack {
-                        frontFace
-                            .opacity(isShowingBack ? 0 : 1)
-                        backFace
-                            .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
-                            .opacity(isShowingBack ? 1 : 0)
-                    }
-                    .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
-                }
-            }
-            .frame(width: 176, height: 176)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                guard isEarned else { return }
-                toggleFlip()
-            }
-            .gesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { value in
-                        guard isEarned, !reduceMotion else { return }
-                        let base = dragStart ?? angle
-                        if dragStart == nil { dragStart = angle }
-                        angle = base + Double(value.translation.width) * 0.85
-                    }
-                    .onEnded { value in
-                        guard isEarned, !reduceMotion else { return }
-                        let base = dragStart ?? angle
-                        dragStart = nil
-                        let projected = base + Double(value.predictedEndTranslation.width) * 0.65
-                        let snapped = (projected / 180).rounded() * 180
-                        angle = snapped
-                        flipCount += 1
-                    }
-            )
-            .moving(Motion.settle, value: angle)
-            .animation(Motion.fade, value: isShowingBack)
-            .sensoryFeedback(.impact(weight: .light), trigger: flipCount)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(isEarned ? .isButton : [])
-            .accessibilityLabel(
-                isShowingBack
-                    ? "\(title), back: \(engravedLines.joined(separator: ", "))."
-                    : "\(title), \(subtitle)."
-            )
-            .accessibilityHint(isEarned ? "Double tap to flip plate" : "")
-            .accessibilityIdentifier("competition.plate.3d")
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 18)
-        .padding(.horizontal, 14)
-        .background(Theme.beltWell, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func toggleFlip() {
-        angle += 180
-        flipCount += 1
-    }
-
-    private var frontFace: some View {
-        CompetitionMedal(art: art, isEarned: isEarned, size: 176)
-            .environment(\.colorScheme, .dark)
-    }
-
-    private var backFace: some View {
-        CompetitionMedalBack(
-            family: art.family,
-            lines: engravedLines
-        )
+private struct TrophyCase: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
+            .stage(light: UnitPoint(x: 0.5, y: 0.1), radius: 260)
     }
 }
 
@@ -608,7 +482,7 @@ struct CompetitionBadgesView: View {
         let notYet = book.badges.filter { !$0.isEarned }
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                section("EARNED", count: "\(earned.count) OF \(book.badges.count)", countIdentifier: "competition.badges.count") {
+                section("Earned", count: "\(earned.count) of \(book.badges.count)", countIdentifier: "competition.badges.count") {
                     if earned.isEmpty {
                         Text("Win a week to earn your first badge.")
                             .font(.subheadline)
@@ -616,25 +490,26 @@ struct CompetitionBadgesView: View {
                             .padding(.horizontal, 4)
                     } else {
                         grid(earned) { badgeButton($0) }
+                            .modifier(TrophyCase())
                     }
                 }
 
                 if !rivals.isEmpty {
-                    section("RIVAL TROPHIES", count: "\(rivals.count)") {
-                        grid(rivals) { trophy in
-                            Button { shownRival = trophy } label: {
-                                medalCell(
-                                    art: .rival(initial: competitionMedalInitial(trophy.opponentDisplayName)),
-                                    isEarned: true,
-                                    name: trophy.opponentDisplayName,
-                                    count: "×\(trophy.wins)"
-                                )
+                    section("Rival trophies", count: "\(rivals.count)") {
+                        if rivals.count == 1, !dynamicTypeSize.isAccessibilitySize {
+                            rivalButton(rivals[0]) { oneRival(rivals[0]) }
+                        } else {
+                            grid(rivals) { trophy in
+                                rivalButton(trophy) {
+                                    medalCell(
+                                        art: art(trophy),
+                                        isEarned: true,
+                                        name: trophy.opponentDisplayName,
+                                        count: trophy.wins > 1 ? "×\(trophy.wins)" : nil
+                                    )
+                                }
                             }
-                            .buttonStyle(CompetitionPressButtonStyle())
-                            .accessibilityLabel(
-                                "Victory over \(trophy.opponentDisplayName), \(competitionTimesText(trophy.wins)). Record \(trophy.recordText)."
-                            )
-                            .accessibilityIdentifier("competition.badge.rival.\(trophy.opponentIdentity)")
+                            .modifier(TrophyCase())
                         }
                     }
                     .accessibilityElement(children: .contain)
@@ -642,14 +517,18 @@ struct CompetitionBadgesView: View {
                 }
 
                 if !notYet.isEmpty {
-                    section("NOT YET", count: "\(notYet.count)") {
+                    section("Not yet", count: "\(notYet.count)") {
                         grid(notYet) { badgeButton($0) }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 24)
+                            .themePanel()
                     }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .pageEdge()
         .background(Theme.ground)
         .navigationTitle("Badges")
         .navigationBarTitleDisplayMode(.inline)
@@ -700,7 +579,7 @@ struct CompetitionBadgesView: View {
                 SectionLabel(title)
                 Spacer(minLength: 8)
                 Text(count)
-                    .themeLabel()
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .accessibilityIdentifier(countIdentifier ?? "")
             }
@@ -727,16 +606,53 @@ struct CompetitionBadgesView: View {
         }
     }
 
+    private func art(_ trophy: CompetitionRivalTrophy) -> CompetitionMedalArt {
+        .rival(name: trophy.opponentDisplayName, photo: trophy.latestWeek.opponentProfileID)
+    }
+
+    private func rivalButton<Label: View>(
+        _ trophy: CompetitionRivalTrophy, @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button { shownRival = trophy } label: { label() }
+            .buttonStyle(CompetitionPressButtonStyle())
+            .accessibilityLabel(
+                "Victory over \(trophy.opponentDisplayName), \(competitionTimesText(trophy.wins)). Record \(trophy.recordText)."
+            )
+            .accessibilityIdentifier("competition.badge.rival.\(trophy.opponentIdentity)")
+    }
+
+    private func oneRival(_ trophy: CompetitionRivalTrophy) -> some View {
+        HStack(spacing: 18) {
+            CompetitionMedal(art: art(trophy), isEarned: true, size: 84)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(trophy.opponentDisplayName)
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                Text("Beaten \(competitionTimesText(trophy.wins))")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            DisclosureChevron()
+        }
+        .padding(Theme.cardInset)
+        .frame(maxWidth: .infinity)
+        .stage(light: UnitPoint(x: 0.17, y: 0.5), strength: 0.36, radius: 150, cornerRadius: Theme.cardRadius)
+        .contentShape(Rectangle())
+    }
+
     private func badgeButton(_ badge: CompetitionBadge) -> some View {
         Button { shown = badge } label: {
-            medalCell(art: .badge(badge.kind), isEarned: badge.isEarned, name: badge.kind.name, count: badge.countText)
+            medalCell(art: .badge(badge.kind), isEarned: badge.isEarned, name: badge.kind.name, count: badge.gridText)
         }
         .buttonStyle(CompetitionPressButtonStyle())
         .accessibilityLabel(badge.accessibilityText)
         .accessibilityIdentifier("competition.badge.\(badge.kind.rawValue)")
     }
 
-    private func medalCell(art: CompetitionMedalArt, isEarned: Bool, name: String, count: String) -> some View {
+    private func medalCell(art: CompetitionMedalArt, isEarned: Bool, name: String, count: String?) -> some View {
         VStack(spacing: 6) {
             CompetitionMedal(art: art, isEarned: isEarned, size: min(medalSize, 104))
                 .padding(.bottom, 2)
@@ -745,13 +661,96 @@ struct CompetitionBadgesView: View {
                 .foregroundStyle(isEarned ? Theme.ink : Theme.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(count)
-                .font(.themeLabel.monospacedDigit())
-                .tracking(0.6)
-                .foregroundStyle(isEarned ? Theme.you : Theme.secondary)
+            if let count {
+                Text(count)
+                    .font(.themeLabel.monospacedDigit())
+                    .foregroundStyle(isEarned ? Theme.youFill : Theme.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .top)
         .contentShape(Rectangle())
+    }
+}
+
+private struct CompetitionMedalPage<Details: View>: View {
+    let medal: CompetitionTurningMedal
+    let title: String
+    let rule: String
+    let count: String
+    let countIdentifier: String
+    @ViewBuilder let details: Details
+
+    @Environment(\.dismiss) private var dismiss
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 52
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                page.frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background { Color.black.ignoresSafeArea() }
+        .overlay(alignment: .topTrailing) {
+            CompetitionDrawerCloseButton { dismiss() }
+                .accessibilityIdentifier("competition.badge.close")
+                .padding(.trailing, 20)
+                .padding(.top, 24)
+        }
+        .environment(\.colorScheme, .dark)
+        .presentationBackground(.black)
+        .presentationDragIndicator(.visible)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var page: some View {
+        VStack(spacing: 0) {
+            medal
+                .background {
+                    StageBackground(
+                        light: .center, strength: medal.isEarned ? 0.36 : 0.18, radius: 330, base: .clear
+                    )
+                    .frame(width: 660, height: 660)
+                }
+            Text(title)
+                .font(.score(size: titleSize))
+                .foregroundStyle(Theme.ink)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 30)
+            Text(rule)
+                .font(.body)
+                .foregroundStyle(Theme.secondary)
+                .padding(.top, 4)
+                .padding(.horizontal, 12)
+            Text(count)
+                .font(.headline)
+                .foregroundStyle(medal.isEarned ? Theme.youFill : Theme.secondary)
+                .padding(.top, 14)
+                .accessibilityIdentifier(countIdentifier)
+            details
+                .padding(.top, 32)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 480)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 64)
+    }
+}
+
+private struct CompetitionMedalWeekRow: View {
+    let title: String
+    let detail: String
+    let identifier: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            CompetitionPageCard(title: title, detail: detail)
+        }
+        .buttonStyle(CompetitionPressButtonStyle())
+        .accessibilityHint("Opens that week")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -764,75 +763,44 @@ struct CompetitionBadgeSheet: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                CompetitionChampionshipPlate(
-                    art: .badge(badge.kind),
-                    title: badge.kind.name,
-                    subtitle: badge.isEarned ? "Earned \(badge.countText)" : badge.countText,
-                    engravedLines: engravedLines,
-                    isEarned: badge.isEarned
-                )
-                Text(badge.kind.name)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text(badge.kind.rule)
-                    .font(.body)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(badge.isEarned ? "EARNED \(competitionTimesText(badge.count).uppercased(with: locale))" : badge.countText)
-                    .font(.themeLabel.monospacedDigit())
-                    .tracking(1.2)
-                    .foregroundStyle(Theme.secondary)
-                    .accessibilityIdentifier("competition.badge.earned")
-                if let week {
-                    Button { open(week.id) } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Latest")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.secondary)
-                                Text(latestText(week))
-                                    .font(.headline)
-                                    .foregroundStyle(Theme.ink)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            Spacer(minLength: 8)
-                            DisclosureChevron()
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                        .themePanel()
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(CompetitionPressButtonStyle())
-                    .accessibilityHint("Opens that week")
-                    .accessibilityIdentifier("competition.badge.latest")
-                }
+        CompetitionMedalPage(
+            medal: CompetitionTurningMedal(
+                art: .badge(badge.kind),
+                title: badge.kind.name,
+                subtitle: badge.isEarned ? "Earned \(badge.countText)" : badge.countText,
+                engravedLines: engravedLines,
+                isEarned: badge.isEarned
+            ),
+            title: badge.kind.name,
+            rule: badge.kind.rule,
+            count: badge.isEarned ? "Earned \(competitionTimesText(badge.count))" : badge.countText,
+            countIdentifier: "competition.badge.earned"
+        ) {
+            if let week {
+                CompetitionMedalWeekRow(
+                    title: result(week),
+                    detail: ["Latest", range(week)].compactMap { $0 }.joined(separator: " · "),
+                    identifier: "competition.badge.latest"
+                ) { open(week.id) }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 20)
         }
-        .background(Theme.ground)
         .accessibilityIdentifier("competition.badge.sheet")
     }
 
     private var engravedLines: [String] {
         guard let week else { return [badge.kind.name] }
-        let range = week.acceptedConfiguration.flatMap {
-            competitionScheduleDateRangeText($0.schedule, now: now, locale: locale)
-        }
-        return [badge.kind.name, competitionWeekVersusText(week)] + (range.map { [$0] } ?? [])
+        return [badge.kind.name, result(week)] + (range(week).map { [$0] } ?? [])
     }
 
-    private func latestText(_ week: LocalCompetitionPresentation) -> String {
-        let range = week.acceptedConfiguration.flatMap {
+    private func result(_ week: LocalCompetitionPresentation) -> String {
+        let text = competitionWeekVersusText(week)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    private func range(_ week: LocalCompetitionPresentation) -> String? {
+        week.acceptedConfiguration.flatMap {
             competitionScheduleDateRangeText($0.schedule, now: now, locale: locale)
         }
-        return [range, competitionWeekVersusText(week)].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -846,52 +814,28 @@ struct CompetitionRivalTrophySheet: View {
     var body: some View {
         let range = trophy.latestWeek.acceptedConfiguration.flatMap {
             competitionScheduleDateRangeText($0.schedule, now: now, locale: locale)
-        } ?? ""
-        ScrollView {
-            VStack(spacing: 14) {
-                CompetitionChampionshipPlate(
-                    art: .rival(initial: competitionMedalInitial(trophy.opponentDisplayName)),
-                    title: "vs \(trophy.opponentDisplayName)",
-                    subtitle: "Rival Plate ×\(trophy.wins)",
-                    engravedLines: [trophy.recordText, "vs \(trophy.opponentDisplayName)"],
-                    isEarned: true
-                )
-                Text("Victory over \(trophy.opponentDisplayName)")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Earn this plate each time you win a seven-day match against \(trophy.opponentDisplayName).")
-                    .font(.body)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button { open(trophy.latestWin) } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Latest win")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
-                            Text("\(range) · \(competitionPointsText(trophy.latestWeek.userPoints, locale: locale))–\(competitionPointsText(trophy.latestWeek.opponentPoints, locale: locale))")
-                                .font(.headline)
-                                .foregroundStyle(Theme.ink)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Spacer(minLength: 8)
-                        DisclosureChevron()
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                    .themePanel()
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(CompetitionPressButtonStyle())
-                .accessibilityIdentifier("competition.rivalTrophy.latest")
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 20)
         }
-        .background(Theme.ground)
+        let score = [trophy.latestWeek.userPoints, trophy.latestWeek.opponentPoints]
+            .map { competitionPointsText($0, locale: locale) }.joined(separator: " / ")
+        CompetitionMedalPage(
+            medal: CompetitionTurningMedal(
+                art: .rival(name: trophy.opponentDisplayName, photo: trophy.latestWeek.opponentProfileID),
+                title: "Rival trophy, \(trophy.opponentDisplayName)",
+                subtitle: "won \(competitionTimesText(trophy.wins))",
+                engravedLines: [trophy.recordText, "vs \(trophy.opponentDisplayName)"],
+                isEarned: true
+            ),
+            title: "Beat \(trophy.opponentDisplayName)",
+            rule: "One for each week you win against \(trophy.opponentDisplayName)",
+            count: "Won \(competitionTimesText(trophy.wins))",
+            countIdentifier: "competition.rivalTrophy.count"
+        ) {
+            CompetitionMedalWeekRow(
+                title: score,
+                detail: ["Latest win", range].compactMap { $0 }.joined(separator: " · "),
+                identifier: "competition.rivalTrophy.latest"
+            ) { open(trophy.latestWin) }
+        }
         .accessibilityIdentifier("competition.rivalTrophy.sheet")
     }
 }
@@ -901,7 +845,7 @@ struct CompetitionOwnRecordsView: View {
 
     @State private var showsAllTime = false
     @Environment(\.locale) private var locale
-    @ScaledMetric(relativeTo: .title2) private var valueSize: CGFloat = 25
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let all = Array(competitionHistoryWeeks(publication.dashboard.competitions).reversed())
@@ -911,7 +855,7 @@ struct CompetitionOwnRecordsView: View {
         let weeks = showsAllTime ? all : thisYear?.weeks ?? all
         let sections = competitionOwnRecordSections(weeks, now: publication.evaluatedAt, locale: locale)
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 28) {
                 CompetitionFormCard(competitions: publication.dashboard.competitions)
                 if let thisYear {
                     CompetitionSegments(
@@ -928,26 +872,28 @@ struct CompetitionOwnRecordsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(sections) { section in
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         SectionLabel(section.title)
                             .padding(.horizontal, 4)
                         VStack(spacing: 0) {
                             ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, record in
                                 if index > 0 {
-                                    CompetitionRowDivider(inset: 16)
+                                    CompetitionRowDivider(inset: Theme.cardInset + (record.ring == nil ? 0 : 27))
                                 }
                                 row(record)
                             }
                         }
                         .themePanel()
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                     }
                 }
             }
             .moving(Motion.settle, value: showsAllTime)
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
         }
+        .pageEdge()
         .background(Theme.ground)
         .navigationTitle("Records")
         .navigationBarTitleDisplayMode(.inline)
@@ -974,43 +920,47 @@ struct CompetitionOwnRecordsView: View {
     }
 
     private func content(_ record: CompetitionOwnRecord, opens: Bool) -> some View {
-        HStack(spacing: 10) {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
             if let ring = record.ring {
                 SlantedBar()
-                    .fill([Theme.move, Theme.exercise, Theme.stand][ring])
-                    .frame(width: 5, height: 14)
+                    .fill([Theme.ringMove, Theme.ringExercise, Theme.ringStand][ring])
+                    .frame(width: 13, height: 18)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.label)
                     .font(.headline)
                     .foregroundStyle(Theme.ink)
-                Text(record.detail)
+                DotText(record.detail)
                     .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
             }
             .multilineTextAlignment(.leading)
-            Spacer(minLength: 8)
+            if !isStacked { Spacer(minLength: 8) }
             Text(record.value)
-                .font(.score(size: valueSize).monospacedDigit())
+                .font(.score(.title))
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
             DisclosureChevron()
                 .opacity(opens ? 1 : 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .padding(.horizontal, Theme.cardInset)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
 
-enum CompetitionMedalFamily: Equatable {
+enum CompetitionMedalFamily: String, Equatable {
     case weekly, reign, rival
 }
 
 enum CompetitionMedalArt: Equatable {
     case badge(CompetitionBadgeKind)
-    case rival(initial: String)
+    case rival(name: String, photo: UUID?)
 
     var family: CompetitionMedalFamily {
         switch self {
@@ -1022,15 +972,8 @@ enum CompetitionMedalArt: Equatable {
 
 extension CompetitionBadgeKind {
     var medalFamily: CompetitionMedalFamily {
-        switch self {
-        case .sweep, .comeback, .photoFinish, .tripleCrown, .fullWeek: .weekly
-        case .defender, .hotStreak, .collector, .rival: .reign
-        }
+        CompetitionMedalFamily(rawValue: MedalPicture.outline(ofBadge: rawValue)) ?? .weekly
     }
-}
-
-func competitionMedalInitial(_ name: String) -> String {
-    name.first.map { String($0).uppercased() } ?? "?"
 }
 
 struct CompetitionMedal: View {
@@ -1041,13 +984,35 @@ struct CompetitionMedal: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let finish: MedalFinish = isEarned ? .earned : colorScheme == .dark ? .lockedDark : .locked
-        Canvas { context, canvas in
-            context.scaleBy(x: canvas.width / 120, y: canvas.height / 120)
-            MedalPainter(finish: finish).front(art, in: &context)
+        ZStack {
+            switch art {
+            case .badge(let kind):
+                MedalPicture(
+                    name: kind.rawValue + (isEarned ? "" : "-locked"), outline: kind.medalFamily.rawValue
+                )
+                .colorMultiply(isEarned || colorScheme == .light ? .white : Color(white: 0.5))
+            case .rival(let name, let photo):
+                PersonAvatar(name: name, photo: photo, size: size * 0.82)
+                    .scaleEffect(1.06)
+                    .clipShape(MedalHexagon().scale(0.96))
+                MedalPicture(name: "bezel", outline: "bezel")
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+private struct MedalHexagon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let radius = min(rect.width, rect.height) / 2
+        return Path { path in
+            path.addLines((0..<6).map { corner in
+                let angle = Double(corner) * .pi / 3 - .pi / 2
+                return CGPoint(x: rect.midX + cos(angle) * radius, y: rect.midY + sin(angle) * radius)
+            })
+            path.closeSubpath()
+        }
     }
 }
 
@@ -1056,375 +1021,185 @@ struct CompetitionMedalBack: View {
     let lines: [String]
     var size: CGFloat = 176
 
-    @Environment(\.locale) private var locale
-
     var body: some View {
-        let top: CGFloat = family == .reign ? 30 : 36
         ZStack(alignment: .top) {
-            Canvas { context, canvas in
-                context.scaleBy(x: canvas.width / 120, y: canvas.height / 120)
-                MedalPainter(finish: .earned).back(family, in: &context)
-            }
-            VStack(spacing: size * 0.014) {
+            MedalPicture(name: "back-\(family.rawValue)", outline: family.rawValue)
+            VStack(spacing: size * 0.018) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                    engraved(line, size: index == 0 ? 0.09 : 0.058, weight: index == 0 ? .heavy : .bold)
+                    Text(line)
+                        .font(index == 0
+                            ? .score(size: size * 0.13) : .system(size: size * 0.058, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0x57360A))
+                        .shadow(color: Color(hex: 0xFFEFC4).opacity(0.75), radius: 0, y: size * 0.005)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
             }
             .multilineTextAlignment(.center)
-            .frame(width: size * (family == .reign ? 0.5 : 0.58))
-            .padding(.top, size * top / 120)
+            .frame(width: size * (family == .reign ? 0.52 : 0.6))
+            .padding(.top, size * (family == .reign ? 0.27 : 0.32))
         }
         .frame(width: size, height: size)
     }
-
-    private func engraved(_ text: String, size scale: CGFloat, weight: Font.Weight) -> some View {
-        Text(text.uppercased(with: locale))
-            .font(.system(size: size * scale, weight: weight).width(.condensed))
-            .tracking(0.4)
-            .foregroundStyle(Color(hex: 0x6E4706))
-            .shadow(color: Color(hex: 0xFCE9B4).opacity(0.8), radius: 0, y: size * 0.006)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-    }
 }
 
-private enum MedalFinish {
-    case earned, locked, lockedDark
+struct CompetitionTurningMedal: View {
+    private static let thickness: CGFloat = 9
 
-    var markUnder: Color {
-        switch self {
-        case .earned: Color(hex: 0x211F1C)
-        case .locked: Color(hex: 0xC2C2BB)
-        case .lockedDark: Color(hex: 0x08080A)
-        }
-    }
+    let art: CompetitionMedalArt
+    let title: String
+    let subtitle: String
+    let engravedLines: [String]
+    let isEarned: Bool
+    var size: CGFloat = 236
 
-    var markFlat: Color { self == .lockedDark ? Color(hex: 0x303035) : Color(hex: 0xDCDCD5) }
-    var rim: Color { self == .lockedDark ? Color(hex: 0x1F1F22) : Color(hex: 0xE8E8E2) }
-    var line: Color { self == .lockedDark ? Color(hex: 0x3A3A40) : Color(hex: 0xCBCBC4) }
-    var face: Color { self == .lockedDark ? Color(hex: 0x17171A) : Color(hex: 0xF1F1EC) }
-    var inlay: Color { self == .lockedDark ? Color(hex: 0x222226) : Color(hex: 0xE7E7E1) }
-}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var angle = 0.0
+    @State private var dragStart: Double?
+    @State private var turns = 0
+    @State private var hasArrived = false
 
-private enum MedalMarkPart {
-    case fill(Path, hue: Color? = nil)
-    case stroke(Path, width: CGFloat)
-    case letter(String)
-}
-
-private enum MedalGeometry {
-    static let slant = tan(12 * Double.pi / 180)
-
-    static func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
-
-    static func polygon(_ points: [CGPoint]) -> Path {
-        Path { path in
-            path.addLines(points)
-            path.closeSubpath()
-        }
-    }
-
-    static func polyline(_ points: [CGPoint]) -> Path {
-        Path { $0.addLines(points) }
-    }
-
-    static func line(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> Path {
-        polyline([pt(x1, y1), pt(x2, y2)])
-    }
-
-    static func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Path {
-        Path(CGRect(x: x, y: y, width: w, height: h))
-    }
-
-    static func leaning(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Path {
-        polygon([pt(x + h * slant, y), pt(x + w + h * slant, y), pt(x + w, y + h), pt(x, y + h)])
-    }
-
-    static func chamfer(_ corners: [CGPoint], _ cut: Double) -> [CGPoint] {
-        corners.indices.flatMap { index -> [CGPoint] in
-            let corner = corners[index]
-            func toward(_ other: CGPoint) -> CGPoint {
-                let dx = other.x - corner.x, dy = other.y - corner.y, length = hypot(dx, dy)
-                return pt(corner.x + dx / length * cut, corner.y + dy / length * cut)
-            }
-            return [
-                toward(corners[(index + corners.count - 1) % corners.count]),
-                toward(corners[(index + 1) % corners.count]),
-            ]
-        }
-    }
-
-    static func plate(_ cx: Double, _ cy: Double, _ w: Double, _ h: Double, cut: Double) -> Path {
-        polygon(chamfer([
-            pt(cx - w + h * slant, cy - h), pt(cx + w + h * slant, cy - h),
-            pt(cx + w - h * slant, cy + h), pt(cx - w - h * slant, cy + h),
-        ], cut))
-    }
-
-    static func circle(_ r: Double) -> Path {
-        Path(ellipseIn: CGRect(x: 60 - r, y: 60 - r, width: r * 2, height: r * 2))
-    }
-
-    static func hexagon(_ r: Double) -> Path {
-        polygon(chamfer([
-            pt(60, 60 - r), pt(60 + r * 0.866, 60 - r / 2), pt(60 + r * 0.866, 60 + r / 2),
-            pt(60, 60 + r), pt(60 - r * 0.866, 60 + r / 2), pt(60 - r * 0.866, 60 - r / 2),
-        ], 2.5))
-    }
-
-    static func shield(_ inset: Double) -> Path {
-        let left = 16 + inset, right = 104 - inset, top = 10 + inset, middle = 60.0
-        let bottom = 112 - inset * 1.3, cut = 5.0
-        return Path { path in
-            path.move(to: pt(left + cut, top))
-            path.addLine(to: pt(right - cut, top))
-            path.addLine(to: pt(right, top + cut))
-            path.addLine(to: pt(right, middle))
-            path.addCurve(
-                to: pt(60, bottom),
-                control1: pt(right, middle + 28 - inset * 0.5),
-                control2: pt(82 - inset * 0.3, bottom - 9)
-            )
-            path.addCurve(
-                to: pt(left, middle),
-                control1: pt(38 + inset * 0.3, bottom - 9),
-                control2: pt(left, middle + 28 - inset * 0.5)
-            )
-            path.addLine(to: pt(left, top + cut))
-            path.closeSubpath()
-        }
-    }
-
-    static func shapes(_ family: CompetitionMedalFamily) -> (outer: Path, wall: Path, face: Path) {
-        switch family {
-        case .weekly: (circle(52), circle(46), circle(43))
-        case .reign: (shield(0), shield(6.5), shield(9))
-        case .rival: (hexagon(54), hexagon(48), hexagon(44))
-        }
-    }
-
-    static func mark(_ art: CompetitionMedalArt) -> [MedalMarkPart] {
-        guard case .badge(let kind) = art else {
-            if case .rival(let initial) = art { return [.letter(initial)] }
-            return []
-        }
-        switch kind {
-        case .sweep:
-            return (0..<7).map { .fill(leaning(0.6 + Double($0) * 4.9, 7, 3, 26)) }
-        case .comeback:
-            return [
-                .stroke(polyline([pt(3, 11), pt(14.5, 28.5), pt(30.2, 9.9)]), width: 5.2),
-                .fill(polygon([pt(36, 3.5), pt(35.2, 15.6), pt(24.7, 7.4)])),
-            ]
-        case .photoFinish:
-            let cell = 4.6, top = 3.9, left = 12.6, height = 7 * cell
-            var parts: [MedalMarkPart] = [.stroke(leaning(left - 1, top - 1, 3 * cell + 2, height + 2), width: 1.3)]
-            for row in 0..<7 {
-                for column in 0..<3 where (row + column) % 2 == 0 {
-                    let base = top + Double(row + 1) * cell
-                    parts.append(.fill(leaning(
-                        left + Double(column) * cell + (top + height - base) * slant,
-                        top + Double(row) * cell, cell, cell
-                    )))
-                }
-            }
-            return parts
-        case .tripleCrown:
-            let hues = [Theme.move, Theme.exercise, Theme.stand]
-            func lean(_ x: Double, _ y: Double) -> CGPoint { pt(x + (31 - y) * slant, y) }
-            let points: [MedalMarkPart] = [9.0, 3, 9].enumerated().map { index, peak in
-                let x = 3.2 + Double(index) * 10.4
-                return .fill(polygon([
-                    lean(x, 31), lean(x + 8.2, 31), lean(x + 8.2, peak + 5.5), lean(x + 4.1, peak), lean(x, peak + 5.5),
-                ]), hue: hues[index])
-            }
-            return points + [.fill(leaning(2.2, 33, 32.6, 4))]
-        case .fullWeek:
-            var parts: [MedalMarkPart] = [
-                .stroke(Path(roundedRect: CGRect(x: 4, y: 6, width: 32, height: 29), cornerRadius: 3), width: 3),
-                .fill(Path(roundedRect: CGRect(x: 4, y: 6, width: 32, height: 7.5), cornerRadius: 2)),
-                .fill(rect(11, 2.5, 3.2, 7)),
-                .fill(rect(25.8, 2.5, 3.2, 7)),
-            ]
-            for (count, left, y) in [(4, 7.4, 16.6), (3, 11.0, 24.8)] {
-                parts += (0..<count).map { MedalMarkPart.fill(leaning(left + Double($0) * 7.2, y, 4.8, 5.2)) }
-            }
-            return parts
-        case .hotStreak:
-            return (0..<5).map { index in
-                let y = 3 + Double(index) * 6.6
-                return .stroke(polyline([pt(5.5, y + 9), pt(20, y), pt(34.5, y + 9)]), width: 3.7)
-            }
-        case .defender:
-            return [
-                .fill(rect(0, 14.5, 7, 11)),
-                .fill(rect(33, 14.5, 7, 11)),
-                .fill(plate(20, 20, 11, 12.5, cut: 12.5 * 0.26)),
-            ]
-        case .collector:
-            return [(20.0, 11.0), (10, 29), (30, 29)].map { .fill(plate($0.0, $0.1, 7.6, 7, cut: 7 * 0.26)) }
-        case .rival:
-            return [3.5, 22].flatMap { left -> [MedalMarkPart] in
-                (0..<4).map { index -> MedalMarkPart in
-                    let x = left + Double(index) * 3.7
-                    return .stroke(line(x + 23 * slant, 8, x, 31), width: 2.3)
-                } + [.stroke(line(left - 2.5, 25, left + 16, 13), width: 2.6)]
-            }
-        }
-    }
-}
-
-private struct MedalPainter {
-    let finish: MedalFinish
-
-    private typealias G = MedalGeometry
-
-    func front(_ art: CompetitionMedalArt, in context: inout GraphicsContext) {
-        let (outer, wall, face) = G.shapes(art.family)
-        body(outer: outer, wall: wall, face: face, in: &context)
-        var inner = context
-        inner.clip(to: face)
-        switch art.family {
-        case .weekly:
-            inner.fill(G.rect(0, 0, 120, 76), with: inlay(CGRect(x: 0, y: 0, width: 120, height: 76)))
-            inner.fill(G.rect(0, 76, 120, 44), with: band(CGRect(x: 0, y: 76, width: 120, height: 44)))
-            for y in [82.0, 88, 94, 100] { groove(G.line(10, y, 110, y), width: 1.2, in: &inner) }
-            inner.stroke(G.line(10, 76, 110, 76), with: .color(seam), lineWidth: 1.3)
-        case .reign:
-            inner.fill(G.rect(0, 0, 120, 120), with: inlay(CGRect(x: 0, y: 0, width: 120, height: 120)))
-            inner.fill(
-                G.polygon([G.pt(0, 64), G.pt(60, 86), G.pt(120, 64), G.pt(120, 120), G.pt(0, 120)]),
-                with: band(CGRect(x: 0, y: 64, width: 120, height: 56))
-            )
-            for y in [70.0, 76, 82, 88] { groove(chevron(y), width: 1.4, in: &inner) }
-        case .rival:
-            let upper = 60 + 50 * G.slant, lower = 60 - 50 * G.slant
-            inner.fill(G.rect(0, 0, 120, 120), with: inlay(CGRect(x: 0, y: 0, width: 120, height: 120)))
-            inner.fill(
-                G.polygon([G.pt(0, 10), G.pt(upper, 10), G.pt(lower, 110), G.pt(0, 110)]),
-                with: band(CGRect(x: 0, y: 10, width: upper, height: 100))
-            )
-            for y in stride(from: 26.0, through: 96, by: 7) { groove(G.line(10, y, 62, y), width: 1, in: &inner) }
-            inner.stroke(G.line(upper, 10, lower, 110), with: .color(seam), lineWidth: 1.6)
-        }
-        context.stroke(face, with: .color(edge), lineWidth: 0.9)
-        let (center, size): (CGPoint, Double) = switch art.family {
-        case .weekly: (G.pt(60, 47), 46)
-        case .reign: (G.pt(60, 41), 40)
-        case .rival: (G.pt(79, 60), 36)
-        }
-        mark(G.mark(art), center: center, size: size, in: &context)
-    }
-
-    func back(_ family: CompetitionMedalFamily, in context: inout GraphicsContext) {
-        let (outer, wall, face) = G.shapes(family)
-        body(outer: outer, wall: wall, face: face, in: &context)
-        var inner = context
-        inner.clip(to: face)
-        if family == .reign {
-            for y in [72.0, 78, 84] { groove(chevron(y), width: 1.4, in: &inner) }
-        } else {
-            for y in [82.0, 88, 94, 100] { groove(G.line(10, y, 110, y), width: 1.2, in: &inner) }
-        }
-        let top: Double = family == .reign ? 18 : 24
-        let cut = GraphicsContext.Shading.color(Color(hex: 0x6E4706))
-        for index in 0..<3 { context.fill(G.leaning(48.5 + Double(index) * 4.2, top, 2.6, 8), with: cut) }
-        context.fill(G.leaning(62.4, top, 7, 8), with: cut)
-    }
-
-    private var seam: Color { finish == .earned ? Color(hex: 0xFBE2A0) : finish.line }
-    private var edge: Color { finish == .earned ? Color(hex: 0x7A4F08) : finish.line }
-
-    private func chevron(_ y: Double) -> Path {
-        G.polyline([G.pt(10, y), G.pt(60, y + 22), G.pt(110, y)])
-    }
-
-    private func gradient(_ stops: [(UInt32, Double)], _ rect: CGRect, _ start: UnitPoint, _ end: UnitPoint) -> GraphicsContext.Shading {
-        .linearGradient(
-            Gradient(stops: stops.map { Gradient.Stop(color: Color(hex: $0.0), location: $0.1) }),
-            startPoint: CGPoint(x: rect.minX + rect.width * start.x, y: rect.minY + rect.height * start.y),
-            endPoint: CGPoint(x: rect.minX + rect.width * end.x, y: rect.minY + rect.height * end.y)
-        )
-    }
-
-    private func inlay(_ rect: CGRect) -> GraphicsContext.Shading {
-        finish == .earned
-            ? gradient([(0x57524B, 0), (0x36332F, 1)], rect, UnitPoint(x: 0.2, y: 0), UnitPoint(x: 0.8, y: 1))
-            : .color(finish.inlay)
-    }
-
-    private func band(_ rect: CGRect) -> GraphicsContext.Shading {
-        finish == .earned ? gradient([(0xD9A54A, 0), (0xB98422, 1)], rect, .top, .bottom) : .color(finish.face)
-    }
-
-    private func body(outer: Path, wall: Path, face: Path, in context: inout GraphicsContext) {
-        guard finish == .earned else {
-            context.fill(outer, with: .color(finish.rim))
-            context.stroke(outer, with: .color(finish.line), lineWidth: 1)
-            context.stroke(wall, with: .color(finish.line), lineWidth: 0.8)
-            context.fill(face, with: .color(finish.face))
-            return
-        }
-        let lit = UnitPoint(x: 0.15, y: 0.05), shaded = UnitPoint(x: 0.85, y: 0.95)
-        context.fill(outer, with: gradient(
-            [(0xF7DD94, 0), (0xDDA94A, 0.42), (0xB07B18, 0.78), (0x875809, 1)], outer.boundingRect, lit, shaded
-        ))
-        context.stroke(outer, with: .color(Color(hex: 0x7A4F08)), lineWidth: 0.8)
-        context.fill(wall, with: gradient([(0x8E5E0C, 0), (0xC08A28, 0.55), (0xF3D486, 1)], wall.boundingRect, lit, shaded))
-        context.fill(face, with: gradient(
-            [(0xF1D387, 0), (0xE0B460, 0.6), (0xCC9A3C, 1)], face.boundingRect, UnitPoint(x: 0.3, y: 0), UnitPoint(x: 0.7, y: 1)
-        ))
-    }
-
-    private func groove(_ path: Path, width: CGFloat, in context: inout GraphicsContext) {
-        guard finish == .earned else {
-            context.stroke(path, with: .color(finish.line), lineWidth: width)
-            return
-        }
-        context.stroke(path, with: .color(Color(hex: 0x8A5A0A).opacity(0.6)), lineWidth: width)
-        context.stroke(
-            path.offsetBy(dx: 0, dy: width * 0.8),
-            with: .color(Color(hex: 0xFCE9B4).opacity(0.7)),
-            lineWidth: width * 0.6
-        )
-    }
-
-    private func mark(_ parts: [MedalMarkPart], center: CGPoint, size: Double, in context: inout GraphicsContext) {
-        var box = context
-        box.translateBy(x: center.x - size / 2, y: center.y - size / 2)
-        box.scaleBy(x: size / 40, y: size / 40)
-        var under = box
-        under.translateBy(x: 0, y: -0.9)
-        draw(parts, with: .color(finish.markUnder), color: finish.markUnder, hued: false, in: &under)
-        let raised: GraphicsContext.Shading = finish == .earned
-            ? gradient([(0xFBE6AA, 0), (0xE7B95C, 0.55), (0xC79232, 1)], CGRect(x: 0, y: 0, width: 40, height: 40), .top, .bottom)
-            : .color(finish.markFlat)
-        draw(parts, with: raised, color: finish == .earned ? Color(hex: 0xEBC067) : finish.markFlat, hued: finish == .earned, in: &box)
-    }
-
-    private func draw(
-        _ parts: [MedalMarkPart],
-        with shading: GraphicsContext.Shading,
-        color: Color,
-        hued: Bool,
-        in context: inout GraphicsContext
-    ) {
-        for part in parts {
-            switch part {
-            case .fill(let path, let hue):
-                if hued, let hue {
-                    context.fill(path, with: .color(hue))
-                } else {
-                    context.fill(path, with: shading)
-                }
-            case .stroke(let path, let width):
-                context.stroke(path, with: shading, style: StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .miter))
-            case .letter(let letter):
-                context.draw(
-                    Text(letter).font(.system(size: 34, weight: .heavy).width(.compressed)).foregroundStyle(color),
-                    at: CGPoint(x: 20, y: 20)
+    var body: some View {
+        ZStack {
+            if reduceMotion {
+                front.opacity(isShowingBack ? 0 : 1)
+                back.opacity(isShowingBack ? 1 : 0)
+            } else {
+                MedalTurn(
+                    angle: hasArrived || !isEarned ? angle : -200,
+                    thickness: isEarned ? Self.thickness : 0,
+                    front: front,
+                    edge: edge,
+                    back: back
                 )
+                .scaleEffect(hasArrived || !isEarned ? 1 : 0.4)
+                .opacity(hasArrived || !isEarned ? 1 : 0)
             }
         }
+        .frame(width: size, height: size)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard isEarned else { return }
+            turn(to: angle + 180)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    guard isEarned, !reduceMotion else { return }
+                    let base = dragStart ?? angle
+                    dragStart = base
+                    angle = base + Double(value.translation.width) * 0.8
+                }
+                .onEnded { value in
+                    guard isEarned, !reduceMotion else { return }
+                    let base = dragStart ?? angle
+                    dragStart = nil
+                    turn(to: ((base + Double(value.predictedEndTranslation.width) * 0.8) / 180).rounded() * 180)
+                }
+        )
+        .sensoryFeedback(.impact(weight: .light), trigger: turns)
+        .task {
+            guard !hasArrived else { return }
+            withAnimation(reduceMotion ? nil : .spring(duration: 1.1, bounce: 0.22)) { hasArrived = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(isEarned ? .isButton : .isImage)
+        .accessibilityLabel(
+            isShowingBack
+                ? "\(title), back: \(engravedLines.joined(separator: ", "))."
+                : "\(title), \(subtitle)."
+        )
+        .accessibilityHint(isEarned ? "Turns the medal over" : "")
+        .accessibilityAction { if isEarned { turn(to: angle + 180) } }
+        .accessibilityIdentifier("competition.plate.3d")
+    }
+
+    private var isShowingBack: Bool { MedalTurn<AnyView, AnyView, AnyView>.showsBack(angle) }
+
+    private func turn(to target: Double) {
+        withAnimation(reduceMotion ? Motion.fade : .spring(duration: 0.7, bounce: 0.2)) { angle = target }
+        turns += 1
+    }
+
+    private var front: some View {
+        CompetitionMedal(art: art, isEarned: isEarned, size: size)
+    }
+
+    private var edge: some View {
+        MedalPicture(name: "back-\(art.family.rawValue)", outline: art.family.rawValue)
+            .brightness(-0.22)
+            .frame(width: size, height: size)
+    }
+
+    private var back: some View {
+        CompetitionMedalBack(family: art.family, lines: engravedLines, size: size)
+    }
+}
+
+private struct MedalTurn<Front: View, Edge: View, Back: View>: View, Animatable {
+    var angle: Double
+    let thickness: CGFloat
+    let front: Front
+    let edge: Edge
+    let back: Back
+
+    var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+
+    static func showsBack(_ angle: Double) -> Bool { cos(angle * .pi / 180) < 0 }
+
+    var body: some View {
+        let showsBack = Self.showsBack(angle)
+        ZStack {
+            ForEach(0..<(thickness > 0 ? 8 : 0), id: \.self) { layer in
+                let depth = CGFloat(layer) / 7 - 0.5
+                edge.modifier(turned(anchor: (showsBack ? depth : -depth) * thickness))
+            }
+            Group {
+                if showsBack {
+                    back
+                        .overlay { glare }
+                        .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
+                } else {
+                    front.overlay { glare }
+                }
+            }
+            .modifier(turned(anchor: (showsBack ? 0.5 : -0.5) * thickness))
+        }
+    }
+
+    private var glare: some View {
+        GeometryReader { proxy in
+            LinearGradient(
+                colors: [.clear, .white.opacity(0.42), .clear], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: proxy.size.width * 0.34)
+            .rotationEffect(.degrees(12))
+            .scaleEffect(y: 1.4)
+            .position(
+                x: proxy.size.width * CGFloat(0.5 + 1.5 * sin(angle * .pi / 180)), y: proxy.size.height / 2
+            )
+        }
+        .opacity(min(abs(sin(angle * .pi / 180)) * 3, 1))
+        .mask { edge }
+        .blendMode(.plusLighter)
+        .allowsHitTesting(false)
+    }
+
+    private func turned(anchor: CGFloat) -> MedalRotation {
+        MedalRotation(angle: angle, anchor: anchor)
+    }
+}
+
+private struct MedalRotation: ViewModifier {
+    let angle: Double
+    let anchor: CGFloat
+
+    func body(content: Content) -> some View {
+        content.rotation3DEffect(
+            .degrees(angle), axis: (x: 0, y: 1, z: 0), anchorZ: anchor, perspective: 0.45
+        )
     }
 }

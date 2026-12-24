@@ -37,6 +37,10 @@ struct CompetitionFeature {
         let target: CompetitionInviteRecipient
         let displayName: String
 
+        var photoOwner: UUID? {
+            if case let .profile(id) = target { id } else { nil }
+        }
+
         init(_ profile: AuthenticatedProfile) {
             target = .profile(profile.id)
             displayName = profile.displayName
@@ -131,6 +135,7 @@ struct CompetitionFeature {
         var reactionFailures: Set<CompetitionReactionKey> = []
         var profilePhotos: [UUID: ProfilePhoto] = [:]
         var reportedPhotoOwners: Set<UUID> = []
+        var ownersWithoutPhoto: Set<UUID> = []
         var photoReportsInFlight: Set<UUID> = []
         var ownPhoto = OwnPhotoState()
         var friendSettings = FriendSettingsFeature.State()
@@ -178,7 +183,9 @@ struct CompetitionFeature {
         }
 
         var profilePhotoImages: ProfilePhotoImages {
-            ProfilePhotoImages(ownID: ownProfile?.id, photos: profilePhotos)
+            ProfilePhotoImages(
+                ownID: ownProfile?.id, photos: profilePhotos, withoutPhoto: ownersWithoutPhoto
+            )
         }
 
         var photoOwners: [UUID] { photoOwners(claimSender: nil) }
@@ -1133,6 +1140,7 @@ struct CompetitionFeature {
                 state.reactionFailures = []
                 state.profilePhotos = [:]
                 state.reportedPhotoOwners = []
+                state.ownersWithoutPhoto = []
                 state.photoReportsInFlight = []
                 state.ownPhoto = OwnPhotoState()
                 state.friendSettings = FriendSettingsFeature.State()
@@ -1206,11 +1214,13 @@ struct CompetitionFeature {
                     state.profilePhotos[owner] = nil
                 }
                 state.reportedPhotoOwners.formUnion(reported)
+                state.ownersWithoutPhoto = state.ownersWithoutPhoto.union(owners).subtracting(shown)
                 return .none
 
             case let .profilePhotoLoaded(owner, photo):
                 guard !state.reportedPhotoOwners.contains(owner) else { return .none }
                 state.profilePhotos[owner] = photo
+                state.ownersWithoutPhoto.remove(owner)
                 return .none
 
             case .ownPhotoRequested:
@@ -1225,6 +1235,7 @@ struct CompetitionFeature {
                 state.ownPhoto.removedByReview = own.removedByReview
                 if own.reference == nil, let id = state.ownProfile?.id {
                     state.profilePhotos[id] = nil
+                    state.ownersWithoutPhoto.insert(id)
                 }
                 return .none
 
@@ -1248,6 +1259,7 @@ struct CompetitionFeature {
                     return .none
                 }
                 state.profilePhotos[id] = photo
+                state.ownersWithoutPhoto.remove(id)
                 state.ownPhoto = OwnPhotoState()
                 return .none
 
@@ -1272,7 +1284,10 @@ struct CompetitionFeature {
                     state.ownPhoto.status = .removeFailed
                     return .none
                 }
-                if let id = state.ownProfile?.id { state.profilePhotos[id] = nil }
+                if let id = state.ownProfile?.id {
+                    state.profilePhotos[id] = nil
+                    state.ownersWithoutPhoto.insert(id)
+                }
                 state.ownPhoto = OwnPhotoState()
                 return .none
 
@@ -1289,6 +1304,7 @@ struct CompetitionFeature {
                 guard state.photoReportsInFlight.remove(owner) != nil else { return .none }
                 if succeeded {
                     state.profilePhotos[owner] = nil
+                    state.ownersWithoutPhoto.insert(owner)
                     state.reportedPhotoOwners.insert(owner)
                 }
                 return .none

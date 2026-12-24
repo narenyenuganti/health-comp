@@ -9,7 +9,7 @@ final class FriendsAccountUITests: XCTestCase {
     private static let everyone = "account.privacy.challenge.friends_and_link"
     private static let friendsOnly = "account.privacy.challenge.friends_only"
     private static let readsClippedToTheAudit: Set<String> = [
-        "FINDING YOU", "WHO CAN CHALLENGE YOU", footer,
+        "Finding you", "Who can challenge you", footer,
         "Raw Health data stays on this iPhone",
         "The other person gets your daily points, rounded Activity percentages and modes",
     ]
@@ -51,8 +51,8 @@ final class FriendsAccountUITests: XCTestCase {
 
     func testPrivacyHoldsSearchAndChallengeSettingsOnly() {
         openPrivacy()
-        XCTAssertTrue(app.staticTexts["FINDING YOU"].exists)
-        XCTAssertTrue(app.staticTexts["WHO CAN CHALLENGE YOU"].exists)
+        XCTAssertTrue(app.staticTexts["Finding you"].exists)
+        XCTAssertTrue(app.staticTexts["Who can challenge you"].exists)
         XCTAssertTrue(app.staticTexts[Self.footer].exists)
         XCTAssertFalse(app.staticTexts["USERNAME"].exists)
         XCTAssertTrue(app.buttons["account.challenge-link.reset"].exists)
@@ -222,7 +222,6 @@ final class FriendsAccountUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "friends-account",
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments

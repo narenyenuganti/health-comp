@@ -12,7 +12,6 @@ final class HomeTourUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "friends",
-            "-healthcomp.colorHintSeen", "YES",
             "-tourLab", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
@@ -22,7 +21,7 @@ final class HomeTourUITests: XCTestCase {
         let title = app.staticTexts["tour.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertEqual(title.label, "The logo is a button")
-        XCTAssertTrue(app.staticTexts["TOUR · 1 OF 6"].exists)
+        XCTAssertTrue(app.staticTexts["Tour · 1 of 6"].exists)
 
         app.buttons["tour.match"].tap()
         XCTAssertEqual(title.label, "The logo is a button", "Only the highlighted stop advances")

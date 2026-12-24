@@ -18,7 +18,7 @@ final class GroupMatchLiveUITests: XCTestCase {
         XCTAssertEqual(first.label, "1st, Sam, 1,712 points")
         XCTAssertEqual(app.groupElement("competition.group.standing.2").label, "2nd, You, 1,664 points")
         XCTAssertEqual(app.groupElement("competition.group.standing.4").label, "4th, Leo, 1,203 points")
-        XCTAssertEqual(app.groupElement("competition.group.lead").label, "You're 2nd. 48 behind Sam.")
+        XCTAssertEqual(app.groupElement("competition.group.lead").label, "You’re 2nd. 48 behind Sam.")
         let takes = app.groupElement("competition.group.what-it-takes")
         XCTAssertTrue(takes.label.contains("Outscore Sam by 49 from here to take 1st."), takes.label)
         XCTAssertTrue(takes.label.contains("Priya is 166 behind you."), takes.label)
@@ -41,7 +41,7 @@ final class GroupMatchLiveUITests: XCTestCase {
         app.swipeUp()
         dayThree.tap()
         XCTAssertTrue(app.navigationBars["Saturday"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.groupElement("competition.group.day.status").label, "DAY 3 · FINAL")
+        XCTAssertEqual(app.groupElement("competition.group.day.status").label, "Day 3 · Final")
         let sam = app.buttons["competition.group.day.player.2"]
         XCTAssertEqual(
             sam.label,
@@ -98,8 +98,7 @@ final class GroupMatchLiveUITests: XCTestCase {
         XCTAssertTrue(dialog.waitForExistence(timeout: 3))
         XCTAssertTrue(dialog.staticTexts["Your synced points stay in. Points not sent yet won’t count."].exists)
         shot(app, "LiveFFA-leave-confirm")
-        let keep = dialog.buttons["Keep Playing"].exists ? dialog.buttons["Keep Playing"] : app.buttons["Keep Playing"]
-        keep.tap()
+        app.dismissDialog(cancel: "Keep Playing")
         XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
         XCTAssertEqual(app.groupElement("competition.group.standing.2").label, "2nd, You, 1,664 points")
         more.tap()

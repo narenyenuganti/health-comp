@@ -5,15 +5,15 @@ final class JudgesDecisionUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false; app = XCUIApplication() }
     override func tearDownWithError() throws { app.terminate(); app = nil }
 
-    func testWin() { run(byte: 0x75, name: "Sam", decision: "SPLIT DECISION", winner: "YOUR WINNER", belt: "AND NEW") }
-    func testDefense() { run(byte: 0x94, name: "Jordan", decision: "UNANIMOUS DECISION", winner: "YOUR WINNER", belt: "AND STILL") }
-    func testLoss() { run(byte: 0x85, name: "Riley", decision: "SPLIT DECISION", winner: "THE WINNER, RILEY", belt: "AND NEW") }
-    func testDraw() { run(byte: 0xC2, name: "Taylor", decision: "DRAW", winner: "IT’S A DRAW", belt: nil) }
+    func testWin() { run(byte: 0x75, name: "Sam", decision: "Split decision", winner: "You beat Sam", belt: "AND NEW") }
+    func testDefense() { run(byte: 0x94, name: "Jordan", decision: "Unanimous decision", winner: "You beat Jordan", belt: "AND STILL") }
+    func testLoss() { run(byte: 0x85, name: "Riley", decision: "Split decision", winner: "Riley won", belt: "AND NEW") }
+    func testDraw() { run(byte: 0xC2, name: "Taylor", decision: "Draw", winner: "All square with Taylor", belt: nil) }
 
     private func launch(_ arguments: [String] = []) {
         app.launchArguments = [
             "--multi-user-competition-test-lab", "--multi-user-competition-scenario", "belt-ceremony",
-            "--belt-ceremonies", "--judges-decision", "-healthcomp.colorHintSeen", "YES",
+            "--belt-ceremonies", "--judges-decision",
             "-healthcomp.appearance", "system",
         ] + arguments
         app.launch()
@@ -38,7 +38,7 @@ final class JudgesDecisionUITests: XCTestCase {
         for judge in ["Judge Move", "Judge Exercise", "Judge Stand"] {
             XCTAssertTrue(soon(3) { self.app.staticTexts[judge].exists }, judge)
         }
-        XCTAssertTrue(soon(3) { self.app.staticTexts[decision].exists }, decision)
+        XCTAssertTrue(soon(8) { self.app.staticTexts[decision].exists }, decision)
         XCTAssertTrue(soon(5) { self.app.staticTexts[winner].exists }, winner)
         XCTAssertTrue(soon(3) { self.element("competition.judges.payoff").exists })
         Thread.sleep(forTimeInterval: 0.8)

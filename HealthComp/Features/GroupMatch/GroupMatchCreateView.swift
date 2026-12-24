@@ -225,30 +225,26 @@ struct GroupMatchCreateView: View {
         }
     }
 
-    private static let formats: [(GroupMatchFormat?, String, String, [FormatGlyph.Mark])] = [
-        (nil, "Duel", "You against one person or a bot.", [.you, .gap(11), .them]),
-        (.threeWay, "Three-Way", "Three players, every one for themselves.", [.you, .gap(8), .them, .gap(8), .them]),
-        (.fourWay, "Four-Way", "Four players, every one for themselves.",
-         [.you, .gap(5), .them, .gap(5), .them, .gap(5), .them]),
-        (.doubles, "Doubles", "Two teams of two. Partners’ points add up.",
-         [.you, .gap(3), .partner, .gap(10), .them, .gap(3), .them]),
+    private static let formats: [(format: GroupMatchFormat?, title: String, detail: String, teams: [Int])] = [
+        (nil, "Duel", "One on one", [1, 1]),
+        (.threeWay, "Three-Way", "Three players, solo", [3]),
+        (.fourWay, "Four-Way", "Four players, solo", [4]),
+        (.doubles, "Doubles", "Two teams of two", [2, 2]),
     ]
 
     private var formatScreen: some View {
         GroupMatchPage {
-            GroupMatchHeading("Pick a format", detail: "Seven days. Most ring points wins.")
-            VStack(spacing: 10) {
-                ForEach(Self.formats.filter { $0.0 == nil || GroupMatchRollout.showsFormatPicker }, id: \.1) { format in
-                    GroupMatchOptionCard(
-                        title: format.1,
-                        detail: format.2,
-                        isSelected: selection == format.0,
-                        identifier: "competition.group.format.\(format.0?.rawValue ?? "duel")"
-                    ) {
-                        FormatGlyph(marks: format.3)
-                    } action: {
-                        selection = format.0
-                    }
+            GroupMatchHeading("Pick a format", detail: "Seven days. \(selection?.rule ?? "Most points wins.")")
+            ForEach(Self.formats.filter { $0.format == nil || GroupMatchRollout.showsFormatPicker }, id: \.title) { option in
+                GroupMatchOptionCard(
+                    title: option.title,
+                    detail: option.detail,
+                    isSelected: selection == option.format,
+                    identifier: "competition.group.format.\(option.format?.rawValue ?? "duel")"
+                ) {
+                    GroupMatchSampleLineup(teams: option.teams, people: people)
+                } action: {
+                    selection = option.format
                 }
             }
             .sensoryFeedback(.selection, trigger: selection)
@@ -261,7 +257,7 @@ struct GroupMatchCreateView: View {
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("competition.group.choose-players")
         }
-        .navigationTitle("New Match")
+        .navigationTitle("New match")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -272,86 +268,47 @@ struct GroupMatchCreateView: View {
 
     private var lineupScreen: some View {
         GroupMatchPage {
-            if lineup.format == .doubles {
-                GroupMatchTeamLabel(isYours: true)
-                GroupMatchPanel {
-                    hostRow
-                    seatRow(0)
-                }
-                GroupMatchTeamLabel(isYours: false)
-                GroupMatchPanel {
-                    seatRow(1)
-                    seatRow(2)
-                }
-            } else {
-                SectionLabel("PLAYERS · \(lineup.filledCount + 1) OF \(lineup.format.seatCount)")
-                GroupMatchPanel {
-                    hostRow
-                    ForEach(lineup.seats.indices, id: \.self) { seatRow($0) }
-                }
-            }
-            if !candidates.isEmpty {
-                SectionLabel("PEOPLE YOU’VE PLAYED")
-            }
-            GroupMatchPanel {
-                ForEach(candidates, id: \.self) { player in
-                    if player != candidates.first { CompetitionRowDivider(inset: 0) }
-                    GroupMatchSeatRow(name: player.name, photo: player.profileID) {
-                        Button("Add") { add(.person(player)) }
-                            .buttonStyle(GroupMatchPillButtonStyle())
-                            .disabled(lineup.openTeams.isEmpty)
-                            .accessibilityLabel("Add \(player.name)")
-                            .accessibilityIdentifier(
-                                "competition.group.person.\(player.profileID.uuidString.lowercased()).add"
-                            )
-                    }
-                }
-                if !candidates.isEmpty { CompetitionRowDivider(inset: 0) }
-                NavigationLink(value: Step.bots) {
-                    HStack(spacing: 12) {
-                        BotGlyph()
-                        Text("Add a bot")
-                            .foregroundStyle(Theme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(CompetitionRowButtonStyle())
-                .disabled(lineup.openTeams.isEmpty)
-                .accessibilityIdentifier("competition.group.add-bot")
-                CompetitionRowDivider(inset: 0)
-                NavigationLink(value: Step.link) {
-                    HStack(spacing: 12) {
-                        Text("Paste a challenge link")
-                            .foregroundStyle(Theme.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(CompetitionRowButtonStyle())
-                .disabled(lineup.openTeams.isEmpty)
-                .accessibilityIdentifier("competition.group.paste-link")
-            }
+            seatStage
             if let hint {
                 Text(hint)
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 4)
+            }
+            if !candidates.isEmpty {
+                SectionLabel("People you’ve played")
+                    .padding(.horizontal, 4)
+                    .padding(.top, 16)
+                GroupMatchPanel {
+                    ForEach(candidates, id: \.self) { player in
+                        if player != candidates.first { GroupMatchPanelDivider() }
+                        GroupMatchSeatRow(name: player.name, photo: player.profileID) {
+                            Button("Add") { add(.person(player)) }
+                                .buttonStyle(CompactButtonStyle(isProminent: false))
+                                .disabled(lineup.openTeams.isEmpty)
+                                .accessibilityLabel("Add \(player.name)")
+                                .accessibilityIdentifier(
+                                    "competition.group.person.\(player.profileID.uuidString.lowercased()).add"
+                                )
+                        }
+                    }
+                }
+            }
+            GroupMatchPanel {
+                stepLink("Add a bot", symbol: "cpu.fill", step: .bots)
+                    .accessibilityIdentifier("competition.group.add-bot")
+                GroupMatchPanelDivider()
+                stepLink("Paste a challenge link", symbol: "link", step: .link)
+                    .accessibilityIdentifier("competition.group.paste-link")
             }
             CompetitionMetricPicker(
                 selection: $lineup.metrics,
                 requestSleepAccess: requestSleepAccess
             )
+            .padding(.top, 16)
         } actions: {
             if let sent, let line = store.state.failureLine(
                 [sent],
@@ -376,52 +333,151 @@ struct GroupMatchCreateView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var hostRow: some View {
-        GroupMatchSeatRow(name: "You", kind: .you) {
-            Text("Host").font(.subheadline).foregroundStyle(Theme.secondary)
+    private func stepLink(_ title: String, symbol: String, step: Step) -> some View {
+        NavigationLink(value: step) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 46, height: 46)
+                    .background(Theme.control, in: Circle())
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                DisclosureChevron()
+            }
+            .frame(minHeight: 66)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CompetitionPressButtonStyle())
+        .disabled(lineup.openTeams.isEmpty)
+        .opacity(lineup.openTeams.isEmpty ? 0.45 : 1)
+    }
+
+    private var seatStage: some View {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        return VStack(spacing: 18) {
+            layout {
+                if lineup.format == .doubles, isStacked { GroupMatchTeamLabel(isYours: true) }
+                hostSeat
+                ForEach(Array(lineup.seats.enumerated()), id: \.offset) { index, _ in
+                    if lineup.format == .doubles, index == 1, isStacked { GroupMatchTeamLabel(isYours: false) }
+                    if lineup.format == .doubles, index == 1, !isStacked {
+                        SlantedBar()
+                            .fill(Theme.ink.opacity(0.22))
+                            .frame(width: 2.5, height: 64)
+                            .padding(.horizontal, 2)
+                            .accessibilityHidden(true)
+                    }
+                    seat(index)
+                }
+            }
+            Text("\(lineup.filledCount + 1) of \(lineup.format.seatCount) players")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
+        .stage(light: UnitPoint(x: 0.5, y: 0.3))
+    }
+
+    private var hostSeat: some View {
+        seatFace(name: "You", note: nil) {
+            PersonAvatar(name: "You", size: PersonAvatar.size(aroundPicture: 60), isYou: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("competition.group.seat.1")
     }
 
     @ViewBuilder
-    private func seatRow(_ index: Int) -> some View {
+    private func seat(_ index: Int) -> some View {
         let number = index + 2
         let entry = lineup.seats[index]
-        if lineup.format != .doubles || index != 1 { CompetitionRowDivider(inset: 0) }
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        layout {
+        ZStack(alignment: .top) {
             Group {
                 switch entry {
                 case let .person(player)?:
-                    GroupMatchSeatRow(
-                        name: player.name, photo: player.profileID,
-                        kind: lineup.team(ofSeat: index) == 1 ? .partner : .them
-                    ) { EmptyView() }
+                    seatFace(name: player.name, note: nil) {
+                        PersonAvatar(name: player.name, photo: player.profileID, size: 60)
+                    }
                 case let .linked(_, name)?:
-                    GroupMatchSeatRow(name: name, kind: lineup.team(ofSeat: index) == 1 ? .partner : .them) { EmptyView() }
+                    seatFace(name: name, note: nil) { PersonAvatar(name: name, size: 60) }
                 case let .bot(mode)?:
-                    GroupMatchSeatRow(name: mode.name, kind: .bot) { EmptyView() }
+                    seatFace(name: mode.name, note: "Bot") {
+                        PersonAvatar(name: mode.name, size: 60, isBot: true)
+                    }
                 case nil:
-                    GroupMatchSeatRow(name: "Empty seat", kind: .empty) { EmptyView() }
+                    seatFace(name: "Empty seat", note: nil) {
+                        Circle()
+                            .strokeBorder(
+                                Theme.ink.opacity(0.36), style: StrokeStyle(lineWidth: 2, dash: [5, 5])
+                            )
+                            .frame(width: 60, height: 60)
+                    }
                 }
             }
+            .id(entry)
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
             .accessibilityElement(children: .combine)
+            .accessibilityValue(
+                lineup.format == .doubles ? (lineup.team(ofSeat: index) == 1 ? "Your team" : "Their team") : ""
+            )
             .accessibilityIdentifier("competition.group.seat.\(number)")
             if entry != nil || lineup.canRemoveSeat(index) {
-                Button("Remove") {
+                Circle()
+                    .frame(width: 29, height: 29)
+                    .frame(width: 44, height: 44)
+                    .offset(x: 25, y: -12)
+                    .blendMode(.destinationOut)
+                Button {
                     lineup.remove(seat: index)
                     selection = lineup.format
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(Theme.onInk)
+                        .frame(width: 24, height: 24)
+                        .background(Theme.ink, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.secondary)
-                .padding(.horizontal, 4)
-                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+                .offset(x: 25, y: -12)
                 .accessibilityLabel(entry.map { "Remove \($0.name)" } ?? "Remove this seat")
                 .accessibilityIdentifier("competition.group.seat.\(number).remove")
             }
         }
+        .compositingGroup()
+        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? nil : .infinity)
+    }
+
+    private func seatFace<Face: View>(
+        name: String, note: String?, @ViewBuilder face: () -> Face
+    ) -> some View {
+        VStack(spacing: 8) {
+            face()
+                .frame(height: PersonAvatar.size(aroundPicture: 60))
+            Text(name)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(name == "Empty seat" ? Theme.secondary : Theme.ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
+            if let note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .padding(.top, -6)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var candidates: [GroupMatchPlayer] {
@@ -474,8 +530,8 @@ struct GroupMatchCreateView: View {
                 .font(.body.monospaced())
                 .lineLimit(3, reservesSpace: true)
                 .submitLabel(.search)
-                .padding(12)
-                .background(Theme.control, in: RoundedRectangle(cornerRadius: 10))
+                .padding(Theme.cardInset)
+                .themePanel()
                 .accessibilityIdentifier("competition.group.link.field")
             if case let .found(name) = link {
                 GroupMatchPanel {
@@ -508,7 +564,7 @@ struct GroupMatchCreateView: View {
             }
         }
         .onAppear { linkText = ""; link = .idle; linkCode = nil }
-        .navigationTitle("Challenge Link")
+        .navigationTitle("Challenge link")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -537,8 +593,8 @@ struct GroupMatchCreateView: View {
     }
 
     private static let bots: [(BotMode, String, [CGFloat])] = [
-        (.pacer, "The usual week, steady every day.", [18, 19, 18, 19, 18, 19, 18]),
         (.chill, "A little under the usual. Starts slow.", [8, 9, 10, 11, 12, 13, 14]),
+        (.pacer, "The usual week, steady every day.", [18, 19, 18, 19, 18, 19, 18]),
         (.erratic, "Huge days and off days. Hard to read.", [26, 6, 24, 10, 28, 5, 20]),
         (.beast, "Well above the usual, every day.", [24, 25, 26, 26, 27, 28, 28]),
     ]
@@ -546,7 +602,7 @@ struct GroupMatchCreateView: View {
     private var botScreen: some View {
         GroupMatchPage {
             GroupMatchHeading("Pick a bot", detail: "Each one is scaled to the group’s usual week.")
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 ForEach(Self.bots, id: \.0) { mode in
                     GroupMatchOptionCard(
                         title: mode.0.name,
@@ -554,12 +610,9 @@ struct GroupMatchCreateView: View {
                         isSelected: bot == mode.0,
                         identifier: "competition.group.bot.\(mode.0.rawValue)"
                     ) {
-                        HStack(alignment: .bottom, spacing: 3) {
-                            ForEach(Array(mode.2.enumerated()), id: \.offset) { _, height in
-                                RoundedRectangle(cornerRadius: 1).fill(Theme.ink).frame(width: 5, height: height)
-                            }
-                        }
-                        .frame(height: 28, alignment: .bottom)
+                        PracticePaceBars(heights: mode.2)
+                    } leading: {
+                        PersonAvatar(name: mode.0.name, size: 46, isBot: true)
                     } action: {
                         bot = mode.0
                     }
@@ -567,49 +620,69 @@ struct GroupMatchCreateView: View {
             }
             .sensoryFeedback(.selection, trigger: bot)
             Text("A bot’s week is fixed before Day 1. It never reacts to the scores.")
-                .font(.subheadline)
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
         } actions: {
             Button("Add \(bot.name)") { add(.bot(bot)) }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(lineup.openTeams.isEmpty)
                 .accessibilityIdentifier("competition.group.bot.add")
         }
-        .navigationTitle("Add a Bot")
+        .navigationTitle("Add a bot")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-struct GroupMatchOptionCard<Glyph: View>: View {
+struct GroupMatchOptionCard<Glyph: View, Leading: View>: View {
     let title: String
     let detail: String
     let isSelected: Bool
     let identifier: String
     @ViewBuilder let glyph: Glyph
+    @ViewBuilder var leading: Leading
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
+        let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(spacing: 14))
         Button(action: action) {
-            HStack(spacing: 16) {
-                glyph.accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.bold)).foregroundStyle(Theme.ink)
+            layout {
+                leading.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
                     Text(detail).font(.subheadline).foregroundStyle(Theme.secondary)
                 }
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                glyph.accessibilityHidden(true)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-            .background(Theme.panel, in: shape)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+            .environment(\.colorScheme, isSelected ? .dark : colorScheme)
+            .background {
+                ZStack {
+                    Theme.panel
+                    StageBackground(light: UnitPoint(x: 0.78, y: 0.4), strength: 0.24, radius: 180)
+                        .opacity(isSelected ? 1 : 0)
+                }
+            }
+            .clipShape(shape)
             .overlay {
-                shape.strokeBorder(isSelected ? Theme.ink : Theme.panel, lineWidth: 2)
-                    .animation(Motion.fade, value: isSelected)
+                shape
+                    .strokeBorder(Theme.ink, lineWidth: 2)
+                    .opacity(isSelected && colorScheme == .dark ? 1 : 0)
             }
             .contentShape(shape)
+            .animation(Motion.fade, value: isSelected)
         }
         .buttonStyle(CompetitionPressButtonStyle())
         .accessibilityElement(children: .ignore)
@@ -619,51 +692,51 @@ struct GroupMatchOptionCard<Glyph: View>: View {
     }
 }
 
-private struct FormatGlyph: View {
-    enum Mark { case you, partner, them, gap(CGFloat) }
+extension GroupMatchOptionCard where Leading == EmptyView {
+    init(
+        title: String,
+        detail: String,
+        isSelected: Bool,
+        identifier: String,
+        @ViewBuilder glyph: () -> Glyph,
+        action: @escaping () -> Void
+    ) {
+        self.init(
+            title: title, detail: detail, isSelected: isSelected, identifier: identifier,
+            glyph: glyph, leading: { EmptyView() }, action: action
+        )
+    }
+}
 
-    let marks: [Mark]
+private struct GroupMatchSampleLineup: View {
+    let teams: [Int]
+    let people: [GroupMatchPlayer]
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(marks.indices, id: \.self) { index in
-                switch marks[index] {
-                case .you: SlantedBar().fill(Theme.youFill).frame(width: 11, height: 28)
-                case .partner: SlantedBar().stroke(Theme.you, lineWidth: 2).frame(width: 11, height: 28)
-                case .them: SlantedBar().fill(Theme.ink).frame(width: 11, height: 28)
-                case let .gap(width): Color.clear.frame(width: width, height: 1)
+        HStack(spacing: 9) {
+            ForEach(teams.indices, id: \.self) { team in
+                if team > 0 {
+                    SlantedBar()
+                        .fill(Theme.ink.opacity(0.26))
+                        .frame(width: 2.5, height: 34)
                 }
+                HStack(spacing: -14) {
+                    ForEach(0..<teams[team], id: \.self) { seat in
+                        face(teams[..<team].reduce(0, +) + seat).cutsOut()
+                    }
+                }
+                .compositingGroup()
             }
         }
-        .frame(width: 62, alignment: .leading)
     }
-}
 
-struct BotGlyph: View {
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach([14.0, 5.0, 11.0], id: \.self) { height in
-                Rectangle().fill(Theme.onInk).frame(width: 4, height: height)
-            }
+    @ViewBuilder
+    private func face(_ index: Int) -> some View {
+        if index == 0 {
+            PersonAvatar(name: "You", size: 46, isYou: true)
+        } else {
+            let person = people.indices.contains(index - 1) ? people[index - 1] : nil
+            PersonAvatar(name: person?.name ?? "", photo: person?.profileID, size: 42)
         }
-        .padding(.bottom, 8)
-        .frame(width: 32, height: 32, alignment: .bottom)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 9))
-        .accessibilityHidden(true)
-    }
-}
-
-private struct GroupMatchPillButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background(Theme.control, in: Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
-            .animation(Motion.press, value: configuration.isPressed)
     }
 }

@@ -56,7 +56,6 @@ final class SleepBetaUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "challenge-friend",
-            "-healthcomp.colorHintSeen", "YES",
             "-healthcomp.sleepBeta.introSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
@@ -80,7 +79,7 @@ final class SleepBetaUITests: XCTestCase {
         let standTile = app.buttons["competition.metrics.tile.stand"]
         XCTAssertTrue(standTile.exists)
         standTile.tap()
-        XCTAssertTrue(app.staticTexts["500 PTS/DAY"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Up to 500 a day"].waitForExistence(timeout: 3))
         sleep(1)
         shot("sleep-create")
     }
@@ -90,7 +89,6 @@ final class SleepBetaUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "account",
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ]
@@ -120,7 +118,6 @@ final class SleepBetaUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "sleep",
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ]

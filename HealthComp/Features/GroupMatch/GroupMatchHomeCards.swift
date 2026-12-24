@@ -1,11 +1,7 @@
 import CompetitionCore
 import SwiftUI
 
-struct GroupMatchHomeCards: View {
-    let matches: [GroupMatchPresentation]
-    let now: Date
-    var select: (CompetitionID) -> Void = { _ in }
-
+enum GroupMatchHomeCards {
     static func shown(_ matches: [GroupMatchPresentation], now: Date) -> [GroupMatchPresentation] {
         func rank(_ match: GroupMatchPresentation) -> Int? {
             switch match.lifecycle {
@@ -27,56 +23,122 @@ struct GroupMatchHomeCards: View {
             .map(\.2)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Self.shown(matches, now: now)) { match in
-                Button { select(match.id) } label: {
-                    GroupMatchHomeCard(match: match)
-                }
-                .buttonStyle(CompetitionPressButtonStyle())
-                .accessibilityIdentifier(
-                    "competition.sharing.\(competitionSharingState(match.lifecycle)).\(match.id.rawValue.uuidString.lowercased())"
-                )
-                .transition(Motion.appear)
-            }
-        }
+    static func stages(_ shown: [GroupMatchPresentation], hasLiveDuel: Bool) -> [GroupMatchPresentation] {
+        let live = shown.filter(\.isLiveCard)
+        guard live.isEmpty, !hasLiveDuel else { return live }
+        return shown.first { if case .scheduled = $0.lifecycle { true } else { false } }.map { [$0] } ?? []
     }
 }
 
-private struct GroupMatchHomeCard: View {
-    let match: GroupMatchPresentation
+enum GroupMatchHomeSection {
+    case needsYou, live, upNext, results
+}
 
-    @ScaledMetric(relativeTo: .title) private var rowScore: CGFloat = 22
-    @ScaledMetric(relativeTo: .largeTitle) private var teamScore: CGFloat = 48
-    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 26
+extension GroupMatchPresentation {
+    var isLiveCard: Bool { homeSection == .live }
+
+    var homeSection: GroupMatchHomeSection {
+        switch lifecycle {
+        case .pending: viewer.invite == .invited ? .needsYou : .upNext
+        case .active, .endsToday, .tallying: .live
+        case .scheduled, .declined, .expired, .cancelled: .upNext
+        case .completed, .archived: .results
+        }
+    }
+
+    var isClosedBeforeStart: Bool {
+        switch lifecycle {
+        case .declined, .expired, .cancelled: true
+        default: false
+        }
+    }
+
+    var homeIdentifier: String {
+        "competition.sharing.\(competitionSharingState(lifecycle)).\(id.rawValue.uuidString.lowercased())"
+    }
+}
+
+struct GroupMatchHomeCard: View {
+    let match: GroupMatchPresentation
+    var isRow = false
+
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            statusRow
-            if competitionShouldShowScores(match.lifecycle) {
-                if match.format == .doubles {
-                    teams
-                    lead
-                } else {
-                    lead
-                    standings
-                }
+        Group {
+            if isRow {
+                row
+            } else if match.isLiveCard {
+                GroupMatchStage(match: match, isOnHome: true)
+                    .competitionZoomSource(match.id)
             } else {
-                Text(headline)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                lineup
+                GroupMatchLineupStage(match: match, title: match.format.title, detail: trailing)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .themePanel()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+    }
+
+    private var row: some View {
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            GroupMatchFaces(match: match, seats: faces)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.joiningLastWords)
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                DotText(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isInvite {
+                CompactButtonFace { Text("Review") }
+                    .fixedSize()
+            } else if match.isClosedBeforeStart {
+                Color.clear.frame(width: 16, height: 1)
+            } else {
+                DisclosureChevron()
+            }
+        }
+        .padding(.horizontal, Theme.cardInset)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var title: String {
+        if case .scheduled = match.lifecycle { return names(others) }
+        return (finalLine ?? headline).trimmingCharacters(in: ["."])
+    }
+
+    private var others: [GroupMatchSeat] {
+        match.seats.filter { $0.id != match.viewerSeatID }
+    }
+
+    private var faces: [GroupMatchSeat] {
+        let waiting = others.filter { $0.invite == .invited }
+        let some: [GroupMatchSeat] = switch match.lifecycle {
+        case .pending: isInvite ? match.seats.filter { $0.number == 1 } : waiting
+        case .declined: match.closedBeforeStartSeats.filter { $0.id != match.viewerSeatID }
+        case .expired: waiting
+        case .completed, .archived:
+            match.standingRows.filter { $0.place == 1 }.flatMap { match.members(of: $0.subject) }
+        default: []
+        }
+        return some.isEmpty ? others : some
+    }
+
+    private var isInvite: Bool {
+        if case .pending = match.lifecycle { return match.viewer.invite == .invited }
+        return false
     }
 
     private var stateWord: String {
@@ -89,6 +151,10 @@ private struct GroupMatchHomeCard: View {
         }
     }
 
+    private var subtitle: String {
+        [match.format.title, isInvite ? nil : trailing].compactMap { $0 }.joined(separator: " · ")
+    }
+
     private var trailing: String? {
         let status = competitionStatusText(
             match.lifecycle, schedule: match.schedule, opponentDisplayName: "", style: .card,
@@ -97,62 +163,9 @@ private struct GroupMatchHomeCard: View {
         switch match.lifecycle {
         case .active, .endsToday, .tallying: return status.title
         case .scheduled, .completed, .archived: return status.timing
+        case let .pending(_, createdAt, expiresAt?):
+            return "Expires \(competitionMomentText(expiresAt, now: createdAt, locale: locale, timeZone: timeZone))"
         case .pending, .declined, .expired, .cancelled: return nil
-        }
-    }
-
-    private var stateText: String {
-        switch match.lifecycle {
-        case .completed, .archived:
-            if let trailing { return "Final · \(trailing)" }
-            return "Final"
-        default:
-            return trailing ?? stateWord
-        }
-    }
-
-    private var doublesTeammateName: String? {
-        guard match.format == .doubles else { return nil }
-        return match.seats.first { $0.team == match.viewer.team && $0.id != match.viewerSeatID }?.name
-    }
-
-    private var doublesOpponentTeamName: String? {
-        guard match.format == .doubles, competitionShouldShowScores(match.lifecycle) else { return nil }
-        return match.standingRows.first { $0.subject != match.viewerSubject }.map { match.name(of: $0.subject) }
-    }
-
-    private var titleText: Text {
-        if let opponents = doublesOpponentTeamName {
-            let lead = Text(opponents)
-                .font(.headline)
-                .foregroundStyle(Theme.ink)
-            if let teammate = doublesTeammateName {
-                let partner = Text(" · with \(teammate)")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.secondary)
-                return Text("\(lead)\(partner)")
-            }
-            return lead
-        }
-        return Text(match.format.title)
-            .font(.headline)
-            .foregroundStyle(Theme.ink)
-    }
-
-    private var statusRow: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-        return layout {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                titleText
-                    .fixedSize(horizontal: false, vertical: true)
-                CompetitionMetricBadge(metrics: match.metrics)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(stateText)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.secondary)
         }
     }
 
@@ -165,10 +178,10 @@ private struct GroupMatchHomeCard: View {
         switch match.lifecycle {
         case .pending:
             if match.viewer.invite == .invited, let host = match.seats.first(where: { $0.number == 1 }) {
-                return "\(host.name) invited you."
+                return "\(host.name) challenged you."
             }
             let waiting = others.filter { $0.invite == .invited }
-            return waiting.isEmpty ? "Everyone’s in." : "Waiting on \(names(waiting))."
+            return waiting.isEmpty ? "Everyone’s in." : "Waiting for \(names(waiting))."
         case .declined:
             let withdrew = match.closedBeforeStartSeats.filter { $0.invite == .withdrew }
             if !withdrew.isEmpty { return "\(names(withdrew)) withdrew." }
@@ -179,27 +192,10 @@ private struct GroupMatchHomeCard: View {
             return waiting.isEmpty ? "The invite expired." : "\(names(waiting)) didn’t answer in time."
         case .cancelled:
             return "Cancelled before it started."
+        case .scheduled:
+            return "With \(names(match.seats.filter { $0.id != match.viewerSeatID }))."
         default:
             return "Everyone’s in."
-        }
-    }
-
-    private var lineup: some View {
-        HStack(spacing: -4) {
-            ForEach(match.seats.sorted { $0.number < $1.number }) { seat in
-                PersonAvatar(
-                    name: seat.name, photo: seat.profileID, size: avatarSize,
-                    isYou: seat.id == match.viewerSeatID, isBot: seat.isBot
-                )
-                .opacity(seat.invite == nil || seat.invite == .accepted ? 1 : 0.45)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var lead: some View {
-        if match.frozenStandings == nil {
-            GroupMatchLeadLine(match: match)
         }
     }
 
@@ -213,64 +209,6 @@ private struct GroupMatchHomeCard: View {
         }
         let placeText = GroupMatchPresentation.placeText(place)
         return tied ? "You tied for \(placeText)." : "You finished \(placeText)."
-    }
-
-    private var standings: some View {
-        VStack(spacing: 0) {
-            ForEach(match.standingRows) { row in
-                if case let .seat(id) = row.subject, let seat = match.seats.first(where: { $0.id == id }) {
-                    standingRow(row, seat: seat)
-                }
-            }
-        }
-    }
-
-    private func standingRow(_ row: GroupMatchStandingRow, seat: GroupMatchSeat) -> some View {
-        let isYou = seat.id == match.viewerSeatID
-        let color = isYou ? Theme.you : Theme.ink
-        return HStack(spacing: 10) {
-            Text("\(row.place)")
-                .font(.score(size: rowScore))
-                .foregroundStyle(color)
-                .frame(minWidth: 14, alignment: .leading)
-            if !dynamicTypeSize.isAccessibilitySize {
-                PersonAvatar(name: seat.name, photo: seat.profileID, size: avatarSize, isYou: isYou, isBot: seat.isBot)
-            }
-            Text(isYou ? "You" : seat.name)
-                .fontWeight(isYou ? .bold : .regular)
-                .foregroundStyle(color)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(GroupMatchPresentation.pointsText(row.centipoints))
-                .font(.score(size: rowScore).monospacedDigit())
-                .foregroundStyle(color)
-                .fixedSize()
-        }
-        .frame(minHeight: 34)
-    }
-
-    private var teams: some View {
-        let rows = match.standingRows
-        let yours = rows.first { $0.subject == match.viewerSubject }
-        let theirs = rows.first { $0.subject != match.viewerSubject }
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
-        return layout {
-            if let yours { team(yours, isYours: true, alignment: .leading) }
-            if !stacked { Spacer(minLength: 0) }
-            if let theirs { team(theirs, isYours: false, alignment: stacked ? .leading : .trailing) }
-        }
-    }
-
-    private func team(_ row: GroupMatchStandingRow, isYours: Bool, alignment: HorizontalAlignment) -> some View {
-        Text(GroupMatchPresentation.pointsText(row.centipoints))
-            .font(.score(size: teamScore).monospacedDigit())
-            .fixedSize()
-            .foregroundStyle(isYours ? Theme.you : Theme.ink)
-            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: alignment == .trailing ? .trailing : .leading)
     }
 
     private var accessibilityText: String {
@@ -288,5 +226,41 @@ private struct GroupMatchHomeCard: View {
             parts.append(headline)
         }
         return parts.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.joined(separator: ". ") + "."
+    }
+}
+
+struct GroupMatchFaces: View {
+    let match: GroupMatchPresentation
+    let seats: [GroupMatchSeat]
+    var size: CGFloat = 46
+
+    var body: some View {
+        ZStack {
+            switch seats.count {
+            case 0: EmptyView()
+            case 1: face(seats[0], size)
+            case 2:
+                PicturePair(size: size, isBot: seats[0].isBot) { face(seats[0], $0) } back: { face(seats[1], $0) }
+            default:
+                VStack(spacing: size * 0.04) {
+                    HStack(spacing: size * 0.04) {
+                        ForEach(seats.prefix(seats.count - 2)) { face($0, size * 0.48) }
+                    }
+                    HStack(spacing: size * 0.04) {
+                        ForEach(seats.suffix(2)) { face($0, size * 0.48) }
+                    }
+                }
+            }
+        }
+        .compositingGroup()
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private func face(_ seat: GroupMatchSeat, _ size: CGFloat) -> some View {
+        PersonAvatar(
+            name: seat.name, photo: seat.profileID, size: size,
+            isYou: seat.id == match.viewerSeatID, isBot: seat.isBot
+        )
     }
 }

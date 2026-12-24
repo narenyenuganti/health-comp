@@ -12,7 +12,7 @@ final class RecapCardUITests: XCTestCase {
         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         "-UIAccessibilityReduceMotionEnabled", "YES",
     ]
-    private static let caseyShown = "Casey won. Aug 13 to 19, 2026. You 2,692 points. Casey 2,800 points. Lost by 108 points, won 1 day, lost 6. Best day: Sunday, 512 points. Casey took the belt."
+    private static let caseyShown = "Casey won. Aug 13 to 19, 2026. You 2,692 points. Casey 2,800 points. Lost by 108 points, 1 day won, 6 lost. Best day: Sunday, 512 points. Casey took the belt."
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -35,18 +35,17 @@ final class RecapCardUITests: XCTestCase {
         XCTAssertEqual(buttons("competition.result.share").count, 1)
         let week = element("competition.result.week")
         XCTAssertTrue(week.exists)
-        XCTAssertLessThanOrEqual(week.frame.maxY, share.frame.minY)
         XCTAssertLessThanOrEqual(element("competition.result.belt").frame.maxY, week.frame.minY)
         XCTAssertFalse(element("competition.history.preserved").exists)
         let rematch = app.buttons["competition.rematch.create"]
         XCTAssertEqual(rematch.label, "Rematch Casey")
         XCTAssertTrue(rematch.isHittable)
-        XCTAssertLessThanOrEqual(share.frame.maxY, rematch.frame.minY)
+        XCTAssertLessThanOrEqual(rematch.frame.maxX, share.frame.minX)
 
         share.tap()
         let card = element("competition.recap.card")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Share Result"].exists)
+        XCTAssertTrue(app.staticTexts["Share result"].exists)
         XCTAssertEqual(all("competition.recap.card").count, 1)
         XCTAssertEqual(buttons("competition.recap.share").count, 1)
         XCTAssertFalse(element("competition.recap.error").exists)
@@ -85,7 +84,7 @@ final class RecapCardUITests: XCTestCase {
         let card = element("competition.recap.card")
         XCTAssertEqual(
             card.label,
-            "They won. Aug 13 to 19, 2026. You 2,692 points. Them 2,800 points. Lost by 108 points, won 1 day, lost 6. Best day: Sunday, 512 points. They took the belt."
+            "They won. Aug 13 to 19, 2026. You 2,692 points. Them 2,800 points. Lost by 108 points, 1 day won, 6 lost. Best day: Sunday, 512 points. They took the belt."
         )
         XCTAssertTrue(app.buttons["Hide name"].isSelected)
         waitForEnabledShare()
@@ -190,7 +189,7 @@ final class RecapCardUITests: XCTestCase {
 
         openSheet(showing: Self.longName)
         let card = element("competition.recap.card")
-        let shown = "Match won. Aug 6 to 12, 2026. You 2,104.30 points. \(Self.longName) 2,104.00 points. Won by 0.30 points, won 3 days, lost 4. Photo finish: decided by 0.30 points. Comeback: down 90 points after Saturday. Took the belt."
+        let shown = "Beat \(Self.longName). Aug 6 to 12, 2026. You 2,104.30 points. \(Self.longName) 2,104.00 points. Won by 0.30 points, 3 days won, 4 lost. Photo finish: decided by 0.30 points. Comeback: down 90 points after Saturday. Took the belt."
         XCTAssertEqual(card.label, shown)
         XCTAssertTrue(app.buttons["Show \(Self.longName)"].isHittable)
         waitForEnabledShare()
@@ -199,7 +198,9 @@ final class RecapCardUITests: XCTestCase {
         app.buttons["Hide name"].tap()
         XCTAssertEqual(
             card.label,
-            shown.replacingOccurrences(of: "\(Self.longName) 2,104.00", with: "Them 2,104.00")
+            shown
+                .replacingOccurrences(of: "Beat \(Self.longName).", with: "Match won.")
+                .replacingOccurrences(of: "\(Self.longName) 2,104.00", with: "Them 2,104.00")
         )
         XCTAssertFalse(card.label.contains("Maximiliana"))
         app.buttons["Show \(Self.longName)"].tap()
@@ -273,7 +274,7 @@ final class RecapCardUITests: XCTestCase {
         scrollToElement(share)
         let rematch = app.buttons["competition.rematch.create"]
         scrollToElement(rematch)
-        XCTAssertLessThanOrEqual(share.frame.maxY, rematch.frame.minY)
+        XCTAssertLessThanOrEqual(rematch.frame.maxY, share.frame.minY)
         scrollToElement(share)
         share.tap()
 
@@ -313,7 +314,6 @@ final class RecapCardUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "sharing",
-            "-healthcomp.colorHintSeen", "YES",
         ] + arguments
         app.launchEnvironment = environment
         app.launch()
@@ -344,10 +344,6 @@ final class RecapCardUITests: XCTestCase {
     private func openSheet(showing name: String? = nil) {
         let share = app.buttons["competition.result.share"]
         scrollToElement(share)
-        let rematch = app.buttons["competition.rematch.create"]
-        for _ in 0..<3 where rematch.exists && share.frame.maxY > rematch.frame.minY {
-            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
-        }
         share.tap()
         XCTAssertTrue(element("competition.recap.card").waitForExistence(timeout: 5))
         if let name {

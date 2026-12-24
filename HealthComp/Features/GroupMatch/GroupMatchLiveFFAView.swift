@@ -6,171 +6,147 @@ struct GroupMatchLiveFFAView: View {
     let match: GroupMatchPresentation
     let store: StoreOf<GroupMatchFeature>
 
-    @ScaledMetric(relativeTo: .title) private var placeSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .headline) private var avatarSize: CGFloat = 32
-    @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     var body: some View {
         GroupMatchLiveScreen(match: match, store: store) { openDay in
             if competitionShouldShowScores(match.lifecycle) {
-                GroupMatchLeadLine(match: match)
+                GroupMatchStage(match: match)
+                if match.whatItTakes == nil { GroupMatchBanter(match: match) }
             }
-            if let banter = match.banter {
-                Text(banter)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("competition.group.banter")
-            }
-            SectionLabel("STANDINGS")
-            standings
             if let takes = match.whatItTakes {
-                SectionLabel("WHAT IT TAKES")
-                VStack(alignment: .leading, spacing: 6) {
-                    GroupMatchHighlightedText(text: takes.target, points: takes.points)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(takes.title)
+                        .font(.title3.bold())
+                        .foregroundStyle(Theme.ink)
                     if let chaser = takes.chaser {
                         Text(chaser)
                             .font(.subheadline)
                             .foregroundStyle(Theme.secondary)
                     }
+                    if let banter = match.banter {
+                        DotText(sentences: banter)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.tertiary)
+                            .padding(.top, 4)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(20)
                 .themePanel()
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel([takes.target, takes.chaser, match.banter].compactMap { $0 }.joined(separator: " "))
                 .accessibilityIdentifier("competition.group.what-it-takes")
             }
+            if let today = match.liveDay {
+                GroupMatchTodayCard(match: match, ordinal: today) { openDay(today) }
+            }
             if competitionShouldShowScores(match.lifecycle) {
-                SectionLabel("THE WEEK")
                 GroupWeekGrid(match: match, openDay: openDay)
-                if let botNote {
-                    Text(botNote)
-                        .font(.subheadline)
+                if let bot = match.seats.first(where: \.isBot) {
+                    Text("\(bot.name)’s week was set before Day 1. Bots can’t be nudged and don’t get reactions.")
+                        .font(.footnote)
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
                 }
             }
         }
     }
+}
 
-    private var botNote: String? {
-        guard let bot = match.seats.first(where: \.isBot) else { return nil }
-        return "\(bot.name)’s week was set before Day 1. Bots can’t be nudged and don’t get reactions."
+struct GroupMatchBanter: View {
+    let match: GroupMatchPresentation
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let isLeading = dynamicTypeSize.isAccessibilitySize
+        if let banter = match.banter {
+            DotText(sentences: banter)
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(isLeading ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: isLeading ? .leading : .center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .accessibilityIdentifier("competition.group.banter")
+        }
     }
+}
 
-    private var standings: some View {
-        let rows = match.standingRows
-        let top = max(rows.map(\.centipoints).max() ?? 0, 1)
-        return VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 {
-                    Rectangle().fill(Theme.hairline).frame(height: 1)
-                }
-                if case let .seat(id) = row.subject, let seat = match.seats.first(where: { $0.id == id }) {
-                    standingRow(row, seat: seat, share: Double(row.centipoints) / Double(top))
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
-        .themePanel()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("competition.group.standings")
-    }
+struct GroupMatchTodayCard: View {
+    let match: GroupMatchPresentation
+    let ordinal: Int
+    let open: () -> Void
 
-    private func standingRow(_ row: GroupMatchStandingRow, seat: GroupMatchSeat, share: Double) -> some View {
-        let isYou = seat.id == match.viewerSeatID
-        let showsScores = competitionShouldShowScores(match.lifecycle)
-        let points = Double(row.centipoints) / 100
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let place = Text("\(row.place)")
-            .font(.score(size: placeSize))
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            .frame(minWidth: 16, alignment: .leading)
-        let avatar = PersonAvatar(
-            name: seat.name, photo: seat.profileID, size: isLarge ? min(avatarSize, 56) : avatarSize,
-            isYou: isYou, isBot: seat.isBot
-        )
-        let name = Text(isYou ? "You" : seat.name)
-            .fontWeight(isYou ? .bold : .regular)
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            .fixedSize(horizontal: false, vertical: true)
-        let tags = HStack(spacing: 6) {
-            if seat.isBot { GroupMatchTag("BOT") }
-            if match.hasLeft(seat) { GroupMatchTag("LEFT") }
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let seats = match.seats.sorted {
+            (match.dayCentipoints($0, ordinal: ordinal) ?? -1, -$0.number)
+                > (match.dayCentipoints($1, ordinal: ordinal) ?? -1, -$1.number)
         }
-        let bar = Capsule()
-            .fill(Theme.hairline)
-            .frame(height: 4)
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(isYou ? Theme.you : Theme.ink)
-                    .scaleEffect(x: share, anchor: .leading)
-            }
-        let total = Text(competitionPointsText(points, locale: locale))
-            .font(.score(size: placeSize).monospacedDigit())
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            .fixedSize()
-        return Group {
-            if isLarge {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 12) {
-                        if showsScores { place }
-                        avatar
-                        name
-                    }
-                    if seat.isBot || match.hasLeft(seat) { tags }
-                    if showsScores {
-                        HStack(spacing: 12) {
-                            total
-                            bar
-                        }
-                    }
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    SectionLabel("Today")
+                    Spacer(minLength: 8)
+                    DisclosureChevron()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8)
-            } else {
-                HStack(spacing: 12) {
-                    if showsScores { place }
-                    avatar
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            name
-                            tags
-                        }
-                        if showsScores { bar }
+                .padding(.bottom, 8)
+                ForEach(seats) { seat in
+                    if seat.id != seats.first?.id {
+                        GroupMatchPanelDivider()
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if showsScores { total }
+                    row(seat)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 10)
+            .themePanel()
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: 64)
-        .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
+        .buttonStyle(CompetitionPressButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(standingLabel(row, seat: seat, isYou: isYou, showsScores: showsScores))
-        .modifier(CompetitionProfileAction(route: match.profileRoute(seat), name: seat.name))
-        .accessibilityIdentifier("competition.group.standing.\(row.place)")
+        .accessibilityLabel(
+            (["Today"] + seats.map {
+                "\($0.id == match.viewerSeatID ? "You" : $0.name), \(competitionPointsAccessibilityText(points($0), locale: locale))"
+            }).joined(separator: ". ")
+        )
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens today’s rings")
+        .accessibilityIdentifier("competition.group.today")
     }
 
-    private func standingLabel(
-        _ row: GroupMatchStandingRow, seat: GroupMatchSeat, isYou: Bool, showsScores: Bool
-    ) -> String {
-        let parts: [String?] = [
-            showsScores ? GroupMatchPresentation.placeText(row.place) : nil,
-            isYou ? "You" : seat.name,
-            seat.isBot ? "bot" : nil,
-            match.hasLeft(seat) ? "left the match" : nil,
-            showsScores ? competitionPointsAccessibilityText(Double(row.centipoints) / 100, locale: locale) : nil,
-        ]
-        return parts.compactMap { $0 }.joined(separator: ", ")
+    private func row(_ seat: GroupMatchSeat) -> some View {
+        let isYou = seat.id == match.viewerSeatID
+        return HStack(spacing: 14) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                PersonAvatar(
+                    name: seat.name, photo: seat.profileID, size: 46, isYou: isYou, isBot: seat.isBot
+                )
+            }
+            GroupMatchSeatName(match: match, seat: seat)
+            Spacer(minLength: 8)
+            Text(points(seat).map { competitionPointsText($0, locale: locale) } ?? "–")
+                .font(.score(.title2))
+                .foregroundStyle(Theme.ink)
+                .fixedSize()
+                .scoreRoll(points(seat), id: seat.id)
+        }
+        .frame(minHeight: 66)
+    }
+
+    private func points(_ seat: GroupMatchSeat) -> Double? {
+        match.dayCentipoints(seat, ordinal: ordinal).map { Double($0) / 100 }
     }
 }
 
 extension GroupMatchPresentation {
-    var whatItTakes: (target: String, points: String, chaser: String?)? {
+    var whatItTakes: (title: String, target: String, chaser: String?)? {
         guard liveDay != nil, !hasLeft(viewer), case let .chasing(_, gap, behind) = lead,
               let place = standingRows.first(where: { behind.contains($0.subject) })?.place
         else { return nil }
@@ -187,7 +163,11 @@ extension GroupMatchPresentation {
             let names = chasers.map { name(of: $0.0) }.formatted(.list(type: .and))
             return "\(names) \(chasers.count == 1 ? "is" : "are") \(Self.pointsText(first.1)) behind you."
         }
-        return ("Outscore \(names) by \(points) from here to take \(Self.placeText(place)).", points, chaser)
+        return (
+            "\(points) to take \(Self.placeText(place))",
+            "Outscore \(names) by \(points) from here to take \(Self.placeText(place)).",
+            chaser
+        )
     }
 }
 
@@ -202,8 +182,7 @@ struct GroupMatchLiveScreen<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                GroupMatchStatusRow(match: match)
+            VStack(alignment: .leading, spacing: 12) {
                 if let line = store.state.failureLine(
                     [.leave(match.id)], otherwise: "Couldn’t leave the match. Check your connection and try again."
                 ) {
@@ -212,9 +191,10 @@ struct GroupMatchLiveScreen<Content: View>: View {
                 content { day = $0 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 4)
             .padding(.bottom, 24)
         }
+        .pageEdge()
         .background(Theme.ground)
         .navigationTitle(match.format.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -226,7 +206,7 @@ struct GroupMatchLiveScreen<Content: View>: View {
                             Button {
                                 replayIntro()
                             } label: {
-                                Label("Replay intro", systemImage: "arrow.counterclockwise")
+                                Label("Replay Intro", systemImage: "arrow.counterclockwise")
                             }
                             .accessibilityIdentifier("competition.versus.replay")
                         }
@@ -268,6 +248,7 @@ struct GroupMatchLiveScreen<Content: View>: View {
 
 struct GroupMatchStatusRow: View {
     let match: GroupMatchPresentation
+    var showsFormat = false
 
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
@@ -278,71 +259,29 @@ struct GroupMatchStatusRow: View {
             match.lifecycle, schedule: match.schedule, opponentDisplayName: "", style: .card,
             locale: locale, timeZone: timeZone
         )
-        let isLive = match.liveDay != nil
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         layout {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if isLive {
-                    Circle().fill(Theme.ink).frame(width: 8, height: 8)
-                }
-                let lead = Text(isLive ? "Live" : status.title).foregroundStyle(Theme.ink)
-                let tail = Text(isLive ? " · \(status.title)" : "").foregroundStyle(Theme.secondary)
-                Text("\(lead)\(tail)")
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            DotText([showsFormat ? match.format.title : nil, match.metrics.shortText, status.title]
+                .compactMap { $0 }.joined(separator: " · "))
+                .fixedSize(horizontal: false, vertical: true)
+            if !isStacked { Spacer(minLength: 0) }
             if let timing = status.timing {
                 Text(timing)
-                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(isStacked ? .leading : .trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .themeLabel()
-        .textCase(.uppercase)
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(Theme.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(((isLive ? ["Live"] : []) + [status.line]).joined(separator: ", "))
+        .accessibilityLabel(
+            [match.liveDay == nil ? nil : "Live", match.metrics.shortText, status.line]
+                .compactMap { $0 }.joined(separator: ", ")
+        )
         .accessibilityIdentifier("competition.group.status")
-    }
-}
-
-struct GroupMatchLeadLine: View {
-    let match: GroupMatchPresentation
-
-    var body: some View {
-        if let day = match.configuration.leaveCutoffs[match.viewerSeatID] {
-            let points = GroupMatchPresentation.pointsText(match.projection.seatTotals[match.viewerSeatID] ?? 0)
-            let stays = match.format == .doubles ? "stays with your team" : "stays in"
-            GroupMatchHighlightedText(text: "You left on Day \(day). Your \(points) \(stays).", points: points)
-                .font(.title2.weight(.semibold))
-                .accessibilityIdentifier("competition.group.lead")
-        } else if let text = match.leadText {
-            let points: Int? = switch match.lead {
-            case let .chasing(_, gap, _): gap
-            case let .ahead(margin): margin
-            default: nil
-            }
-            GroupMatchHighlightedText(text: text, points: points.map(GroupMatchPresentation.pointsText))
-                .font(.title2.weight(.semibold))
-                .accessibilityIdentifier("competition.group.lead")
-        }
-    }
-}
-
-struct GroupMatchHighlightedText: View {
-    let text: String
-    let points: String?
-
-    var body: some View {
-        var attributed = AttributedString(text)
-        if let points, let range = attributed.range(of: points, options: .backwards) {
-            attributed[range].foregroundColor = Theme.you
-            attributed[range].inlinePresentationIntent = .stronglyEmphasized
-        }
-        return Text(attributed)
-            .foregroundStyle(Theme.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

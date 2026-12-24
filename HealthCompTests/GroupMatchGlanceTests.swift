@@ -32,7 +32,9 @@ final class GroupMatchGlanceTests: XCTestCase {
         let group = try XCTUnwrap(match.group)
         XCTAssertTrue(group.isDoubles)
         XCTAssertEqual(group.rows.map(\.name), ["You + Priya", "Sam + Leo"])
-        XCTAssertEqual(group.lead, "Your team up 247")
+        XCTAssertEqual(group.lead, "Your team leads by 247")
+        XCTAssertEqual(match.groupHeadline.title, "Your team leads")
+        XCTAssertEqual(match.groupHeadline.line, "By 247")
         XCTAssertNil(match.groupPlaceText)
         XCTAssertEqual(match.name, "Sam + Leo")
         XCTAssertEqual(match.userPoints, 3_162)
@@ -70,11 +72,11 @@ final class GroupMatchGlanceTests: XCTestCase {
         XCTAssertEqual(match.groupHeader(at: now, locale: locale), "Four-Way · Day 4")
         XCTAssertEqual(
             match.accessibilityLabel(at: now, redacted: false, locale: locale),
-            "Four-Way, Day 4 of 7. You're 2nd. 48 behind Sam."
+            "Four-Way, Day 4 of 7. You’re 2nd. 48 behind Sam."
         )
         XCTAssertEqual(
             match.accessibilityLabel(at: now, redacted: false, standings: true, locale: locale),
-            "Four-Way, Day 4 of 7. You're 2nd. 48 behind Sam. 1st, Sam, 1,712 points. "
+            "Four-Way, Day 4 of 7. You’re 2nd. 48 behind Sam. 1st, Sam, 1,712 points. "
                 + "2nd, You, 1,664 points. 3rd, Priya, 1,498 points. 4th, Leo, 1,203 points."
         )
         XCTAssertEqual(
@@ -83,9 +85,9 @@ final class GroupMatchGlanceTests: XCTestCase {
         XCTAssertEqual(match.accessibilityLabel(at: now, redacted: true, locale: locale), "HealthComp, Day 4.")
         XCTAssertEqual(match.rectangularLines(at: now, locale: locale).first, ["Four-Way · Day 4", "Four-Way"])
         XCTAssertEqual(match.rectangularLines(at: now, locale: locale).last, ["2nd · 48 behind Sam", "2nd"])
-        XCTAssertEqual(match.circular(at: now, locale: locale).value, "2ND")
-        XCTAssertEqual(match.inlineText(at: now, locale: locale), "2ND · Day 4 · Four-Way")
-        XCTAssertEqual(match.cornerLabel(at: now, locale: locale), "DAY 4 · FOUR-WAY")
+        XCTAssertEqual(match.circular(at: now, locale: locale).value, "2nd")
+        XCTAssertEqual(match.inlineText(at: now, locale: locale), "2nd · Day 4 · Four-Way")
+        XCTAssertEqual(match.cornerLabel(at: now, locale: locale), "Day 4 · Four-Way")
         XCTAssertNil(match.beltAccessibilityText)
         XCTAssertNil(match.beltCardText)
         XCTAssertTrue(ffa.suggestedPeople().isEmpty)
@@ -95,7 +97,7 @@ final class GroupMatchGlanceTests: XCTestCase {
         )
         XCTAssertEqual(
             doubles.accessibilityLabel(at: now, redacted: false, locale: locale),
-            "Doubles, Day 4 of 7. Your team 3,162 points. Sam + Leo 2,915 points. Your team up 247."
+            "Doubles, Day 4 of 7. Your team 3,162 points. Sam + Leo 2,915 points. Your team leads by 247."
         )
     }
 
@@ -105,10 +107,10 @@ final class GroupMatchGlanceTests: XCTestCase {
             fixture(.versusFFA), source: .remoteParticipants, locale: locale
         ))
         XCTAssertEqual(ffa.panels.map { $0.map(\.name) }, [["You"], ["Sam"], ["Priya"], ["Leo"]])
-        XCTAssertEqual(ffa.footer, "Day 1 is Thursday. Most points after seven days wins.")
+        XCTAssertEqual(ffa.footer, "Day 1 is Thursday. Most points wins.")
         XCTAssertEqual(
             ffa.announcement,
-            "Four-Way. You, Sam, Priya, and Leo. Day 1 is Thursday. Most points after seven days wins."
+            "Four-Way. You, Sam, Priya, and Leo. Day 1 is Thursday. Most points wins."
         )
 
         let doubles = try XCTUnwrap(groupMatchVersusIntroContent(
@@ -129,7 +131,7 @@ final class GroupMatchGlanceTests: XCTestCase {
             groupMatchVersusIntroContent(
                 fixture(.liveFFA), source: .remoteParticipants, locale: Locale(identifier: "en_US"), isReplay: true
             )?.footer,
-            "Day 4 of 7. Most points after seven days wins."
+            "Day 4 of 7. Most points wins."
         )
     }
 
@@ -142,6 +144,28 @@ final class GroupMatchGlanceTests: XCTestCase {
             GroupMatchLabSetup.inviteFFA, .lobbyHost, .liveDoubles, .liveFFA, .resultDoubles, .resultFFAWon,
             .lobbyWithdrew, .lobbyDeclined,
         ].map { fixture($0).id })
+    }
+
+    func testLastTwoWordsStayTogether() {
+        XCTAssertEqual("Sam challenged you".joiningLastWords, "Sam challenged\u{00A0}you")
+        XCTAssertEqual("Challenge Maya?".joiningLastWords, "Challenge Maya?")
+        XCTAssertEqual("You beat Former competitor".joiningLastWords, "You beat Former competitor")
+    }
+
+    func testHomeUsesTheDuelSectionsForGroupMatches() {
+        XCTAssertEqual(fixture(.inviteFFA).homeSection, .needsYou)
+        XCTAssertEqual(fixture(.liveFFA).homeSection, .live)
+        XCTAssertEqual(fixture(.resultFFAWon).homeSection, .results)
+        for setup in [GroupMatchLabSetup.lobbyHost, .versusFFA, .lobbyDeclined, .lobbyExpired] {
+            XCTAssertEqual(fixture(setup).homeSection, .upNext)
+        }
+    }
+
+    func testTheNextGroupMatchTakesTheStageOnlyWhenNothingIsLive() {
+        let next = fixture(.versusFFA), live = fixture(.liveFFA), waiting = fixture(.lobbyHost)
+        XCTAssertEqual(GroupMatchHomeCards.stages([waiting, next], hasLiveDuel: false).map(\.id), [next.id])
+        XCTAssertEqual(GroupMatchHomeCards.stages([waiting, next], hasLiveDuel: true), [])
+        XCTAssertEqual(GroupMatchHomeCards.stages([live, next], hasLiveDuel: false).map(\.id), [live.id])
     }
 
     @MainActor
