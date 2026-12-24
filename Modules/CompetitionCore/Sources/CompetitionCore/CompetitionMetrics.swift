@@ -30,10 +30,6 @@ public enum CompetitionMetric: String, CaseIterable, Codable, Hashable, Identifi
         self == .sleep ? 100 : 200
     }
 
-    public var maximumDailyCentipoints: Int {
-        self == .sleep ? 10_000 : 20_000
-    }
-
     public var isActivityRing: Bool {
         self != .sleep
     }
@@ -143,21 +139,6 @@ public struct CompetitionMetrics: OptionSet, Codable, Hashable, Sendable {
             return next.isEmpty ? nil : next
         }
         return union(bit)
-    }
-
-    public func scoreActivity(
-        movePercentage: Double,
-        exercisePercentage: Double,
-        standOrRollPercentage: Double,
-        perRingCap: Double? = 200
-    ) -> Double {
-        let raw = [movePercentage, exercisePercentage, standOrRollPercentage]
-        var sum = 0.0
-        for index in activeActivityIndices {
-            let value = max(0, raw[index])
-            sum += perRingCap.map { min($0, value) } ?? value
-        }
-        return min(activityDailyMaximum, sum)
     }
 
     public func scoreActivityCentipoints(ringCentipoints: [Int]) -> Int {

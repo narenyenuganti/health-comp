@@ -26,7 +26,7 @@ public struct RemoteAcceptedScoreRow: Codable, Equatable, Sendable {
     ) throws {
         guard (1...7).contains(ordinal) else { throw ValidationError.invalidOrdinal }
         guard scoringPolicyIdentity == RemoteScoringWireV1.policyIdentity else { throw ValidationError.invalidPolicy }
-        guard wireContentSHA256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil else { throw ValidationError.invalidDigest }
+        guard SHA256Digest.isHexDigest(wireContentSHA256) else { throw ValidationError.invalidDigest }
         guard clientRevision > 0 else { throw ValidationError.invalidRevision }
         guard serverSequence > 0 else { throw ValidationError.invalidServerSequence }
         if let acceptedCentiPoints {
@@ -137,7 +137,11 @@ public struct RemoteScoreLedger: Codable, Equatable, Sendable {
     }
 
     public var totalAcceptedCentiPoints: Int {
-        (1...7).compactMap { try? visibleEntry(forActiveDayOrdinal: $0)?.acceptedCentiPoints }.reduce(0, +)
+        var newest: [Int: RemoteAcceptedScoreRow] = [:]
+        for row in acceptedHistory where (newest[row.ordinal]?.clientRevision ?? .min) < row.clientRevision {
+            newest[row.ordinal] = row
+        }
+        return newest.values.reduce(0) { $0 + ($1.acceptedCentiPoints ?? 0) }
     }
 
     public func frozenWindow() throws -> [RemoteFinalizationDayV1] {

@@ -152,6 +152,7 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
     private let worker: CompetitionEventStoreIOWorker
     private let faultInjector: JSONCompetitionEventStoreFaultInjector
     private let fileProtection: JSONCompetitionEventStoreFileProtection
+    private var verifiedJournals: [CompetitionID: VerifiedCompetitionJournal] = [:]
 
     public init(rootDirectory: URL) {
         self.rootDirectory = rootDirectory.standardizedFileURL
@@ -208,7 +209,9 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
         let rootDirectory = rootDirectory
         let faultInjector = faultInjector
         let fileProtection = fileProtection
-        return try await worker.perform {
+        let known = verifiedJournals[id]
+        let (loaded, verified) = try await worker.perform {
+            () -> (LoadedCompetitionJournal?, VerifiedCompetitionJournal?) in
             let storage = CompetitionEventStoreSynchronousStorage(
                 rootDirectory: rootDirectory,
                 faultInjector: faultInjector,
@@ -217,23 +220,29 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
             return try storage.withExclusiveLock {
                 guard try !storage.isTombstoned(id) else {
                     try storage.cleanupDeletedIdentity(id)
-                    return nil
+                    return (nil, nil)
+                }
+                if let known, try storage.stamp(id) == known.stamp {
+                    return (known.loaded, known)
                 }
                 guard let resolved = try storage.resolve(id) else {
                     try storage.reapStaleTemporaryFiles(for: id)
-                    return nil
+                    return (nil, nil)
                 }
                 try storage.reapStaleTemporaryFiles(for: id)
                 do {
-                    return try LoadedCompetitionJournal(
+                    let loaded = try LoadedCompetitionJournal(
                         journal: resolved.stored.journal,
                         source: resolved.source
                     )
+                    return (loaded, try storage.verified(loaded, id: id))
                 } catch let error as CompetitionJournalError {
                     throw CompetitionEventStoreError.journal(error)
                 }
             }
         }
+        verifiedJournals[id] = verified
+        return loaded
     }
 
     public func create(
@@ -270,7 +279,7 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
                 )
                 let journal = try CompetitionJournal(genesis: genesis)
                 try storage.replacePrimary(
-                    with: try storage.validatedEncoding(of: journal),
+                    with: try storage.validatedEncoding(of: journal).data,
                     id: genesis.competitionID,
                     previousPrimary: nil
                 )
@@ -290,7 +299,9 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
         let rootDirectory = rootDirectory
         let faultInjector = faultInjector
         let fileProtection = fileProtection
-        return try await worker.perform {
+        let known = verifiedJournals[id]
+        let (result, verified) = try await worker.perform {
+            () -> (CompetitionJournalAppendResult, VerifiedCompetitionJournal?) in
             let storage = CompetitionEventStoreSynchronousStorage(
                 rootDirectory: rootDirectory,
                 faultInjector: faultInjector,
@@ -301,10 +312,9 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
                     try storage.cleanupDeletedIdentity(id)
                     throw CompetitionEventStoreError.identityWasDeleted
                 }
-                guard let resolved = try storage.resolve(id) else {
+                guard let stored = try storage.stored(id, known: known) else {
                     throw CompetitionEventStoreError.identityNotFound
                 }
-                let stored = resolved.stored
                 var journal = stored.journal
                 let result: CompetitionJournalAppendResult
                 do {
@@ -322,15 +332,18 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
                     throw CompetitionEventStoreError.journal(error)
                 }
                 try storage.reapStaleTemporaryFiles(for: id)
-                guard result.appendedCount > 0 else { return result }
+                guard result.appendedCount > 0 else { return (result, nil) }
+                let candidate = try storage.validatedEncoding(of: journal)
                 try storage.replacePrimary(
-                    with: try storage.validatedEncoding(of: journal),
+                    with: candidate.data,
                     id: id,
                     previousPrimary: stored.data
                 )
-                return result
+                return (result, try storage.verified(candidate.loaded, id: id))
             }
         }
+        if let verified { verifiedJournals[id] = verified }
+        return result
     }
 
     public func delete(
@@ -365,7 +378,25 @@ public actor JSONCompetitionEventStore: CompetitionEventStore {
                 try storage.cleanupDeletedIdentity(id)
             }
         }
+        verifiedJournals[id] = nil
     }
+}
+
+private struct CompetitionJournalStamp: Equatable, Sendable {
+    struct File: Equatable, Sendable {
+        let inode: UInt64
+        let size: Int64
+        let modifiedSeconds: Int
+        let modifiedNanoseconds: Int
+    }
+
+    let primary: File
+    let previous: File?
+}
+
+private struct VerifiedCompetitionJournal: Sendable {
+    let stamp: CompetitionJournalStamp
+    let loaded: LoadedCompetitionJournal
 }
 
 private actor CompetitionEventStoreIOWorker {
@@ -486,6 +517,50 @@ private struct CompetitionEventStoreSynchronousStorage {
             return nil
         }
         return CompetitionID(identity)
+    }
+
+    func stamp(_ id: CompetitionID) throws -> CompetitionJournalStamp? {
+        guard let primary = try fileStamp(primaryURL(id)) else { return nil }
+        return CompetitionJournalStamp(
+            primary: primary,
+            previous: try fileStamp(previousURL(id))
+        )
+    }
+
+    private func fileStamp(_ url: URL) throws -> CompetitionJournalStamp.File? {
+        var metadata = stat()
+        let result = url.path.withCString { Darwin.lstat($0, &metadata) }
+        guard result == 0 else {
+            if errno == ENOENT { return nil }
+            throw posixError("inspect journal")
+        }
+        return CompetitionJournalStamp.File(
+            inode: metadata.st_ino,
+            size: metadata.st_size,
+            modifiedSeconds: metadata.st_mtimespec.tv_sec,
+            modifiedNanoseconds: metadata.st_mtimespec.tv_nsec
+        )
+    }
+
+    func verified(
+        _ loaded: LoadedCompetitionJournal,
+        id: CompetitionID
+    ) throws -> VerifiedCompetitionJournal? {
+        guard loaded.source == .primary, let stamp = try stamp(id) else {
+            return nil
+        }
+        return VerifiedCompetitionJournal(stamp: stamp, loaded: loaded)
+    }
+
+    func stored(
+        _ id: CompetitionID,
+        known: VerifiedCompetitionJournal?
+    ) throws -> StoredJournal? {
+        if let known, try stamp(id) == known.stamp,
+           let data = try readCandidateData(at: primaryURL(id), role: .primary) {
+            return StoredJournal(data: data, journal: known.loaded.journal)
+        }
+        return try resolve(id)?.stored
     }
 
     func resolve(_ id: CompetitionID) throws -> ResolvedJournal? {
@@ -716,59 +791,49 @@ private struct CompetitionEventStoreSynchronousStorage {
     }
 
     func ids() throws -> [CompetitionID] {
-        let primarySuffix = ".journal.json"
-        let previousSuffix = ".journal.previous.json"
-        let tombstoneSuffix = ".deleted"
-        let candidateIDs = try fileManager.contentsOfDirectory(
-            at: rootDirectory,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-        .reduce(into: Set<CompetitionID>()) { ids, url in
-            let name = url.lastPathComponent
-            let suffix: String
-            if name.hasSuffix(previousSuffix) {
-                suffix = previousSuffix
-            } else if name.hasSuffix(primarySuffix) {
-                suffix = primarySuffix
-            } else if name.hasSuffix(tombstoneSuffix) {
-                suffix = tombstoneSuffix
-            } else if let id = temporaryIdentity(from: name) {
-                ids.insert(id)
-                return
-            } else {
-                return
+        var journaled = Set<CompetitionID>()
+        var tombstoned = Set<CompetitionID>()
+        var quarantined = Set<CompetitionID>()
+        var withTemporaries = Set<CompetitionID>()
+        for name in try fileManager.contentsOfDirectory(
+            atPath: rootDirectory.path
+        ) {
+            if let id = temporaryIdentity(from: name) {
+                withTemporaries.insert(id)
+            } else if let id = identity(from: name, before: ".journal.previous.json")
+                ?? identity(from: name, before: ".journal.json") {
+                journaled.insert(id)
+            } else if let id = identity(from: name, before: ".deleted") {
+                tombstoned.insert(id)
+            } else if let id = identity(from: name, before: ".corrupt.") {
+                quarantined.insert(id)
             }
-            let stem = String(name.dropLast(suffix.count))
-            guard let uuid = UUID(uuidString: stem) else { return }
-            ids.insert(CompetitionID(uuid))
         }
-        let sortedIDs = candidateIDs.sorted {
-            $0.rawValue.uuidString.lowercased()
-                < $1.rawValue.uuidString.lowercased()
+        for id in tombstoned.intersection(
+            journaled.union(quarantined).union(withTemporaries)
+        ) {
+            try cleanupDeletedIdentity(id)
         }
-        var resolvedIDs: [CompetitionID] = []
-        resolvedIDs.reserveCapacity(sortedIDs.count)
-        for id in sortedIDs {
-            if try isTombstoned(id) {
-                try cleanupDeletedIdentity(id)
-                continue
-            }
-            let resolved: ResolvedJournal?
+        for id in withTemporaries.subtracting(tombstoned) {
             do {
-                resolved = try resolve(id)
+                _ = try resolve(id)
             } catch {
-                resolvedIDs.append(id)
                 continue
             }
-            if resolved != nil {
-                try reapStaleTemporaryFiles(for: id)
-                resolvedIDs.append(id)
-            } else {
-                try reapStaleTemporaryFiles(for: id)
-            }
+            try reapStaleTemporaryFiles(for: id)
         }
-        return resolvedIDs
+        return journaled.subtracting(tombstoned).sorted {
+            $0.rawValue.uuidString < $1.rawValue.uuidString
+        }
+    }
+
+    private func identity(
+        from filename: String,
+        before marker: String
+    ) -> CompetitionID? {
+        guard let range = filename.range(of: marker) else { return nil }
+        return UUID(uuidString: String(filename[..<range.lowerBound]))
+            .map(CompetitionID.init)
     }
 
     func isTombstoned(_ id: CompetitionID) throws -> Bool {
@@ -843,7 +908,9 @@ private struct CompetitionEventStoreSynchronousStorage {
         try faultInjector.checkpoint(.cleanupDirectorySynced)
     }
 
-    func validatedEncoding(of journal: CompetitionJournal) throws -> Data {
+    func validatedEncoding(
+        of journal: CompetitionJournal
+    ) throws -> (data: Data, loaded: LoadedCompetitionJournal) {
         let data = faultInjector.encodedCandidate(
             from: try encoder().encode(journal)
         )
@@ -852,14 +919,14 @@ private struct CompetitionEventStoreSynchronousStorage {
                 CompetitionJournal.self,
                 from: data
             )
-            _ = try LoadedCompetitionJournal(
+            let loaded = try LoadedCompetitionJournal(
                 journal: decoded,
                 source: .primary
             )
             guard decoded == journal else {
                 throw JSONCompetitionEventStoreError.invalidEncodedCandidate
             }
-            return data
+            return (data, loaded)
         } catch let error as CompetitionJournalError {
             throw CompetitionEventStoreError.journal(error)
         } catch let error as JSONCompetitionEventStoreError {

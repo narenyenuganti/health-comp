@@ -9,8 +9,6 @@ public enum ScoreLedgerError: Error, Equatable, Sendable {
     case invalidDayOrdinal(Int)
     case missingAcceptedDayOrdinals(Set<Int>)
     case ledgerFrozen
-    case activityModeChanged
-    case incompatibleScoringPolicy
     case invalidLiveWindow
     case invalidFrozenWindow
     case invalidOpponentDayOrdinals(Set<Int>)

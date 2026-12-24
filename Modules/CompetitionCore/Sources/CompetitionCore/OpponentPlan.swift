@@ -35,7 +35,6 @@ public enum OpponentPlanError: Error, Equatable, Sendable {
     case invalidCheckpointSequence
     case invalidDaySet
     case invalidDifficultyPolicy(dayOrdinal: Int)
-    case invalidCommitment
     case invalidRevealDayOrdinal(Int)
     case invalidRevealProgress(Int)
     case invalidBaseline(Int?)
