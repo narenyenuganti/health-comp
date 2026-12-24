@@ -1674,6 +1674,55 @@ final class JSONCompetitionEventStoreTests: XCTestCase {
         )
     }
 
+    func testLoadReusesAVerifiedJournalOnlyWhileItsFilesAreUnchanged() async throws {
+        let root = makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = JSONCompetitionEventStore(rootDirectory: root)
+        let genesis = try makeGenesis()
+        let created = try await store.create(genesis)
+        let accepted = try await store.append(
+            [.lifecycle(try makeAcceptanceEvent(genesis: genesis))],
+            to: genesis.competitionID,
+            expectedCursor: created.cursor
+        )
+        let primary = primaryURL(root: root, id: genesis.competitionID)
+
+        XCTAssertEqual(chmod(primary.path, 0), 0)
+        let reused = try await store.load(genesis.competitionID)
+        XCTAssertEqual(reused?.journal.cursor, accepted.cursor)
+        do {
+            _ = try await JSONCompetitionEventStore(rootDirectory: root)
+                .load(genesis.competitionID)
+            XCTFail("A new store must read the file")
+        } catch {
+            XCTAssertEqual(
+                error as? JSONCompetitionEventStoreError,
+                .posix(operation: "read journal primary", code: EACCES)
+            )
+        }
+
+        XCTAssertEqual(chmod(primary.path, 0o600), 0)
+        try Data("not valid journal json".utf8).write(to: primary)
+        let recovered = try await store.load(genesis.competitionID)
+        XCTAssertEqual(recovered?.source, .recoveredPrevious)
+        XCTAssertEqual(recovered?.journal.cursor, created.cursor)
+    }
+
+    func testIDsListsJournalsWithoutReadingThem() async throws {
+        let root = makeTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = JSONCompetitionEventStore(rootDirectory: root)
+        let genesis = try makeGenesis()
+        _ = try await store.create(genesis)
+        XCTAssertEqual(
+            chmod(primaryURL(root: root, id: genesis.competitionID).path, 0), 0
+        )
+
+        let ids = try await JSONCompetitionEventStore(rootDirectory: root).ids()
+
+        XCTAssertEqual(ids, [genesis.competitionID])
+    }
+
     func testCreateThenLoadReplaysGenesisFromPrimary() async throws {
         let root = makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

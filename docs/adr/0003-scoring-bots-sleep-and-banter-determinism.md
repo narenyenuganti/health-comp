@@ -15,9 +15,9 @@ Scoring, bot weeks, sleep points, and match banter must remain deterministic acr
 - `RemoteScoringWireV1.swift`: `quantizePercent` is the trusted client wire conversion and intentionally does not share local Apple/simulator calculator semantics. `unavailableReasons` is the single closed set shared across Core and app checks, matching the server's `submit_score_revision`.
 - `ActivityScore.swift`: Unrepresentable ring percentages saturate numerically during division to prevent finite overflow without imposing an Apple per-ring cap (an overflow-sized ring already guarantees the 600-point daily cap).
 
-### 2. Pinned PRNG (`SplitMix64`) and Pure-Swift `SHA256Digest`
+### 2. Pinned PRNG (`SplitMix64`) and `SHA256Digest`
 - `SeededRandomNumberGenerator.swift`: `SplitMix64` (state initialized directly to `seed` without pre-mixing) and its rejection-sampling `next(upperBound:)` are pinned in-module rather than delegating to Swift's standard library so opponent generator v1–v4 replays never drift across toolchains.
-- `SHA256Digest` is a pure-Swift SHA-256 implementation for deterministic integrity commitments (detecting accidental or untrusted local file tampering); it is not a MAC and does not establish provenance.
+- `SHA256Digest` formats CryptoKit's SHA-256 for deterministic integrity commitments (detecting accidental or untrusted local file tampering); it is not a MAC and does not establish provenance. SHA-256 is a fixed standard, so unlike the PRNG it needs no in-module implementation; the golden tests pin the digests.
 
 ### 3. Deterministic Bot Weeks (`BotWeek`) and `OpponentPlan` Versions
 - `BotModes.swift`:

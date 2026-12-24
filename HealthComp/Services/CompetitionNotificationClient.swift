@@ -454,13 +454,6 @@ extension CompetitionNotificationClient: TestDependencyKey {
     static let testValue = CompetitionNotificationClient()
 }
 
-extension DependencyValues {
-    var competitionNotificationClient: CompetitionNotificationClient {
-        get { self[CompetitionNotificationClient.self] }
-        set { self[CompetitionNotificationClient.self] = newValue }
-    }
-}
-
 extension CompetitionNotificationClient: DependencyKey {
     static let liveValue = CompetitionNotificationClient(
         requestAuthorization: {

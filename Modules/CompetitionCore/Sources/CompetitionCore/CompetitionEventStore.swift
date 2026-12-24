@@ -854,9 +854,7 @@ public struct CompetitionJournalEnvelope: Codable, Equatable, Sendable {
         _ digest: String,
         field: String
     ) throws {
-        guard digest.count == 64,
-              digest.allSatisfy({ "0123456789abcdef".contains($0) })
-        else {
+        guard SHA256Digest.isHexDigest(digest) else {
             throw CompetitionJournalError.malformedDigest(field: field)
         }
     }
@@ -1352,7 +1350,7 @@ public enum CompetitionReplayer {
         var result: [CompetitionDomainEvent] = []
         result.reserveCapacity(journal.envelopes.count)
         var priorDigest = journal.genesisDigest
-        var seenIDs = Set<String>()
+        var indexByID: [String: Int] = [:]
         var priorCommitRevision: UInt64 = 0
         var priorPayloadVersion: UInt32 = 0
 
@@ -1380,7 +1378,7 @@ public enum CompetitionReplayer {
                     sequence: envelope.sequence
                 )
             }
-            guard seenIDs.insert(envelope.semanticEventID).inserted else {
+            guard indexByID.updateValue(offset, forKey: envelope.semanticEventID) == nil else {
                 throw CompetitionJournalError.duplicatePersistedSemanticEventID(
                     eventID: envelope.semanticEventID
                 )
@@ -1461,7 +1459,7 @@ public enum CompetitionReplayer {
                 )
             }
             if case let .synchronizationReceiptRecorded(receipt) = event {
-                let acknowledged = result.first { $0.semanticEventID == receipt.acknowledgedEventID }
+                let acknowledged = indexByID[receipt.acknowledgedEventID].flatMap { $0 < offset ? result[$0] : nil }
                 let kindAndSequenceMatch: Bool
                 switch (receipt.kind, acknowledged) {
                 case let (.scoreRevision, .some(.remoteScoreRevisionRecorded(revision))):
