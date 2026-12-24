@@ -97,11 +97,20 @@ enum SupabaseAuthenticationClient {
         browserSignIn: (@MainActor @Sendable () async throws -> AuthenticationSession)? = nil,
         finishRetirement: (@Sendable () async throws -> Void)? = nil,
         signOutCurrentSession: (@Sendable () async throws -> Void)? = nil,
+        savedProfiles: SavedProfileStorage? = nil,
         nonce: @escaping @Sendable () throws -> AppleSignInNonce = {
             try AppleSignInNonce.generate()
         },
         now: @escaping @Sendable () -> Date = { Date.now }
     ) -> AuthenticationClient {
+        let saved: @Sendable (AuthenticatedProfile) async -> AuthenticatedProfile = { profile in
+            if let savedProfiles,
+               let userID = try? await operations.currentSession()?.userID,
+               !Task.isCancelled {
+                savedProfiles.save(SavedProfile(userID: userID, profile: profile))
+            }
+            return profile
+        }
         var client = AuthenticationClient(
             restoreSession: {
                 let current: SupabaseAuthenticationSession?
@@ -152,14 +161,14 @@ enum SupabaseAuthenticationClient {
             },
             bootstrapProfile: { displayName in
                 do {
-                    return try await operations.bootstrapProfile(displayName)
+                    return await saved(try await operations.bootstrapProfile(displayName))
                 } catch {
                     throw classifyBootstrapFailure(error)
                 }
             },
             updateProfile: { displayName in
                 do {
-                    return try await operations.updateProfile(displayName)
+                    return await saved(try await operations.updateProfile(displayName))
                 } catch {
                     throw classifyBootstrapFailure(error)
                 }
@@ -273,6 +282,19 @@ enum SupabaseAuthenticationClient {
         client.bootstrapProfile = { displayName in
             try await gate.run { try await bootstrapProfile(displayName) }
         }
+        client.savedProfile = {
+            guard let saved = savedProfiles?.load(),
+                  let userID = try? await operations.currentSession()?.userID,
+                  userID == saved.userID
+            else { return nil }
+            return saved.profile
+        }
+        client.confirmProfile = {
+            guard try await restoreSession() != nil else {
+                throw AuthenticationClientFailure.terminalSession
+            }
+            return try await bootstrapProfile(nil)
+        }
         let updateProfile = client.updateProfile
         client.updateProfile = { displayName in
             try await gate.run { try await updateProfile(displayName) }
@@ -385,7 +407,8 @@ enum SupabaseAuthenticationClient {
                 let owner = try provider.authenticationLifetime()
                 let accessToken = try await owner.confirmableAccessToken()
                 try await owner.confirmLocalSignOut(accessToken)
-            }
+            },
+            savedProfiles: .live
         )
     }
 

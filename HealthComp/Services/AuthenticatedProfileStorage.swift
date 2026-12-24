@@ -233,6 +233,7 @@ private actor AuthenticatedProfileStorageCoordinator {
         UserDefaults.standard.removeObject(forKey: CompetitionReactionsSeen.storageKey)
         UserDefaults.standard.removeObject(forKey: CompetitionMotionSeen.storageKey)
         UserDefaults.standard.removeObject(forKey: CompetitionDismissedChallenges.storageKey)
+        UserDefaults.standard.removeObject(forKey: SavedProfile.storageKey)
         let profilesRoot = try prepareProfilesRoot()
         let root = profilesRoot.appendingPathComponent(
             profileID.uuidString.lowercased(),

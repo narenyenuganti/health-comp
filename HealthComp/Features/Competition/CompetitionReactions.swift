@@ -24,7 +24,7 @@ enum CompetitionReactionKind: String, CaseIterable, Sendable {
     }
 }
 
-enum CompetitionReactionTarget: Hashable, Sendable {
+enum CompetitionReactionTarget: Codable, Hashable, Sendable {
     case day(Int)
     case result
 

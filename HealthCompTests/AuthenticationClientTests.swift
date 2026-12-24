@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 import XCTest
 @testable import HealthComp
@@ -288,6 +289,104 @@ final class AuthenticationClientTests: XCTestCase {
             operations,
             ["bootstrap:nil", "bootstrap:Taylor"]
         )
+    }
+
+    @MainActor
+    func testSavedProfileOpensOnlyForTheSessionThatSavedIt() async throws {
+        let owner = SupabaseAuthenticationSession(
+            userID: UUID(uuidString: "91000000-0000-4000-8000-000000000001")!,
+            expiresAt: Date(timeIntervalSince1970: 200)
+        )
+        let other = SupabaseAuthenticationSession(
+            userID: UUID(uuidString: "91000000-0000-4000-8000-000000000002")!,
+            expiresAt: Date(timeIntervalSince1970: 200)
+        )
+        let saved = LockIsolated<SavedProfile?>(nil)
+        func client(
+            _ session: SupabaseAuthenticationSession?,
+            recorder: AuthenticationOperationRecorder = AuthenticationOperationRecorder()
+        ) -> AuthenticationClient {
+            SupabaseAuthenticationClient.make(
+                operations: .test(recorder: recorder, currentSession: session),
+                appleAuthorization: .unimplemented,
+                savedProfiles: SavedProfileStorage(
+                    load: { saved.value },
+                    save: { profile in saved.setValue(profile) }
+                ),
+                now: { Date(timeIntervalSince1970: 100) }
+            )
+        }
+
+        let first = await client(owner).savedProfile()
+        XCTAssertNil(first)
+
+        let profile = try await client(owner).bootstrapProfile(nil)
+        XCTAssertEqual(saved.value, SavedProfile(userID: owner.userID, profile: profile))
+        let restored = await client(owner).savedProfile()
+        XCTAssertEqual(restored, profile)
+        let forAnotherUser = await client(other).savedProfile()
+        XCTAssertNil(forAnotherUser)
+        let withoutSession = await client(nil).savedProfile()
+        XCTAssertNil(withoutSession)
+
+        let renamed = try await client(owner).updateProfile("Taylor")
+        let restoredName = await client(owner).savedProfile()
+        XCTAssertEqual(restoredName, renamed)
+
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await client(owner).confirmProfile()
+        }
+        _ = try await task.value
+        XCTAssertEqual(saved.value?.profile, renamed, "A cancelled check must not save again")
+    }
+
+    @MainActor
+    func testConfirmingAProfileRefreshesFirstAndDoesNotBlockSignOut() async throws {
+        let recorder = AuthenticationOperationRecorder()
+        let expired = SupabaseAuthenticationSession(
+            userID: UUID(uuidString: "91000000-0000-4000-8000-000000000001")!,
+            expiresAt: Date(timeIntervalSince1970: 99)
+        )
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        var operations = SupabaseAuthenticationOperations.test(
+            recorder: recorder,
+            currentSession: expired
+        )
+        let bootstrap = operations.bootstrapProfile
+        operations.bootstrapProfile = { name in
+            let profile = try await bootstrap(name)
+            for await _ in gate { break }
+            return profile
+        }
+        let client = SupabaseAuthenticationClient.make(
+            operations: operations,
+            appleAuthorization: .unimplemented,
+            now: { Date(timeIntervalSince1970: 100) }
+        )
+
+        let check = Task { try await client.confirmProfile() }
+        for _ in 0..<200 {
+            if await recorder.operations.contains("bootstrap:nil") { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await client.signOut()
+        open.yield()
+        _ = try await check.value
+
+        let recorded = await recorder.operations
+        XCTAssertEqual(Array(recorded.prefix(3)), ["currentSession", "refreshSession", "bootstrap:nil"])
+
+        let signedOut = SupabaseAuthenticationClient.make(
+            operations: .test(recorder: recorder, currentSession: nil),
+            appleAuthorization: .unimplemented
+        )
+        do {
+            _ = try await signedOut.confirmProfile()
+            XCTFail("A missing session must end the check")
+        } catch {
+            XCTAssertEqual(error as? AuthenticationClientFailure, .terminalSession)
+        }
     }
 
     @MainActor

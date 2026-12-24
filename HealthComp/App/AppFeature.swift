@@ -55,6 +55,7 @@ struct AppFeature {
         var pendingChallengeSequence: UInt64?
         var newAccountClaimLinksThrough: UInt64?
         var isNewAccount = false
+        var needsProfileCheck = false
 
         var hasPendingChallenge: Bool { pendingChallengeSequence != nil }
 
@@ -160,6 +161,8 @@ struct AppFeature {
         case task
         case stop
         case restoreSessionResponse(epoch: UInt64, SessionResponse)
+        case savedProfileRestored(epoch: UInt64, AuthenticatedProfile)
+        case profileCheckResponse(epoch: UInt64, ProfileResponse)
         case signInResponse(epoch: UInt64, SignInResponse)
         case bootstrapProfileResponse(epoch: UInt64, ProfileResponse)
         case updateProfileResponse(epoch: UInt64, ProfileResponse)
@@ -202,6 +205,7 @@ struct AppFeature {
     private enum CancelID {
         case authenticationEvents
         case authenticationOperation
+        case profileCheck
         case accountDeletion
         case teardown
         case routes
@@ -254,6 +258,7 @@ struct AppFeature {
                 return .merge(
                     .cancel(id: CancelID.authenticationEvents),
                     .cancel(id: CancelID.authenticationOperation),
+                    .cancel(id: CancelID.profileCheck),
                     .cancel(id: CancelID.teardown),
                     .cancel(id: CancelID.routes),
                     shouldStopRuntime
@@ -264,6 +269,42 @@ struct AppFeature {
                         }
                         : .none
                 )
+
+            case let .savedProfileRestored(epoch, profile):
+                guard epoch == state.authEpoch else { return .none }
+                state.profile = profile
+                state.profileStoragePaths = nil
+                state.needsProfileCheck = true
+                return mountProfileStorage(profile, epoch: epoch)
+
+            case .mainTab(.scenePhaseChanged(.active)):
+                guard state.phase == .authenticated, state.needsProfileCheck else {
+                    return .none
+                }
+                return checkProfile(epoch: state.authEpoch)
+
+            case let .profileCheckResponse(epoch, response):
+                guard epoch == state.authEpoch,
+                      state.phase == .authenticated,
+                      let profile = state.profile
+                else {
+                    return .none
+                }
+                switch response {
+                case let .success(confirmed) where confirmed.id == profile.id:
+                    state.needsProfileCheck = false
+                    guard confirmed != profile else { return .none }
+                    return .send(.updateProfileResponse(epoch: epoch, response))
+
+                case .success, .failure(.terminalSession), .failure(.sessionExpired),
+                     .failure(.displayNameRequired):
+                    return .send(
+                        .updateProfileResponse(epoch: epoch, .failure(.terminalSession))
+                    )
+
+                case .failure:
+                    return .none
+                }
 
             case let .restoreSessionResponse(epoch, response):
                 guard epoch == state.authEpoch else { return .none }
@@ -331,6 +372,7 @@ struct AppFeature {
                 case let .success(profile):
                     state.profile = profile
                     state.profileStoragePaths = nil
+                    state.needsProfileCheck = false
                     return mountProfileStorage(profile, epoch: epoch)
 
                 case .failure(.displayNameRequired):
@@ -387,6 +429,7 @@ struct AppFeature {
                     state.mainTab = mainTab
                     state.pendingChallengeSequence = nil
                     state.newAccountClaimLinksThrough = nil
+                    return state.needsProfileCheck ? checkProfile(epoch: epoch) : .none
                 case .failure(.profileTransitionRequiresCleanup):
                     let isUnmounted = state.profileStoragePaths == nil && state.mainTab == nil
                     becomeLaunchFailure(state: &state)
@@ -529,8 +572,10 @@ struct AppFeature {
                 switch response {
                 case let .success(profile) where profile.id == currentProfile.id:
                     state.profile = profile
+                    state.needsProfileCheck = false
                     state.mainTab?.competition.ownProfile = profile
                     return .merge(
+                        .cancel(id: CancelID.profileCheck),
                         .send(
                             .account(
                                 .profileUpdateFinished(profile.displayName)
@@ -775,6 +820,10 @@ struct AppFeature {
 
     private func restoreSession(epoch: UInt64) -> Effect<Action> {
         .run { send in
+            if let profile = await authenticationClient.savedProfile() {
+                await send(.savedProfileRestored(epoch: epoch, profile))
+                return
+            }
             do {
                 await send(
                     .restoreSessionResponse(
@@ -795,6 +844,27 @@ struct AppFeature {
             id: CancelID.authenticationOperation,
             cancelInFlight: true
         )
+    }
+
+    private func checkProfile(epoch: UInt64) -> Effect<Action> {
+        .run { send in
+            do {
+                await send(
+                    .profileCheckResponse(
+                        epoch: epoch,
+                        .success(try await authenticationClient.confirmProfile())
+                    )
+                )
+            } catch {
+                await send(
+                    .profileCheckResponse(
+                        epoch: epoch,
+                        .failure(authenticationFailure(from: error))
+                    )
+                )
+            }
+        }
+        .cancellable(id: CancelID.profileCheck, cancelInFlight: true)
     }
 
     private func signInWithApple(epoch: UInt64, inBrowser: Bool = false) -> Effect<Action> {
@@ -1017,6 +1087,7 @@ struct AppFeature {
     ) -> Effect<Action> {
         .concatenate(
             .cancel(id: CancelID.authenticationOperation),
+            .cancel(id: CancelID.profileCheck),
             .run { send in
                 switch pendingTeardown.stage {
                 case .prepareRuntime:
@@ -1053,6 +1124,7 @@ struct AppFeature {
                             UserDefaults.standard.removeObject(forKey: CompetitionReactionsSeen.storageKey)
                             UserDefaults.standard.removeObject(forKey: CompetitionMotionSeen.storageKey)
                             UserDefaults.standard.removeObject(forKey: CompetitionDismissedChallenges.storageKey)
+                            UserDefaults.standard.removeObject(forKey: SavedProfile.storageKey)
                             if let profileID = pendingTeardown.profileID {
                                 try await authenticatedProfileStorage.teardown(
                                     profileID
@@ -1213,6 +1285,7 @@ struct AppFeature {
         state.mainTab = nil
         state.newAccountClaimLinksThrough = nil
         state.isNewAccount = false
+        state.needsProfileCheck = false
         state.account = AccountFeature.State(mode: .signedOut)
         state.account.isBrowserSignInAvailable = authenticationClient.signInWithAppleInBrowser != nil
         state.account.isBrowserDeletionAvailable = authenticationClient.deleteAccountInBrowser != nil

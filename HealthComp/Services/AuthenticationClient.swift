@@ -27,6 +27,29 @@ struct AuthenticatedProfile: Codable, Equatable, Sendable {
     }
 }
 
+struct SavedProfile: Codable, Equatable, Sendable {
+    static let storageKey = "healthcomp.savedProfile"
+
+    let userID: UUID
+    let profile: AuthenticatedProfile
+}
+
+struct SavedProfileStorage: Sendable {
+    var load: @Sendable () -> SavedProfile?
+    var save: @Sendable (SavedProfile) -> Void
+
+    static let live = Self(
+        load: {
+            UserDefaults.standard.data(forKey: SavedProfile.storageKey)
+                .flatMap { try? JSONDecoder().decode(SavedProfile.self, from: $0) }
+        },
+        save: { saved in
+            guard let data = try? JSONEncoder().encode(saved) else { return }
+            UserDefaults.standard.set(data, forKey: SavedProfile.storageKey)
+        }
+    )
+}
+
 struct AccountDeletionRequest: Codable, Equatable, Sendable {
     let authorizationCode: String
     let nonce: String
@@ -90,6 +113,10 @@ enum AuthenticationClientFailure: Error, Equatable, Sendable {
 }
 
 struct AuthenticationClient: Sendable {
+    var savedProfile: @Sendable () async -> AuthenticatedProfile? = { nil }
+    var confirmProfile: @Sendable () async throws -> AuthenticatedProfile = {
+        throw AuthenticationClientFailure.operationFailed
+    }
     var restoreSession: @Sendable () async throws -> AuthenticationSession?
     var signInWithApple: @MainActor @Sendable () async throws -> AuthenticationSession
     var signInWithAppleInBrowser: (@MainActor @Sendable () async throws -> AuthenticationSession)? = nil
