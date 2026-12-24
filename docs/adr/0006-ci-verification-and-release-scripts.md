@@ -41,8 +41,16 @@ The repository relies on lightweight shell, Python, SQL, and standalone Swift ve
 ### 8. UI Test Selection (`scripts/select-ui-tests.py`, `scripts/ui-tests.txt`)
 - Every UI test appears once in `scripts/ui-tests.txt` with the first run that includes it: `pr`, `nightly`, or `weekly`. Each run includes the smaller ones, and `weekly` executes all of them.
 - Backend CI rejects a UI test that is missing from the list, a listed name that no longer exists, and duplicates. `xcodebuild -only-testing` ignores unknown names without a warning, so a renamed test would otherwise leave CI unnoticed.
-- The seconds column balances `--shard` parts. It is a hint from an earlier CI run and does not need to be exact.
+- The seconds column balances `--shard` parts. It is a hint from an earlier CI run and does not need to be exact. The first part also runs the unit tests, so it gets fewer UI tests.
 
 ### 9. Jobs That Never Reach a macOS Runner (`.github/workflows/rerun-lost-jobs.yml`)
 - GitHub cancels a job that waits 15 minutes without a runner and reports the run as failed. The workflow reruns those jobs up to three times, 25 minutes apart, and leaves a run alone as soon as any job really failed.
 - `workflow_run` workflows take effect only from the default branch.
+
+### 10. Reused Builds on Pull Requests (`.github/workflows/ci.yml`, `scripts/source-times.py`)
+- Runs on `main` build from scratch and save the result. Pull requests restore the newest saved result. A manual run of a branch never restores one, so use it when a pull request build looks wrong.
+- The Debug tests restore the whole DerivedData folder of Xcode 16.4. The build system compares file times, and a checkout gives every file a new one. `source-times.py` gives a file its old time back only when its SHA-256 is the same as in the saved build, so each edited file compiles again.
+- The key of a saved Debug build contains the runner image version, `Package.resolved` and `CI.xcconfig`. The compiler and the SDK belong to the image, and their file times change with it.
+- `IgnoreFileSystemDeviceInodeChanges` is necessary, because restored files have new inode numbers.
+- The Release build uses the compilation cache of Xcode 26, which finds a result by the content of its inputs. File times do not matter there.
+- The core job runs on Xcode 26.6, the version that builds releases. The tests stay on Xcode 16.4 and iOS 18.5. Each pull request thus compiles with both versions.

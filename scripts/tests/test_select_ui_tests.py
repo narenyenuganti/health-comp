@@ -28,12 +28,13 @@ class SelectUITests(unittest.TestCase):
         self.assertEqual(len(ui.select(entries, "nightly")), 3)
         self.assertEqual(len(ui.select(entries, "weekly")), 4)
 
-    def test_shards_cover_every_test_once_and_balance_time(self):
+    def test_shards_cover_every_test_once_and_balance_time_with_the_unit_tests(self):
         entries = ui.parse(LIST)
         first, second = (ui.select(entries, "weekly", shard, 2) for shard in (1, 2))
         self.assertEqual(sorted(first + second), ui.select(entries, "weekly"))
         seconds = {entry.name: entry.seconds for entry in entries}
-        self.assertEqual([sum(map(seconds.get, part)) for part in (first, second)], [70, 70])
+        self.assertEqual(ui.UNIT_TEST_SECONDS + sum(map(seconds.get, first)), 120)
+        self.assertEqual(sum(map(seconds.get, second)), 110)
 
     def test_reports_duplicates_unknown_names_and_unlisted_tests(self):
         entries = ui.parse("pr 1 A/testOne\nnightly 1 A/testOne\npr 1 A/testGone\n")
