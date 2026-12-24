@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-21
-- **Scope:** `scripts/`
+- **Scope:** `scripts/`, `.github/workflows/`
 
 ## Context
 
@@ -23,6 +23,7 @@ The repository relies on lightweight shell, Python, SQL, and standalone Swift ve
 
 ### 4. Secret Scanner PEM Boundaries (`scripts/verify-no-secrets.sh`)
 - Matches complete PEM header lines (including CRLF and indented YAML block scalars) and JSON/env-escaped `\n` PEM strings, avoiding false positives on source code that merely references a PEM-validation regex.
+- Reads each tracked file once against all patterns together, and tests single patterns only on the lines that matched, because a process per file and pattern made it the slowest static check.
 
 ### 5. Static Site & Cloudflare Pages Smoke Test (`scripts/verify-website.sh`)
 - Verifies that unknown paths return HTTP `404` (`web/404.html` is required because Cloudflare Pages otherwise serves `index.html` with `200` for every unknown path), invite/challenge routes return `200` with private-link headers, and `/api/waitlist` rejects invalid email addresses with `400` before calling Resend.
@@ -36,3 +37,12 @@ The repository relies on lightweight shell, Python, SQL, and standalone Swift ve
 ### 7. Staging Adversarial Rollback Script (`scripts/staging-adversarial-rollback.sql`)
 - Runs only against an approved staging database as a privileged session using fixed synthetic identities, fail-closed assertions, and a single mutating transaction ending in `ROLLBACK` before switching to read-only mode for residue verification and a privacy-safe receipt (no identifiers, tokens, digests, or health data).
 - Uses an internal `ZX001` savepoint exception to discard fresh RPC rows prior to fixed-fixture isolation checks, uses `pg_catalog.statement_timestamp()` to test exact expiry equality boundaries without sleeps, and temporarily shifts `start_day` within the rolled-back transaction to test post-week replay.
+
+### 8. UI Test Selection (`scripts/select-ui-tests.py`, `scripts/ui-tests.txt`)
+- Every UI test appears once in `scripts/ui-tests.txt` with the first run that includes it: `pr`, `nightly`, or `weekly`. Each run includes the smaller ones, and `weekly` executes all of them.
+- Backend CI rejects a UI test that is missing from the list, a listed name that no longer exists, and duplicates. `xcodebuild -only-testing` ignores unknown names without a warning, so a renamed test would otherwise leave CI unnoticed.
+- The seconds column balances `--shard` parts. It is a hint from an earlier CI run and does not need to be exact.
+
+### 9. Jobs That Never Reach a macOS Runner (`.github/workflows/rerun-lost-jobs.yml`)
+- GitHub cancels a job that waits 15 minutes without a runner and reports the run as failed. The workflow reruns those jobs up to three times, 25 minutes apart, and leaves a run alone as soon as any job really failed.
+- `workflow_run` workflows take effect only from the default branch.

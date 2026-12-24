@@ -44,6 +44,8 @@ jobs:
           python3 -B -m unittest scripts.tests.test_verify_support_email
           python3 -B -m unittest scripts.tests.test_verify_no_comments
           python3 scripts/verify-no-comments.py
+          python3 -B -m unittest scripts.tests.test_select_ui_tests
+          python3 scripts/select-ui-tests.py check
           for script in scripts/*.sh; do bash -n "$script"; done
           sh scripts/test-staging-adversarial-sql.sh
           bash scripts/verify-no-secrets.sh
@@ -104,17 +106,9 @@ jobs:
           set -euo pipefail
           schema_diff="$(mktemp "$RUNNER_TEMP/healthcomp-schema-diff.XXXXXX")"
 
-          cleanup() {
-            supabase stop --no-backup >/dev/null 2>&1 || true
-            rm -f -- "$schema_diff"
-          }
-          trap cleanup EXIT
-          trap 'exit 130' INT
-          trap 'exit 143' TERM
-          trap 'exit 129' HUP
-
-          supabase start
-          supabase db reset
+          # Starting on a new runner applies every migration and the seed.
+          # The runner is discarded afterwards, so nothing is stopped.
+          supabase start -x studio,imgproxy,logflare,vector,mailpit
           supabase test db
 
           database_containers="$(

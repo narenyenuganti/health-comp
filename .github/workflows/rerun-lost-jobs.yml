@@ -1,0 +1,35 @@
+name: Rerun jobs that got no runner
+
+on:
+  workflow_run:
+    workflows: ["iOS CI"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: Rerun lost jobs
+    # GitHub cancels a job that waits 15 minutes without reaching a macOS
+    # runner, and the run fails without testing anything.
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+
+    steps:
+      - name: Rerun only when no test failed
+        run: |
+          set -euo pipefail
+          jobs="$(gh api "$RUN/attempts/$ATTEMPT/jobs?per_page=50" --jq '.jobs')"
+          lost="$(jq '[.[] | select(.conclusion == "cancelled" and (.runner_name // "") == "")] | length' <<<"$jobs")"
+          failed="$(jq '[.[] | select(.conclusion == "failure")] | length' <<<"$jobs")"
+          echo "Lost jobs: $lost, failed jobs: $failed"
+          if [[ "$lost" -gt 0 && "$failed" -eq 0 ]]; then
+            sleep 1500
+            gh api --method POST "$RUN/rerun-failed-jobs"
+          fi

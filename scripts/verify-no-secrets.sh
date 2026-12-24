@@ -55,66 +55,76 @@ normalized_staged_blob() {
     sed $'1s/^\xEF\xBB\xBF//;1s/^\xFF\xFE//;1s/^\xFE\xFF//'
 }
 
-scan_pattern() {
-  local label="$1"
-  local pattern="$2"
-  local tracked_path
-
-  while IFS= read -r -d '' tracked_path; do
-    if normalized_staged_blob "$tracked_path" |
-      grep -aE -- "$pattern" >/dev/null; then
-      report_finding "$label" "$tracked_path"
-    fi
-  done < <(git ls-files -z)
+secret_labels=()
+secret_patterns=()
+secret() {
+  secret_labels+=("$1")
+  secret_patterns+=("$2")
 }
 
-scan_pattern private-key \
+secret private-key \
   '^[[:space:]]*-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----[[:space:]]*$'
-scan_pattern private-key \
+secret private-key \
   '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----\\n[A-Za-z0-9+/]'
-scan_pattern aws-access-key '(AKIA|ASIA)[0-9A-Z]{16}'
-scan_pattern github-token \
+secret aws-access-key '(AKIA|ASIA)[0-9A-Z]{16}'
+secret github-token \
   '(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})'
-scan_pattern supabase-access-token 'sbp_[A-Za-z0-9]{20,}'
-scan_pattern supabase-secret 'sb_secret_[A-Za-z0-9_-]{20,}'
-scan_pattern resend-key '(^|[^A-Za-z0-9_])re_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{16,}'
-scan_pattern stripe-secret 'sk_(live|test)_[A-Za-z0-9]{20,}'
-scan_pattern literal-jwt \
+secret supabase-access-token 'sbp_[A-Za-z0-9]{20,}'
+secret supabase-secret 'sb_secret_[A-Za-z0-9_-]{20,}'
+secret resend-key '(^|[^A-Za-z0-9_])re_[A-Za-z0-9]{6,12}_[A-Za-z0-9]{16,}'
+secret stripe-secret 'sk_(live|test)_[A-Za-z0-9]{20,}'
+secret literal-jwt \
   'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
-scan_pattern database-password-assignment \
+secret database-password-assignment \
   '^[[:space:]]*(export[[:space:]]+)?(SUPABASE_DB_PASSWORD|PGPASSWORD)[[:space:]]*=[[:space:]]*[^[:space:]#]'
-scan_pattern database-password-uri \
+secret database-password-uri \
   'postgres(ql)?://[^[:space:]]*[?&]password=[^[:space:]&#]+'
 
-while IFS= read -r -d '' database_path; do
-  unsafe_database_uri=0
+database_uri_pattern='postgres(ql)?://[^[:space:]:]+:[^[:space:]@]+@[^[:space:]]+'
+any_pattern="$database_uri_pattern"
+for pattern in "${secret_patterns[@]}"; do
+  any_pattern+="|$pattern"
+done
+
+scan_database_uris() {
+  local tracked_path="$1"
+  local lines="$2"
+  local database_uri
+
   while IFS= read -r database_uri; do
     case "$database_uri" in
-      postgres://*:*@127.0.0.1:*/* | \
+      "" | \
+        postgres://*:*@127.0.0.1:*/* | \
         postgres://*:*@localhost:*/* | \
         postgresql://*:*@127.0.0.1:*/* | \
         postgresql://*:*@localhost:*/*)
         ;;
       *)
-        unsafe_database_uri=1
+        report_finding database-password-uri "$tracked_path"
+        return
         ;;
     esac
-  done < <(
-    normalized_staged_blob "$database_path" |
-      grep -aEo 'postgres(ql)?://[^[:space:]:]+:[^[:space:]@]+@[^[:space:]]+' || true
-  )
-  if [[ "$unsafe_database_uri" -eq 1 ]]; then
-    report_finding database-password-uri "$database_path"
-  fi
-done < <(git ls-files -z)
+  done < <(grep -aEo -- "$database_uri_pattern" <<<"$lines" || true)
+}
 
-while IFS= read -r -d '' configuration_path; do
-  case "$configuration_path" in
+while IFS= read -r -d '' tracked_path; do
+  suspicious_lines="$(
+    normalized_staged_blob "$tracked_path" | grep -aE -- "$any_pattern" || true
+  )"
+  if [[ -n "$suspicious_lines" ]]; then
+    for index in "${!secret_patterns[@]}"; do
+      if grep -aqE -- "${secret_patterns[$index]}" <<<"$suspicious_lines"; then
+        report_finding "${secret_labels[$index]}" "$tracked_path"
+      fi
+    done
+    scan_database_uris "$tracked_path" "$suspicious_lines"
+  fi
+  case "$tracked_path" in
     Configuration/*.xcconfig)
-      if normalized_staged_blob "$configuration_path" |
+      if normalized_staged_blob "$tracked_path" |
         grep -Eq \
           '^[[:space:]]*(SUPABASE_URL|SUPABASE_PUBLISHABLE_KEY)[[:space:]]*=[[:space:]]*[^[:space:]#]'; then
-        report_finding debug-supabase-configuration "$configuration_path"
+        report_finding debug-supabase-configuration "$tracked_path"
       fi
       ;;
   esac
