@@ -474,7 +474,12 @@ private struct MultiUserCompetitionSharingTestLabView: View {
                     }),
                     reactions: reactionControl(id),
                     recordLink: recordLink(competition),
-                    initialSelectedDayOrdinal: selectedDayOrdinals[id]
+                    initialSelectedDayOrdinal: selectedDayOrdinals[id],
+                    belt: competitionBeltGoingIn(
+                        competition,
+                        in: publication.dashboard.competitions,
+                        records: competitionOpponentRecords(publication.dashboard.competitions)
+                    )
                 )
             case .completed, .archived:
                 CompetitionResultView(
@@ -2189,6 +2194,7 @@ private struct MultiUserCompetitionChallengeLinkTestLabView: View {
                         )!,
                         status: .ready(displayName: "Maya")
                     ),
+                    ownName: "Alice",
                     status: status,
                     send: { status = .creating },
                     retry: {},
@@ -4169,7 +4175,11 @@ enum MultiUserCompetitionTestLabFixtures {
             startingOn: schedule.startDay
         )
         let owner: [Double?] = [500, 520, 430, 500, 520, 430, 500]
-        let opponent: [Double?] = [480, 510, 450, 490, 505, 440, 470]
+        let opponentRings: [[Double]] = [
+            [190, 170, 120], [200, 180, 130], [180, 160, 110], [190, 180, 120],
+            [195, 190, 120], [170, 150, 120], [185, 165, 120],
+        ]
+        let opponent: [Double?] = opponentRings.map { $0.reduce(0, +) }
         func rings(_ move: Double, _ exercise: Double, _ stand: Double, standGoal: Double) -> ActivitySnapshot {
             ActivitySnapshot(
                 moveMode: .activeEnergyKilocalories,
@@ -4190,7 +4200,7 @@ enum MultiUserCompetitionTestLabFixtures {
             rings(1_000, 60, 12, standGoal: 12),
         ]
         return days.enumerated().map { offset, day in
-            LocalCompetitionDayPresentation(
+            var presentation = LocalCompetitionDayPresentation(
                 day: day,
                 ordinal: offset + 1,
                 ownerAcceptedPoints: offset < currentDay ? owner[offset] : nil,
@@ -4203,6 +4213,10 @@ enum MultiUserCompetitionTestLabFixtures {
                 ownerLatestSnapshot: offset < currentDay ? snapshots[offset] : nil,
                 scoringPolicy: .remoteWireV1
             )
+            if opponentUploaded, offset < currentDay {
+                presentation.opponentRingPoints = opponentRings[offset]
+            }
+            return presentation
         }
     }
 }
@@ -4274,17 +4288,17 @@ private struct LiveActivityPreviewView: View {
     ) -> some View {
         MatchActivityLockScreenView(attributes: attributes, state: state)
             .accessibilityIdentifier(identifier)
-            .frame(maxWidth: .infinity)
-            .frame(height: 160)
-            .background(Theme.ground, in: RoundedRectangle(cornerRadius: 20))
+            .frame(maxWidth: .infinity, maxHeight: 160)
+            .background(.black)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var expandedIsland: some View {
         VStack(spacing: 8) {
             MatchActivityIslandHeader(attributes: attributes, state: live)
             HStack(alignment: .bottom) {
-                MatchActivityScoreColumn(side: .you, attributes: attributes, state: live, size: matchActivityIslandScoreSize)
-                MatchActivityScoreColumn(side: .them, attributes: attributes, state: live, size: matchActivityIslandScoreSize)
+                MatchActivityScoreColumn(side: .you, attributes: attributes, state: live, size: matchActivityIslandScoreSize, face: 40)
+                MatchActivityScoreColumn(side: .them, attributes: attributes, state: live, size: matchActivityIslandScoreSize, face: 40)
             }
             MatchActivityIslandBottom(state: live)
         }

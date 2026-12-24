@@ -9,32 +9,31 @@ struct GroupMatchDayView: View {
 
     @State private var reactingTo: UUID?
     @State private var sent: [UUID: CompetitionReactionKind?] = [:]
-    @ScaledMetric(relativeTo: .title) private var pointsSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .headline) private var avatarSize: CGFloat = 32
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text("Day \(ordinal) · \(stateText)")
-                    .themeLabel()
-                    .textCase(.uppercase)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
-                    .accessibilityLabel("Day \(ordinal) · \(stateText)")
+                    .padding(.horizontal, 4)
                     .accessibilityIdentifier("competition.group.day.status")
                 ForEach(standings, id: \.subject, content: section)
                 if canReact {
                     Text("Tap a player to react to their day. Everyone in the match sees reactions.")
-                        .font(.subheadline)
+                        .font(.footnote)
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 4)
             .padding(.bottom, 24)
         }
+        .pageEdge()
         .background(Theme.ground)
         .navigationTitle(dayName)
         .navigationBarTitleDisplayMode(.inline)
@@ -78,49 +77,40 @@ struct GroupMatchDayView: View {
     }
 
     private func teamHeader(_ standing: MatchStanding) -> some View {
-        let isYours = standing.subject == match.viewerSubject
         let name = match.name(of: standing.subject)
         let points = Double(standing.centipoints) / 100
         let won = winners.contains(standing.subject)
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(name.uppercased(with: locale))
-                    .themeLabel()
-                    .foregroundStyle(isYours ? Theme.you : Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if won { wonChip }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.title3.bold())
+                    .foregroundStyle(Theme.ink)
+                if won { wonLine }
             }
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
             Text(competitionPointsText(points, locale: locale))
-                .font(.title3.weight(.heavy).width(.condensed).monospacedDigit())
-                .foregroundStyle(isYours ? Theme.you : Theme.ink)
+                .font(.score(.title))
+                .foregroundStyle(Theme.ink)
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 4)
+        .padding(.top, 12)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel("\(name)\(won ? ", won the day" : ""), \(competitionPointsAccessibilityText(points, locale: locale))")
     }
 
-    private var wonChip: some View {
-        Text("WON THE DAY")
-            .font(.caption.weight(.bold).width(.condensed))
-            .kerning(1.2)
-            .foregroundStyle(Theme.onInk)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 8))
-            .fixedSize()
+    private var wonLine: some View {
+        Text("Won the day")
+            .font(.subheadline)
+            .foregroundStyle(Theme.secondary)
     }
 
     @ViewBuilder
     private func playerPanel(_ seat: GroupMatchSeat, won: Bool) -> some View {
         let panel = playerContent(seat, won: won)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 14)
+            .padding(Theme.cardInset)
             .themePanel()
         VStack(alignment: .leading, spacing: 10) {
             if canReact(to: seat) {
@@ -153,74 +143,49 @@ struct GroupMatchDayView: View {
         let isYou = seat.id == match.viewerSeatID
         let points = match.dayCentipoints(seat, ordinal: ordinal).map { Double($0) / 100 }
         let rings = match.rings.first { $0.seatID == seat.id && $0.ordinal == ordinal }
-        let isLarge = dynamicTypeSize.isAccessibilitySize
-        let name = Text(isYou ? "You" : seat.name)
-            .fontWeight(isYou ? .bold : .regular)
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            .fixedSize(horizontal: false, vertical: true)
-        let pointsText = Text(competitionPointsText(points, locale: locale).replacing("--", with: "–"))
-            .font(.score(size: pointsSize).monospacedDigit())
-            .foregroundStyle(isYou ? Theme.you : Theme.ink)
-            .fixedSize()
-        return VStack(alignment: .leading, spacing: 8) {
-            if isLarge {
-                HStack(spacing: 12) {
-                    PersonAvatar(name: seat.name, photo: seat.profileID, size: min(avatarSize, 56), isYou: isYou, isBot: seat.isBot)
-                    name
-                }
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 14))
+        let received = reactions(on: seat)
+        return VStack(alignment: .leading, spacing: 16) {
+            layout {
+                PersonAvatar(
+                    name: seat.name,
+                    photo: seat.profileID,
+                    size: 46,
+                    isYou: isYou,
+                    isBot: seat.isBot
+                )
                 .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
-                if seat.isBot { GroupMatchTag("BOT") }
-                if match.hasLeft(seat) { GroupMatchTag("LEFT") }
-                if won { wonChip }
-                pointsText
-            } else {
-                HStack(spacing: 12) {
-                    PersonAvatar(name: seat.name, photo: seat.profileID, size: avatarSize, isYou: isYou, isBot: seat.isBot)
-                        .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
-                    let tags = Group {
-                        if seat.isBot { GroupMatchTag("BOT") }
-                        if match.hasLeft(seat) { GroupMatchTag("LEFT") }
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            name
-                            tags
-                            if won { wonChip }
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                name
-                                tags
-                            }
-                            if won { wonChip }
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    pointsText
+                VStack(alignment: .leading, spacing: 2) {
+                    GroupMatchSeatName(match: match, seat: seat)
+                    if won { wonLine }
                 }
+                if !isStacked { Spacer(minLength: 8) }
+                Text(competitionPointsText(points, locale: locale))
+                    .font(.score(.largeTitle))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize()
             }
             if !seat.isBot {
-                let sleepCP = match.metrics.includesSleep ? match.sleepNights[seat.id]?[ordinal] : nil
-                if rings != nil || sleepCP != nil {
-                    ringRows(rings?.centipoints, sleepCentipoints: sleepCP, isYou: isYou)
+                let sleep = match.metrics.includesSleep ? match.sleepNights[seat.id]?[ordinal] : nil
+                if rings != nil || sleep != nil {
+                    ringRows(rings?.centipoints, sleepCentipoints: sleep, isYou: isYou)
                 }
             }
-            let shown = reactions(on: seat)
-            if !shown.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(shown, id: \.authorSeatID) { reaction in
-                        let layout = isLarge
-                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
-                        layout {
+            if !received.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(received, id: \.authorSeatID) { reaction in
+                        HStack(spacing: 8) {
                             CompetitionReactionEmoji(kind: reaction.kind)
                             Text("\(authorName(reaction)) reacted")
                                 .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
+                                .foregroundStyle(Theme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
-                .padding(.top, 2)
             }
         }
     }
@@ -257,74 +222,42 @@ struct GroupMatchDayView: View {
     }
 
     private func ringRows(_ centipoints: [Int]?, sleepCentipoints: Int?, isYou: Bool) -> some View {
-        let items: [(title: String, color: Color, percent: Int, maxPercent: Double, valueText: String)] =
-            match.metrics.orderedMetrics.compactMap { metric in
-                switch metric {
-                case .move:
-                    guard let centipoints, centipoints.count == 3 else { return nil }
-                    let pct = Self.percent(centipoints[0])
-                    return ("Move", isYou ? Theme.move : Theme.ink, pct, 200, "\(pct)%")
-                case .exercise:
-                    guard let centipoints, centipoints.count == 3 else { return nil }
-                    let pct = Self.percent(centipoints[1])
-                    return ("Exercise", isYou ? Theme.exercise : Theme.ink, pct, 200, "\(pct)%")
-                case .stand:
-                    guard let centipoints, centipoints.count == 3 else { return nil }
-                    let pct = Self.percent(centipoints[2])
-                    return ("Stand", isYou ? Theme.stand : Theme.ink, pct, 200, "\(pct)%")
-                case .sleep:
-                    guard let sleepCentipoints else { return nil }
-                    let pts = Self.percent(sleepCentipoints)
-                    return ("Sleep", isYou ? Theme.sleep : Theme.ink, pts, 100, "\(pts) pts")
-                }
+        let rows: [(metric: CompetitionMetric, percent: Int)] = match.metrics.orderedMetrics.compactMap { metric in
+            if metric == .sleep {
+                return sleepCentipoints.map { (.sleep, Self.percent($0)) }
             }
-        return Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(item.title)
-                                    .foregroundStyle(Theme.secondary)
-                                    .fixedSize()
-                                Spacer(minLength: 8)
-                                Text(item.valueText)
-                                    .bold()
-                                    .foregroundStyle(Theme.ink)
-                                    .fixedSize()
-                            }
-                            ringBar(item.color, item.percent, maxPercent: item.maxPercent)
-                        }
-                    }
-                }
-            } else {
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
-                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                        GridRow {
-                            Text(item.title)
-                                .foregroundStyle(Theme.secondary)
-                            ringBar(item.color, item.percent, maxPercent: item.maxPercent)
-                            Text(item.valueText)
-                                .bold()
-                                .foregroundStyle(Theme.ink)
-                                .gridColumnAlignment(.trailing)
-                        }
-                    }
-                }
-            }
+            guard let centipoints, centipoints.count == 3 else { return nil }
+            return (metric, Self.percent(centipoints[metric == .move ? 0 : metric == .exercise ? 1 : 2]))
         }
-        .font(.caption)
-    }
-
-    private func ringBar(_ color: Color, _ percent: Int, maxPercent: Double = 200) -> some View {
-        Capsule()
-            .fill(Theme.hairline)
-            .frame(height: 8)
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(color)
-                    .scaleEffect(x: min(Double(percent), maxPercent) / maxPercent, anchor: .leading)
+        let isStacked = dynamicTypeSize.isAccessibilitySize
+        return HStack(spacing: 18) {
+            if !isStacked, let centipoints, centipoints.count == 3, match.metrics.activeActivityIndices.count == 3 {
+                ActivityRingsWell(rings: zip([.move, .exercise, .stand] as [CompetitionMetric], centipoints).map {
+                    CompetitionRing(color: $0.ringColor, progress: Double($1) / 10_000)
+                })
+                .frame(width: 86)
             }
+            VStack(spacing: 11) {
+                ForEach(rows, id: \.metric) { row in
+                    let layout = isStacked
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        HStack(spacing: 8) {
+                            SlantedBar().fill(row.metric.ringColor).frame(width: 9, height: 11)
+                            Text(row.metric.title)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        if !isStacked { Spacer(minLength: 8) }
+                        Text(row.metric == .sleep ? "\(row.percent) pts" : "\(row.percent)%")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.subheadline.monospacedDigit())
+        }
     }
 
     private static func percent(_ centipoints: Int) -> Int { (centipoints + 50) / 100 }
@@ -356,6 +289,7 @@ struct GroupMatchDayView: View {
                 store.send(.commandTapped(.react(match.id, seatID: seat.id, ordinal: ordinal, next)))
             }
         )
-        .padding(.horizontal, 4)
+        .padding(Theme.cardInset)
+        .themePanel()
     }
 }

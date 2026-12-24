@@ -38,11 +38,15 @@ struct CreateCompetitionView: View {
     var body: some View {
         let pinsControl = !dynamicTypeSize.isAccessibilitySize && !isPicking
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
+            VStack(alignment: .leading, spacing: 20) {
                 if isPicking {
                     picker
                 } else if picksBot {
+                    Text(PracticeMatchSheet.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4)
                     botPicker
                     if dynamicTypeSize.isAccessibilitySize {
                         practiceControlSlot
@@ -60,19 +64,21 @@ struct CreateCompetitionView: View {
                         metrics: metrics?.wrappedValue ?? .threeRings
                     )
                     Text(competitionTimeZoneText(timeZoneIdentifier, locale: locale))
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(Theme.secondary)
+                        .padding(.horizontal, 4)
                         .accessibilityIdentifier("competition.create.time-zone")
                     if dynamicTypeSize.isAccessibilitySize {
                         controlSlot
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .pinnedHeader { header }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
@@ -80,9 +86,7 @@ struct CreateCompetitionView: View {
                 Button("Done") { recipientCodeIsFocused = false }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("competition.create.keyboard-done")
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             } else if pinsControl {
                 Group {
                     if picksBot {
@@ -91,10 +95,7 @@ struct CreateCompetitionView: View {
                         controlSlot
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-                .background(Theme.ground)
+                .pinnedFooter()
             }
         }
         .moving(Motion.settle, value: status.controlPhase)
@@ -227,46 +228,15 @@ struct CreateCompetitionView: View {
             if canGoBack {
                 CompetitionDrawerBackButton(action: goBack)
                     .accessibilityIdentifier("competition.create.back")
-            } else {
-            ZStack {
-                SlantedBar()
-                    .stroke(
-                        Theme.tertiary,
-                        style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
-                    )
-                    .opacity(isSent ? 0 : 1)
-                SlantedBar()
-                    .fill(Theme.ink)
-                    .opacity(isSent ? 1 : 0)
             }
-            .animation(Motion.fade, value: isSent)
-            .frame(width: 16, height: 30)
-            .padding(.horizontal, 6)
-            .padding(.top, 2)
-            .accessibilityHidden(true)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.title3.weight(.heavy).width(.condensed))
-                    .foregroundStyle(Theme.ink)
-                    .contentTransition(.opacity)
-                    .animation(Motion.fade, value: isSent)
-                    .accessibilityAddTraits(.isHeader)
-                if entersLink {
-                    Text(
-                        "Choose an existing HealthComp account. Only that account can accept your private link, which expires after 24 hours."
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                } else if picksBot {
-                    Text(PracticeMatchSheet.subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(title)
+                .font(.title2.bold())
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+                .animation(Motion.fade, value: title)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             CompetitionDrawerCloseButton { dismiss() }
                 .accessibilityIdentifier("competition.create.done")
@@ -274,39 +244,38 @@ struct CreateCompetitionView: View {
     }
 
     private var picker: some View {
-        let friendInset: CGFloat = dynamicTypeSize.isAccessibilitySize ? 14 : 66
-        let actionInset: CGFloat = dynamicTypeSize.isAccessibilitySize ? 14 : 50
-        return VStack(alignment: .leading, spacing: 22) {
+        let inset: CGFloat = dynamicTypeSize.isAccessibilitySize ? Theme.cardInset : Theme.rowInset
+        return VStack(alignment: .leading, spacing: 28) {
             if !friends.isEmpty {
-                pickerGroup("A FRIEND", id: "competition.create.friends") {
+                pickerGroup("A friend", id: "competition.create.friends") {
                     ForEach(Array(friends.enumerated()), id: \.element.id) { index, friend in
-                        if index > 0 { CompetitionRowDivider(inset: friendInset) }
+                        if index > 0 { CompetitionRowDivider(inset: inset) }
                         friendRow(friend)
                     }
                 }
             }
-            pickerGroup("SOMEONE ELSE", id: "competition.create.someone-else") {
+            pickerGroup("Someone else", id: "competition.create.someone-else") {
                 if let searchPeople {
                     Button(action: searchPeople) {
-                        pickerRowLabel("Search People", systemImage: "magnifyingglass", opens: true)
+                        pickerRowLabel("Search people", systemImage: "magnifyingglass", opens: true)
                     }
                     .buttonStyle(CompetitionRowButtonStyle())
                     .accessibilityIdentifier("competition.create.search-people")
-                    CompetitionRowDivider(inset: actionInset)
+                    CompetitionRowDivider(inset: inset)
                 }
                 Button { entersLink = true } label: {
-                    pickerRowLabel("Paste Their Challenge Link", systemImage: "link", opens: true)
+                    pickerRowLabel("Paste a challenge link", systemImage: "link", opens: true)
                 }
                 .buttonStyle(CompetitionRowButtonStyle())
                 .accessibilityIdentifier("competition.create.paste-link")
                 if let ownChallengeLink {
-                    CompetitionRowDivider(inset: actionInset)
+                    CompetitionRowDivider(inset: inset)
                     ShareLink(
                         item: ownChallengeLink,
                         subject: Text("My HealthComp challenge link"),
                         message: Text("Challenge me to a week of rings on HealthComp.")
                     ) {
-                        pickerRowLabel("Share Your Link", systemImage: "square.and.arrow.up", opens: false)
+                        pickerRowLabel("Share your link", systemImage: "square.and.arrow.up", opens: false)
                     }
                     .buttonStyle(CompetitionRowButtonStyle())
                     .transition(Motion.appear)
@@ -314,7 +283,7 @@ struct CreateCompetitionView: View {
                 }
             }
             if practice != nil {
-                pickerGroup("A BOT", id: "competition.create.bot-group") {
+                pickerGroup("A bot", id: "competition.create.bot-group") {
                     botPickerRow
                 }
             }
@@ -334,12 +303,12 @@ struct CreateCompetitionView: View {
 
     private var botPickerRow: some View {
         let blocker = PracticeMatch.startBlocker(in: competitions)
-        let detail = blocker ?? "Practice · Chill, Pacer, Erratic, Beast or Shadow"
+        let detail = blocker ?? "Practice against a set pace"
         let isDimmed = blocker != nil
         let stacks = dynamicTypeSize.isAccessibilitySize
         let layout = stacks
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
         return Button {
             botSelection = .pacer
             shadowRivalID = shadowRivals.first?.id
@@ -348,10 +317,10 @@ struct CreateCompetitionView: View {
         } label: {
             HStack(spacing: 12) {
                 layout {
-                    BotGlyph()
+                    PersonAvatar(name: "Pacer", size: 46, isBot: true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Play a Bot")
-                            .font(.body.weight(.semibold))
+                        Text("Play a bot")
+                            .font(.headline)
                             .foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(detail)
@@ -365,9 +334,9 @@ struct CreateCompetitionView: View {
                     DisclosureChevron()
                 }
             }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 56)
+            .padding(.vertical, 14)
+            .padding(.horizontal, Theme.cardInset)
+            .frame(minHeight: 74)
             .contentShape(Rectangle())
         }
         .buttonStyle(CompetitionRowButtonStyle())
@@ -379,7 +348,7 @@ struct CreateCompetitionView: View {
 
     private var botPicker: some View {
         VStack(alignment: .leading, spacing: 18) {
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 PracticePacePicker(selection: $botSelection)
                 PracticeShadowOptionCard(
                     activeRival: selectedShadowRival,
@@ -411,7 +380,7 @@ struct CreateCompetitionView: View {
         VStack(alignment: .leading, spacing: 10) {
             if showsPracticeError {
                 Text(PracticeMatchSheet.startError)
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(Motion.appear)
@@ -458,8 +427,8 @@ struct CreateCompetitionView: View {
                     DisclosureChevron()
                 }
             }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .padding(.horizontal, Theme.cardInset)
             .contentShape(Rectangle())
         }
         .buttonStyle(CompetitionRowButtonStyle())
@@ -473,15 +442,16 @@ struct CreateCompetitionView: View {
         let stacks: Bool = dynamicTypeSize.isAccessibilitySize
         let layout: AnyLayout = stacks
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
         return HStack(spacing: 12) {
             layout {
                 Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 24)
+                    .font(.headline)
+                    .frame(width: 46, height: 46)
+                    .background(Theme.control, in: Circle())
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.body)
+                    .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -491,8 +461,8 @@ struct CreateCompetitionView: View {
         }
         .foregroundStyle(Theme.ink)
         .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .frame(minHeight: 56)
+        .padding(.horizontal, Theme.cardInset)
+        .frame(minHeight: 70)
         .contentShape(Rectangle())
     }
 
@@ -501,11 +471,11 @@ struct CreateCompetitionView: View {
         id: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             SectionLabel(title).padding(.horizontal, 4)
             VStack(spacing: 0) { content() }
                 .themePanel()
-                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)
@@ -517,15 +487,17 @@ struct CreateCompetitionView: View {
                 linkEntry
             }
             if let recipient {
-                Text("Challenge \(recipient.displayName)")
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(Motion.appear)
-                    .accessibilityIdentifier("competition.create.recipient-name")
-                Text("Confirm this is the person you intended before creating the challenge.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .transition(Motion.appear)
+                CompetitionChallengeStage(
+                    ownName: senderName ?? "",
+                    opponentName: recipient.displayName,
+                    opponentPhoto: recipient.photoOwner,
+                    title: "Challenge \(recipient.displayName)",
+                    detail: entersLink
+                        ? "Check that this is the right person." : "Seven days. Most points wins.",
+                    isAnswered: isSent,
+                    titleIdentifier: "competition.create.recipient-name"
+                )
+                .transition(Motion.appear)
             }
         }
         .foregroundStyle(Theme.ink)
@@ -533,12 +505,11 @@ struct CreateCompetitionView: View {
 
     @ViewBuilder
     private var linkEntry: some View {
-        Text("THEIR CHALLENGE LINK")
-            .font(.themeLabel)
-            .foregroundStyle(Theme.secondary)
-        Text("Paste the challenge link they shared. Or send them yours so they can challenge you.")
+        Text("Paste the link they shared, or send them yours. Only they can accept your challenge.")
             .font(.subheadline)
             .foregroundStyle(Theme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
         TextField("Challenge link", text: codeBinding, axis: .vertical)
             .focused($recipientCodeIsFocused)
             .textInputAutocapitalization(.never)
@@ -546,8 +517,8 @@ struct CreateCompetitionView: View {
             .font(.body.monospaced())
             .lineLimit(3, reservesSpace: true)
             .submitLabel(.search)
-            .padding(12)
-            .background(Theme.control, in: RoundedRectangle(cornerRadius: 10))
+            .padding(Theme.cardInset)
+            .themePanel()
             .disabled(isLocked)
             .accessibilityIdentifier("competition.create.recipient-code")
         Button(action: find) {
@@ -571,7 +542,7 @@ struct CreateCompetitionView: View {
         }
         if let error = competitionRecipientErrorText(recipientStatus) {
             Text(error)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(Motion.appear)
@@ -582,7 +553,7 @@ struct CreateCompetitionView: View {
     private var title: String {
         if picksBot { return "Pick a bot" }
         if case .sent = status { return "Challenge sent" }
-        return "Challenge someone"
+        return entersLink ? "Paste a challenge link" : "Challenge someone"
     }
 
     private var controlSlot: some View {
@@ -603,7 +574,7 @@ struct CreateCompetitionView: View {
         case let .alreadyChallenged(challenge):
             VStack(alignment: .leading, spacing: 10) {
                 Text(alreadyChallengedText(challenge))
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("competition.create.already-pending")
@@ -635,7 +606,7 @@ struct CreateCompetitionView: View {
                     competitionInviteFailureText(.connection, opponentName: recipientName),
                     systemImage: "wifi.exclamationmark"
                 )
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
                 .accessibilityIdentifier("competition.create.send-error")
                 createButton(title: "Try Again")
@@ -646,27 +617,27 @@ struct CreateCompetitionView: View {
                 competitionInviteFailureText(.unavailable, opponentName: recipientName),
                 systemImage: "exclamationmark.triangle.fill"
             )
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(Theme.secondary)
             .accessibilityIdentifier("competition.create.configuration-error")
 
         case .failed(.recipientGone):
             Text(failureText(.recipientGone))
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("competition.create.recipient-unavailable")
 
         case .failed(.conflict):
             Text(competitionInviteFailureText(.conflict, opponentName: recipientName))
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("competition.create.conflict")
 
         case let .failed(failure):
             Text(competitionInviteFailureText(failure, opponentName: recipientName))
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("competition.create.already-pending")
@@ -676,7 +647,7 @@ struct CreateCompetitionView: View {
     private func conflictControl(_ text: String, button: String, id: CompetitionID) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("competition.create.conflict")
@@ -694,7 +665,7 @@ struct CreateCompetitionView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let challenge, !challenge.isPending {
                 Text(competitionStatusText(challenge, style: .row, locale: locale, timeZone: timeZone).line)
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Theme.secondary)
             } else {
                 if let link {
@@ -711,7 +682,7 @@ struct CreateCompetitionView: View {
                     .accessibilityIdentifier("competition.create.share")
                 }
                 Text(waitingText(challenge))
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -823,6 +794,7 @@ func competitionInviteFailureText(
 
 struct ChallengeFromLinkView: View {
     let link: MainTabFeature.ChallengeFromLink
+    let ownName: String
     let status: CompetitionFeature.ChallengeSheetStatus
     var metrics: Binding<CompetitionMetrics>? = nil
     var requestSleepAccess: (() -> Void)? = nil
@@ -836,14 +808,9 @@ struct ChallengeFromLinkView: View {
     var body: some View {
         let pinsControl = !dynamicTypeSize.isAccessibilitySize
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top) {
-                    Spacer()
-                    CompetitionDrawerCloseButton(action: close)
-                        .accessibilityIdentifier("competition.link.close")
-                }
+            VStack(alignment: .leading, spacing: 12) {
                 ZStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 18) { content }
+                    VStack(alignment: .leading, spacing: 12) { content }
                         .id(link.status)
                         .transition(Motion.appear)
                 }
@@ -852,19 +819,16 @@ struct ChallengeFromLinkView: View {
                         .transition(Motion.appear)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .pinnedHeader { header }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             if pinsControl, case .ready = link.status {
                 controlSlot
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .background(Theme.ground)
+                    .pinnedFooter()
                     .transition(Motion.appear)
             }
         }
@@ -900,6 +864,19 @@ struct ChallengeFromLinkView: View {
         AccessibilityNotification.Announcement(text).post()
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Text("New challenge")
+                .font(.title2.bold())
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            CompetitionDrawerCloseButton(action: close)
+                .accessibilityIdentifier("competition.link.close")
+        }
+    }
+
     private var linkFailed: Bool {
         link.status == .unavailable || link.status == .retryable
     }
@@ -928,26 +905,14 @@ struct ChallengeFromLinkView: View {
                 .waitingFade()
                 .frame(maxWidth: .infinity, minHeight: 200)
         case let .ready(name):
-            HStack(alignment: .top, spacing: 14) {
-                Text(name.first.map { String($0).uppercased() } ?? "?")
-                    .font(.title3.weight(.heavy).width(.condensed))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 44, height: 44)
-                    .background(Theme.control, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Challenge \(name)?")
-                        .font(.title3.weight(.heavy).width(.condensed))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("competition.link.name")
-                    Text("From \(name)’s challenge link")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            CompetitionChallengeStage(
+                ownName: ownName,
+                opponentName: name,
+                title: "Challenge \(name)?",
+                detail: "Seven days. Most points wins.",
+                isAnswered: false,
+                titleIdentifier: "competition.link.name"
+            )
             if let metrics {
                 CompetitionMetricPicker(
                     selection: metrics,
@@ -957,7 +922,8 @@ struct ChallengeFromLinkView: View {
             CompetitionRulesCard(
                 source: .remoteParticipants,
                 opponentName: name,
-                metrics: metrics?.wrappedValue ?? .threeRings
+                metrics: metrics?.wrappedValue ?? .threeRings,
+                startsWithSharing: true
             )
         case .ownLink:
             message("That’s your link", "Share it with someone so they can challenge you.")
@@ -974,7 +940,7 @@ struct ChallengeFromLinkView: View {
     private func message(_ title: String, _ body: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.title3.weight(.heavy).width(.condensed))
+                .font(.title3.bold())
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(body)
@@ -994,7 +960,7 @@ struct ChallengeFromLinkView: View {
     private var control: some View {
         switch status {
         case .ready, .creating, .sent:
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(spacing: 10) {
                 ZStack {
                     if status == .ready {
                         Button("Send Challenge", action: send)
@@ -1014,10 +980,12 @@ struct ChallengeFromLinkView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                Text("\(name) gets it in HealthComp. Nothing to send back.")
-                    .font(.caption)
+                Text("\(name) will see it in HealthComp.")
+                    .font(.footnote)
                     .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
             }
         case let .alreadyChallenged(challenge):
             existing("You already challenged \(challenge.opponentDisplayName).", "Open Challenge", challenge.id)
@@ -1028,7 +996,7 @@ struct ChallengeFromLinkView: View {
         case let .failed(failure):
             VStack(alignment: .leading, spacing: 8) {
                 Text(competitionInviteFailureText(failure, opponentName: name))
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("competition.create.send-error")
@@ -1044,7 +1012,7 @@ struct ChallengeFromLinkView: View {
     private func existing(_ text: String, _ button: String, _ id: CompetitionID) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("competition.create.conflict")

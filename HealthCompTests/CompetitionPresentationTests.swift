@@ -21,63 +21,6 @@ final class CompetitionPresentationTests: XCTestCase {
                 "The complete recipient name needs additional lines at \(size), not an ellipsis.")
         }
     }
-    @MainActor
-    func testFinalScoreLayoutReturnsFiniteSizesForEveryProposalShape() throws {
-        let measurements = measureFinalScoreLayout()
-        for proposal in FinalScoreLayoutProposal.allCases {
-            let sizes = try XCTUnwrap(
-                measurements[proposal],
-                "The hosted layout did not measure \(proposal)."
-            )
-            XCTAssertFalse(sizes.isEmpty)
-            for size in sizes {
-                XCTAssertTrue(size.width.isFinite, "\(proposal): \(size)")
-                XCTAssertTrue(size.height.isFinite, "\(proposal): \(size)")
-                XCTAssertGreaterThanOrEqual(size.width, 0, "\(proposal): \(size)")
-                XCTAssertGreaterThanOrEqual(size.height, 0, "\(proposal): \(size)")
-            }
-        }
-    }
-
-    @MainActor
-    func testFinalScoreLayoutUsesLessHeightAtWideThanNarrowWidth() throws {
-        let measurements = measureFinalScoreLayout()
-        let narrow = try XCTUnwrap(measurements[.narrow]?.last)
-        let wide = try XCTUnwrap(measurements[.wide]?.last)
-
-        XCTAssertGreaterThan(narrow.height, 0)
-        XCTAssertGreaterThan(wide.height, 0)
-        XCTAssertLessThan(
-            wide.height,
-            narrow.height,
-            "Wide layout must need less vertical room for these score fixtures."
-        )
-    }
-
-    @MainActor
-    private func measureFinalScoreLayout() -> [FinalScoreLayoutProposal: [CGSize]] {
-        let recorder = FinalScoreLayoutMeasurements()
-        let canvasSize = CGSize(width: 720, height: 960)
-        let root = FinalScoreProposalProbeLayout(recorder: recorder) {
-            CompetitionFinalScoreLayout {
-                FinalScoreProbeOwner(name: "Beta Alice", points: "3,520")
-                Text("–")
-                    .font(.title2.weight(.medium))
-                    .accessibilityHidden(true)
-                FinalScoreProbeOwner(name: "Former competitor", points: "3,410")
-            }
-        }
-        .environment(\.dynamicTypeSize, .large)
-
-        let host = UIHostingController(rootView: root)
-        host.loadViewIfNeeded()
-        host.view.frame = CGRect(origin: .zero, size: canvasSize)
-        host.view.setNeedsLayout()
-        _ = host.sizeThatFits(in: canvasSize)
-        host.view.layoutIfNeeded()
-        return recorder.sizes
-    }
-
     func testArchivedRemoteHistoryCannotBeDeletedLocally() {
         XCTAssertEqual(
             competitionResultDataControl(
@@ -602,7 +545,6 @@ final class CompetitionPresentationTests: XCTestCase {
         let accepted = ringDay(accepted: snapshot, latest: snapshot, points: 400, policy: .remoteWireV1)
         let panel = try XCTUnwrap(competitionRingPanel(accepted))
         XCTAssertEqual(panel.rows.map(\.points), [200, 100, 100])
-        XCTAssertEqual(ringSegments(accepted).map(\.points), [200, 100, 100])
 
         let unsynced = try XCTUnwrap(competitionRingPanel(
             ringDay(accepted: nil, latest: snapshot, points: nil, policy: .remoteWireV1)
@@ -783,7 +725,7 @@ final class CompetitionPresentationTests: XCTestCase {
         XCTAssertTrue(label.contains("Roll, 24 of 12 hours, 200 points"), label)
     }
 
-    func testFreshnessLineNamesBothSidesOnlyWhenBothExist() throws {
+    func testFreshnessLineShowsTheOlderUpdate() throws {
         let iso = ISO8601DateFormatter()
         let now = try XCTUnwrap(iso.date(from: "2026-10-31T16:41:00Z"))
         let them = try XCTUnwrap(iso.date(from: "2026-10-31T06:40:00Z"))
@@ -810,7 +752,7 @@ final class CompetitionPresentationTests: XCTestCase {
                 timeZone: TimeZone(identifier: "America/Los_Angeles")!
             ).map(normalized)
         }
-        XCTAssertEqual(line(you: now, them: them), "You: updated 9:41 AM · Hermes: updated Fri 11:40 PM")
+        XCTAssertEqual(line(you: now, them: them), "Updated Fri 11:40 PM")
         XCTAssertEqual(line(you: now, them: nil), "Updated 9:41 AM")
         XCTAssertEqual(line(you: nil, them: them), "Hermes: updated Fri 11:40 PM")
         XCTAssertNil(line(you: nil, them: nil))
@@ -1432,7 +1374,7 @@ final class CompetitionPresentationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(100 - above, 25)
     }
 
-    func testClapsAreForTheirFinishedScoredDays() throws {
+    func testReactionsAreForTheirFinishedScoredDays() throws {
         func day(_ ordinal: Int, them: Double?, occurred: Bool = true) -> LocalCompetitionDayPresentation {
             LocalCompetitionDayPresentation(
                 day: try! CompetitionDay(era: 1, year: 2026, month: 10, day: 24 + ordinal, timeZoneIdentifier: "UTC"),
@@ -1442,15 +1384,11 @@ final class CompetitionPresentationTests: XCTestCase {
                 opponentRevealedPoints: them
             )
         }
-        XCTAssertTrue(competitionDayIsClappable(day(3, them: 329), currentDayOrdinal: 4))
-        XCTAssertFalse(competitionDayIsClappable(day(4, them: 329), currentDayOrdinal: 4), "today waits")
-        XCTAssertFalse(competitionDayIsClappable(day(2, them: nil), currentDayOrdinal: 4), "no score to clap")
-        XCTAssertFalse(competitionDayIsClappable(day(5, them: nil, occurred: false), currentDayOrdinal: nil))
-        XCTAssertTrue(competitionDayIsClappable(day(7, them: 310), currentDayOrdinal: nil), "tallying")
-        XCTAssertEqual(
-            competitionClapLabel(opponentName: "Sam", day: day(3, them: 329).day, locale: Locale(identifier: "en_US")),
-            "Clap for Sam’s Tuesday"
-        )
+        XCTAssertTrue(competitionCanReactToDay(day(3, them: 329), currentDayOrdinal: 4))
+        XCTAssertFalse(competitionCanReactToDay(day(4, them: 329), currentDayOrdinal: 4), "today waits")
+        XCTAssertFalse(competitionCanReactToDay(day(2, them: nil), currentDayOrdinal: 4), "no score to react to")
+        XCTAssertFalse(competitionCanReactToDay(day(5, them: nil, occurred: false), currentDayOrdinal: nil))
+        XCTAssertTrue(competitionCanReactToDay(day(7, them: 310), currentDayOrdinal: nil), "tallying")
     }
 
     func testDayListTextIsSingularPluralAndCapped() {
@@ -1542,6 +1480,12 @@ final class CompetitionPresentationTests: XCTestCase {
     func testResultTitlesNameTheOtherPerson() {
         XCTAssertEqual(competitionResultTitle(outcome: .win, opponentDisplayName: "Hermes"), "You beat Hermes")
         XCTAssertEqual(competitionResultTitle(outcome: .loss, opponentDisplayName: "Hermes"), "Hermes won")
+        let long = "Maximiliana Alexandrovna Featherstonehaugh-Montgomery Wellington"
+        XCTAssertEqual(competitionResultHeadline(outcome: .loss, opponentDisplayName: long), "Maximiliana won")
+        XCTAssertEqual(
+            competitionResultHeadline(outcome: .win, opponentDisplayName: "Former competitor"),
+            "You beat Former competitor"
+        )
         XCTAssertEqual(competitionResultTitle(outcome: .tie, opponentDisplayName: "Hermes"), "All square with Hermes")
     }
 
@@ -1558,17 +1502,17 @@ final class CompetitionPresentationTests: XCTestCase {
         let won = day(320, 300), lost = day(300, 320), tied = day(300, 300)
         XCTAssertEqual(
             competitionDaysSummaryText([won, won, lost, lost, lost, lost, tied]),
-            "won 2 days, lost 4, tied 1"
+            "2 days won, 4 lost, 1 tied"
         )
         XCTAssertEqual(
             competitionDaysSummaryText([won, won, won, won, won, day(320, nil), day(0, 0)]),
-            "won 5 days"
+            "5 days won"
         )
         XCTAssertEqual(
             competitionDaysSummaryText([lost] + Array(repeating: day(nil, nil), count: 6)),
-            "lost 1 day"
+            "1 day lost"
         )
-        XCTAssertEqual(competitionDaysSummaryText(Array(repeating: tied, count: 7)), "tied 7 days")
+        XCTAssertEqual(competitionDaysSummaryText(Array(repeating: tied, count: 7)), "7 days tied")
         XCTAssertNil(competitionDaysSummaryText(Array(repeating: day(nil, 300), count: 7)))
     }
 
@@ -1619,7 +1563,7 @@ final class CompetitionPresentationTests: XCTestCase {
         )
         XCTAssertEqual(future, "Day 2, Sun, Aug 9, upcoming.")
         for label in [today, closed, future] {
-            XCTAssertFalse(label.contains("--"), label)
+            XCTAssertFalse(label.contains("–"), label)
         }
     }
 
@@ -1633,7 +1577,7 @@ final class CompetitionPresentationTests: XCTestCase {
         XCTAssertTrue(label.contains("complete"))
         XCTAssertTrue(label.contains("Opponent, not synced."), label)
         XCTAssertFalse(label.contains("upcoming"))
-        XCTAssertFalse(label.contains("--"))
+        XCTAssertFalse(label.contains("–"))
 
         let base = presentation(.observed, points: 321)
         let reportedNoData = competitionDayAccessibilityLabel(
@@ -2068,20 +2012,20 @@ final class CompetitionPresentationTests: XCTestCase {
                 [$0.holder == .you ? "you" : "them", $0.title, $0.detail]
             }
         }
-        XCTAssertEqual(banner(.took(by: .you, fromWeeks: 3)), ["you", "You took the belt", "Sam held it for 3 weeks."])
-        XCTAssertEqual(banner(.took(by: .them, fromWeeks: 1)), ["them", "Sam took the belt", "You held it for 1 week."])
+        XCTAssertEqual(banner(.took(by: .you, fromWeeks: 3)), ["you", "You took the belt", "Sam held it for 3 weeks"])
+        XCTAssertEqual(banner(.took(by: .them, fromWeeks: 1)), ["them", "Sam took the belt", "You held it for 1 week"])
         XCTAssertEqual(banner(.took(by: .you, fromWeeks: nil)), ["you", "You took the belt", nil])
         XCTAssertEqual(banner(.took(by: .them, fromWeeks: nil)), ["them", "Sam took the belt", nil])
-        XCTAssertEqual(banner(.kept(by: .you, weeks: 4)), ["you", "You kept the belt", "4 weeks in a row."])
-        XCTAssertEqual(banner(.kept(by: .them, weeks: 3)), ["them", "Sam kept the belt", "3 weeks in a row."])
+        XCTAssertEqual(banner(.kept(by: .you, weeks: 4)), ["you", "You kept the belt", "4 weeks in a row"])
+        XCTAssertEqual(banner(.kept(by: .them, weeks: 3)), ["them", "Sam kept the belt", "3 weeks in a row"])
         XCTAssertNil(banner(.kept(by: .you, weeks: 2)))
         XCTAssertEqual(
             banner(.defended(by: .you, weeks: 2, defenses: 1)),
-            ["you", "1st title defense", "2 weeks in a row."]
+            ["you", "1st title defense", "2 weeks in a row"]
         )
         XCTAssertEqual(
             banner(.defended(by: .them, weeks: 5, defenses: 3)),
-            ["them", "Sam’s 3rd title defense", "5 weeks in a row."]
+            ["them", "Sam’s 3rd title defense", "5 weeks in a row"]
         )
         XCTAssertEqual(
             [1, 2, 3, 4, 11, 12, 13, 21, 22].map(competitionTitleDefenseText),
@@ -2636,7 +2580,7 @@ final class CompetitionPresentationTests: XCTestCase {
         XCTAssertEqual(records[0].latest.id, weeks[5].id)
     }
 
-    func testHistorySummaryShowsTwoPeopleThenACount() {
+    func testHistorySummaryNamesOnePersonOrCountsThem() {
         func record(_ name: String, _ wins: Int, _ losses: Int) -> CompetitionOpponentRecord {
             CompetitionOpponentRecord(
                 opponentIdentity: name,
@@ -2651,15 +2595,15 @@ final class CompetitionPresentationTests: XCTestCase {
         let four = [record("Hermes", 2, 1), record("Andy", 1, 0), record("Sam", 0, 1), record("Max", 1, 1)]
         XCTAssertEqual(
             competitionHistorySummaryText(Array(four.prefix(2))),
-            "Hermes 2–1 · Andy 1–0"
+            "2 people · 4 weeks"
         )
         XCTAssertEqual(
             competitionHistorySummaryText(four),
-            "Hermes 2–1 · Andy 1–0 · 2 more"
+            "4 people · 7 weeks"
         )
         XCTAssertEqual(
             competitionHistorySummaryAccessibilityText(four),
-            "Hermes, 2 wins, 1 loss. Andy, 1 win, 0 losses. 2 more people"
+            "4 people · 7 weeks"
         )
     }
 
@@ -2819,7 +2763,7 @@ final class CompetitionPresentationTests: XCTestCase {
         )
     }
 
-    func testWeekChartSplitsAcceptedPointsByRingShareAndKeepsTheTotal() throws {
+    func testWeekdayTextUsesTheMatchCalendar() throws {
         let day = try CompetitionDay(
             era: 1,
             year: 2026,
@@ -2827,45 +2771,6 @@ final class CompetitionPresentationTests: XCTestCase {
             day: 23,
             timeZoneIdentifier: "UTC"
         )
-        let snapshot = ActivitySnapshot(
-            moveMode: .activeEnergyKilocalories,
-            standMode: .standHours,
-            move: try ActivityRingReading(value: 420, goal: 500),
-            exercise: try ActivityRingReading(value: 22, goal: 30),
-            standOrRoll: try ActivityRingReading(value: 9, goal: 12),
-            pauseState: .running
-        )
-        let split = ringSegments(
-            LocalCompetitionDayPresentation(
-                day: day,
-                ordinal: 1,
-                ownerAcceptedPoints: 232,
-                ownerLatestAvailability: .observed,
-                opponentRevealedPoints: 210,
-                ownerAcceptedSnapshot: snapshot,
-                ownerLatestSnapshot: snapshot
-            )
-        ).map { $0.points }
-
-        XCTAssertEqual(split.count, 3)
-        XCTAssertEqual(split.reduce(0, +), 232, accuracy: 0.0001)
-        XCTAssertEqual(
-            split[0],
-            232 * 0.84 / (0.84 + 22.0 / 30 + 0.75),
-            accuracy: 0.0001
-        )
-
-        let unsplit = ringSegments(
-            LocalCompetitionDayPresentation(
-                day: day,
-                ordinal: 1,
-                ownerAcceptedPoints: 232,
-                ownerLatestAvailability: .observed,
-                opponentRevealedPoints: nil
-            )
-        ).map { $0.points }
-        XCTAssertEqual(unsplit, [232])
-
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = .current
         XCTAssertEqual(
@@ -3284,110 +3189,6 @@ final class CompetitionPresentationTests: XCTestCase {
     }
 }
 
-private enum FinalScoreLayoutProposal: CaseIterable {
-    case zero
-    case unspecified
-    case infinite
-    case nilWidthFiniteHeight
-    case finiteWidthNilHeight
-    case finiteWidthInfiniteHeight
-    case infiniteWidthFiniteHeight
-    case narrow
-    case wide
-
-    var size: ProposedViewSize {
-        switch self {
-        case .zero:
-            .zero
-        case .unspecified:
-            .unspecified
-        case .infinite:
-            .infinity
-        case .nilWidthFiniteHeight:
-            ProposedViewSize(width: nil, height: 400)
-        case .finiteWidthNilHeight:
-            ProposedViewSize(width: 320, height: nil)
-        case .finiteWidthInfiniteHeight:
-            ProposedViewSize(width: 320, height: .infinity)
-        case .infiniteWidthFiniteHeight:
-            ProposedViewSize(width: .infinity, height: 400)
-        case .narrow:
-            ProposedViewSize(width: 160, height: 600)
-        case .wide:
-            ProposedViewSize(width: 640, height: 600)
-        }
-    }
-}
-
-private final class FinalScoreLayoutMeasurements {
-    private let lock = NSLock()
-    private var storage: [FinalScoreLayoutProposal: [CGSize]] = [:]
-
-    var sizes: [FinalScoreLayoutProposal: [CGSize]] {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage
-    }
-
-    func append(_ size: CGSize, for proposal: FinalScoreLayoutProposal) {
-        lock.lock()
-        defer { lock.unlock() }
-        storage[proposal, default: []].append(size)
-    }
-}
-
-private struct FinalScoreProposalProbeLayout: Layout {
-    let recorder: FinalScoreLayoutMeasurements
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        if let child = subviews.first {
-            for proposal in FinalScoreLayoutProposal.allCases {
-                let size = child.sizeThatFits(proposal.size)
-                recorder.append(size, for: proposal)
-            }
-        }
-        return CGSize(width: 720, height: 960)
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        for child in subviews {
-            child.place(
-                at: bounds.origin,
-                anchor: .topLeading,
-                proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
-            )
-        }
-    }
-}
-
-private struct FinalScoreProbeOwner: View {
-    let name: String
-    let points: String
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Text(name)
-                .font(.subheadline.weight(.semibold))
-            Text(points)
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                .monospacedDigit()
-            Text("points")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
 extension CompetitionPresentationTests {
     private func practicePresentation(
         id: Int,
@@ -3676,7 +3477,7 @@ extension CompetitionPresentationTests {
         )
 
         let first = try XCTUnwrap(versusContent(scheduled))
-        XCTAssertEqual(first.headline, "First fight")
+        XCTAssertEqual(first.headline, "First match")
         XCTAssertNil(first.holder)
         XCTAssertNil(first.yourTape)
         XCTAssertEqual(first.announcement, "You versus Sam. Day 1 is Saturday.")
@@ -3756,45 +3557,32 @@ final class CompetitionJudgesDecisionTests: XCTestCase {
     func testApprovedSplitAndItsReverse() throws {
         let won = try decision([1032, 1140, 742], [870, 1210, 560])
         XCTAssertEqual(won.outcome, .win)
-        XCTAssertEqual(won.label, "SPLIT DECISION")
+        XCTAssertEqual(won.label, "Split decision")
         XCTAssertEqual(won.cards[0].yourTotal ?? 0, 1032, accuracy: 0.0001)
         let lost = try decision([870, 1210, 560], [1032, 1140, 742])
         XCTAssertEqual(lost.outcome, .loss)
-        XCTAssertEqual(lost.label, "SPLIT DECISION")
+        XCTAssertEqual(lost.label, "Split decision")
     }
 
     func testUnanimousMajorityAndDraw() throws {
-        XCTAssertEqual(try decision([1032, 1140, 742], [870, 1000, 560]).label, "UNANIMOUS DECISION")
-        XCTAssertEqual(try decision([1032, 1140, 742], [870, 1140, 560]).label, "MAJORITY DECISION")
+        XCTAssertEqual(try decision([1032, 1140, 742], [870, 1000, 560]).label, "Unanimous decision")
+        XCTAssertEqual(try decision([1032, 1140, 742], [870, 1140, 560]).label, "Majority decision")
         let draw = try decision([1000, 1000, 701], [900, 1100, 701])
         XCTAssertEqual(draw.outcome, .tie)
-        XCTAssertEqual(draw.label, "DRAW")
+        XCTAssertEqual(draw.label, "Draw")
     }
 
     func testCardsNeverOverrideTotalPoints() throws {
         let decision = try self.decision([1300, 600, 600], [700, 800, 800])
         XCTAssertEqual(decision.outcome, .win)
-        XCTAssertEqual(decision.label, "BY TOTAL POINTS")
-        XCTAssertEqual(try self.decision([100, 100, 100], [90, 90, 90], totals: (270, 300)).label, "BY TOTAL POINTS")
+        XCTAssertEqual(decision.label, "By total points")
+        XCTAssertEqual(try self.decision([100, 100, 100], [90, 90, 90], totals: (270, 300)).label, "By total points")
     }
 
     func testMissingDataDoesNotInventCards() {
         let decision = competitionJudgesDecision(days: [], you: 2914, them: 2640)
-        XCTAssertEqual(decision.label, "BY TOTAL POINTS")
+        XCTAssertEqual(decision.label, "By total points")
         XCTAssertTrue(decision.cards.allSatisfy { $0.yourTotal == nil && $0.theirTotal == nil })
-    }
-
-    func testArticulatedRaiseKeepsArmLengthsAndMirrorsBothCorners() {
-        let leftShoulder = CGPoint(x: 100, y: 145)
-        for progress in [0.0, 0.25, 0.5, 0.75, 1] {
-            let left = competitionJudgeArm(shoulder: leftShoulder, inward: 1, raised: progress)
-            let right = competitionJudgeArm(shoulder: CGPoint(x: 260, y: 145), inward: -1, raised: progress)
-            XCTAssertEqual(left.wrist.x + right.wrist.x, 360, accuracy: 0.001)
-            XCTAssertEqual(left.wrist.y, right.wrist.y, accuracy: 0.001)
-            XCTAssertEqual(hypot(left.elbow.x - leftShoulder.x, left.elbow.y - leftShoulder.y), 35, accuracy: 0.001)
-            XCTAssertEqual(hypot(left.wrist.x - left.elbow.x, left.wrist.y - left.elbow.y), 35, accuracy: 0.001)
-        }
-        XCTAssertLessThan(competitionJudgeArm(shoulder: leftShoulder, inward: 1, raised: 1).wrist.y, 90)
     }
 
     func testSeenMarkIsPerMatchAndIndependentOfVerdict() {

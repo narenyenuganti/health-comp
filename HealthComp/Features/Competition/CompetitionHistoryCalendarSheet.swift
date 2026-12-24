@@ -30,11 +30,12 @@ struct CompetitionCalendarDayEntry: Equatable, Identifiable {
     let day: CompetitionDay
     let dayOrdinal: Int
     let competitionID: CompetitionID
+    let ownerName: String
     let opponentName: String
+    let opponentPhoto: UUID?
     let outcome: CompetitionOutcome?
     let userPoints: Double?
     let opponentPoints: Double?
-    let rings: [CompetitionRing]
 
     var id: CompetitionCalendarDayKey { key }
 }
@@ -46,43 +47,6 @@ struct CompetitionCalendarMonth: Equatable, Identifiable {
     let days: [CompetitionCalendarDayKey]
 
     var id: String { "\(year)-\(month)" }
-}
-
-func competitionCalendarDayRings(
-    _ day: LocalCompetitionDayPresentation,
-    metrics: CompetitionMetrics
-) -> [CompetitionRing] {
-    let resolved = metrics.isEmpty ? (day.metrics.isEmpty ? .threeRings : day.metrics) : metrics
-    let activityProgress: [Double]
-    if let points = day.ownerRingPoints, points.count == 3 {
-        activityProgress = points.map { $0 / 100 }
-    } else if let snapshot = day.ownerAcceptedSnapshot ?? day.ownerLatestSnapshot,
-              let score = ActivityScoreCalculator.score(
-                snapshot,
-                policy: day.scoringPolicy,
-                metrics: .threeRings
-              ).availableScore {
-        activityProgress = [
-            score.movePercentage / 100,
-            score.exercisePercentage / 100,
-            score.standOrRollPercentage / 100,
-        ]
-    } else if let accepted = day.ownerAcceptedPoints {
-        let count = resolved.activeActivityIndices.count
-        let perRing = count > 0 ? max(0, accepted - (day.ownerSleepPoints ?? 0)) / Double(count) : 0
-        activityProgress = [perRing / 100, perRing / 100, perRing / 100]
-    } else {
-        activityProgress = [0, 0, 0]
-    }
-    let sleepProgress = (day.ownerSleepPoints ?? day.ownerSleepReading?.points ?? 0) / 100
-    return resolved.orderedMetrics.map { metric in
-        switch metric {
-        case .move: CompetitionRing(color: Theme.move, progress: activityProgress[0])
-        case .exercise: CompetitionRing(color: Theme.exercise, progress: activityProgress[1])
-        case .stand: CompetitionRing(color: Theme.stand, progress: activityProgress[2])
-        case .sleep: CompetitionRing(color: Theme.sleep, progress: sleepProgress)
-        }
-    }
 }
 
 func competitionCalendarEntries(
@@ -114,11 +78,12 @@ func competitionCalendarEntries(
                 day: day.day,
                 dayOrdinal: day.ordinal,
                 competitionID: competition.id,
+                ownerName: competition.ownerDisplayName,
                 opponentName: competition.opponentDisplayName,
+                opponentPhoto: competition.opponentProfileID,
                 outcome: outcome,
                 userPoints: day.ownerAcceptedPoints,
-                opponentPoints: day.opponentRevealedPoints,
-                rings: competitionCalendarDayRings(day, metrics: competition.metrics)
+                opponentPoints: day.opponentRevealedPoints
             )
         }
     }
@@ -163,135 +128,124 @@ struct CompetitionHistoryCalendarSheet: View {
     @Environment(\.locale) private var locale
 
     private let weekdayHeaders = ["M", "T", "W", "T", "F", "S", "S"]
-    private let ringSize: CGFloat = 26
-    private let dotSize: CGFloat = 5
+    private let pictureSize: CGFloat = 34
 
     var body: some View {
         let entries = competitionCalendarEntries(competitions)
         let months = competitionCalendarMonths(from: entries)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if months.isEmpty {
-                    Text("Played match days appear on your calendar.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ForEach(Array(months.enumerated()), id: \.element.id) { index, month in
-                        monthSection(month, entries: entries, showsHint: index == 0)
+        CompetitionDrawer(
+            title: "Match calendar",
+            subtitle: months.isEmpty ? nil : "Each day shows who won it.",
+            detents: [.large]
+        ) {
+            if months.isEmpty {
+                Text("Played match days appear on your calendar.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 32) {
+                    ForEach(months) { month in
+                        monthSection(month, entries: entries, endsAtLastMatch: month == months.first)
                     }
-                    legend
                 }
+                .padding(.top, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 20)
-            .padding(.bottom, 24)
         }
-        .background(Theme.ground)
         .accessibilityIdentifier("competition.calendar.sheet")
     }
 
     private func monthSection(
         _ month: CompetitionCalendarMonth,
         entries: [CompetitionCalendarDayKey: CompetitionCalendarDayEntry],
-        showsHint: Bool
+        endsAtLastMatch: Bool
     ) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+        let blanks = [CompetitionCalendarDayKey?](repeating: nil, count: month.leadingBlanks)
+        let cells = blanks + month.days.map(Optional.some)
+        let lastPlayed = cells.lastIndex { $0.map { entries[$0] != nil } ?? false }
+        let end = endsAtLastMatch ? (lastPlayed ?? cells.count - 1) + 1 : cells.count
+        let weeks = stride(from: 0, to: end, by: 7).map { start in
+            (start..<start + 7).map { cells.indices.contains($0) ? cells[$0] : nil }
+        }
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(monthTitle(month))
-                    .font(.headline)
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if showsHint {
-                    Text("Tap a day")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondary)
-                }
-            }
+            Text(monthTitle(month))
+                .font(.headline)
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
 
             HStack(spacing: 0) {
                 ForEach(weekdayHeaders.indices, id: \.self) { index in
                     Text(weekdayHeaders[index])
-                        .font(.caption2.weight(.semibold))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity)
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            .accessibilityHidden(true)
 
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(0..<month.leadingBlanks, id: \.self) { _ in
-                    Color.clear.frame(height: 52)
-                }
-                ForEach(month.days, id: \.self) { day in
-                    dayCell(day, entry: entries[day])
+            LazyVStack(spacing: 8) {
+                ForEach(weeks, id: \.self) { week in
+                    let isPlayed = week.contains { $0.map { entries[$0] != nil } ?? false }
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(week.indices, id: \.self) { index in
+                            if let day = week[index] {
+                                dayCell(day, entry: entries[day], showsPicture: isPlayed)
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                            }
+                        }
+                    }
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         }
     }
 
     private func dayCell(
         _ day: CompetitionCalendarDayKey,
-        entry: CompetitionCalendarDayEntry?
+        entry: CompetitionCalendarDayEntry?,
+        showsPicture: Bool
     ) -> some View {
         Button {
             guard let entry else { return }
             dismiss()
             openMatch(entry.competitionID, entry.dayOrdinal)
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 5) {
                 Text(String(day.day))
-                    .font(.caption.weight(entry != nil ? .semibold : .medium).monospacedDigit())
-                    .foregroundStyle(entry != nil ? Theme.ink : Theme.faint)
-                if let entry {
-                    CompetitionRingStack(rings: entry.rings)
-                        .frame(width: ringSize, height: ringSize)
-                    Circle()
-                        .fill(dotColor(for: entry.outcome))
-                        .frame(width: dotSize, height: dotSize)
-                } else {
-                    Color.clear
-                        .frame(width: ringSize, height: ringSize + dotSize + 3)
+                    .font(.caption.weight(entry != nil ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(entry != nil ? Theme.ink : Theme.tertiary)
+                if showsPicture {
+                    picture(entry)
+                        .frame(width: pictureSize, height: pictureSize)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .top)
+            .frame(maxWidth: .infinity, minHeight: showsPicture ? 58 : 24, alignment: .top)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CompetitionPressButtonStyle())
         .disabled(entry == nil)
         .accessibilityLabel(dayAccessibilityLabel(day, entry: entry))
         .accessibilityIdentifier("competition.calendar.day.\(day.year)-\(day.month)-\(day.day)")
     }
 
-    private var legend: some View {
-        HStack(spacing: 14) {
-            legendItem(color: Theme.youFill, text: "You won")
-            legendItem(color: Theme.ink, text: "They won")
-            legendItem(color: Theme.tertiary, text: "Tied")
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.secondary)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func legendItem(color: Color, text: String) -> some View {
-        HStack(spacing: 5) {
-            Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
-            Text(text)
-        }
-    }
-
-    private func dotColor(for outcome: CompetitionOutcome?) -> Color {
-        switch outcome {
-        case .win: Theme.youFill
-        case .loss: Theme.ink
-        case .tie: Theme.tertiary
-        case nil: .clear
+    @ViewBuilder
+    private func picture(_ entry: CompetitionCalendarDayEntry?) -> some View {
+        switch entry?.outcome {
+        case .win:
+            PersonAvatar(name: entry?.ownerName ?? "", size: pictureSize, isYou: true)
+        case .loss:
+            PersonAvatar(
+                name: entry?.opponentName ?? "", photo: entry?.opponentPhoto, size: pictureSize - 4
+            )
+        case .tie:
+            SlantedBar().fill(Theme.tertiary).frame(width: 18, height: 7)
+        case nil:
+            if entry != nil {
+                SlantedBar().fill(Theme.track).frame(width: 18, height: 7)
+            }
         }
     }
 

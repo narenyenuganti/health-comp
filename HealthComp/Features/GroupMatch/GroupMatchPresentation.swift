@@ -16,6 +16,7 @@ enum GroupMatchFormat: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    var rule: String { self == .doubles ? "Partners’ points add up." : "Most points wins." }
     var seatCount: Int { self == .threeWay ? 3 : 4 }
     var matchFormat: MatchFormat { self == .doubles ? .doubles : .freeForAll }
 }
@@ -213,7 +214,7 @@ struct GroupMatchPresentation: Identifiable, Equatable, Sendable {
         case let .chasing(place, gap, behind):
             return isDoubles
                 ? "Your team is \(Self.pointsText(gap)) behind \(names(behind))."
-                : "You're \(Self.placeText(place)). \(Self.pointsText(gap)) behind \(names(behind))."
+                : "You’re \(Self.placeText(place)). \(Self.pointsText(gap)) behind \(names(behind))."
         case let .ahead(margin):
             return "\(isDoubles ? "Your team leads" : "You lead") by \(Self.pointsText(margin))."
         case let .tiedFirst(others):

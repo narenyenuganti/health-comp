@@ -114,7 +114,7 @@ private func activityRingRows(
             return CompetitionRingRow(
                 metric: metric, title: title, detail: "\(number(value)) \(unit)",
                 spokenDetail: "\(number(value)) \(spokenUnit)", points: points[index],
-                valueText: number(value), unitText: unit.uppercased()
+                valueText: number(value), unitText: unit
             )
         }
         return CompetitionRingRow(
@@ -125,7 +125,7 @@ private func activityRingRows(
             points: points[index],
             goalFraction: value / goal,
             valueText: "\(number(value))/\(number(goal))",
-            unitText: unit.uppercased()
+            unitText: unit
         )
     }
 
@@ -224,96 +224,147 @@ func competitionDayRings(
     )
 }
 
-func competitionDayWinnerDotColor(_ outcome: CompetitionDayOutcome) -> Color? {
-    switch outcome {
-    case .won: Theme.youFill
-    case .lost: Theme.ink
-    case .tied: Theme.tertiary
-    case .today, .upcoming, .noData: nil
-    }
-}
-
-func competitionDayHeadline(
-    _ day: LocalCompetitionDayPresentation,
-    currentDayOrdinal: Int?,
-    now: Date,
-    opponentName: String,
-    locale: Locale = .current,
-    timeZone: TimeZone = .current
-) -> (title: String, subtitle: String) {
-    if day.ordinal == currentDayOrdinal {
-        return ("Today", "In progress")
-    }
-    let title = competitionDayText(day.day, now: now, locale: locale, timeZone: timeZone)
-    let subtitle: String = switch competitionDayOutcome(day, currentDayOrdinal: currentDayOrdinal) {
-    case .won: "You won the day"
-    case .lost: "\(opponentName) won the day"
-    case .tied: "Tied"
-    case .today, .upcoming, .noData: "Day \(day.ordinal)"
-    }
-    return (title, subtitle)
-}
-
-func competitionSleepMetadataText(
-    _ reading: CompetitionSleepReading,
-    points: Double?,
-    locale: Locale = .current,
-    timeZone: TimeZone = .current
-) -> String? {
-    var parts: [String] = []
-    if let bedtime = reading.bedtime {
-        parts.append("Bed \(competitionFormattedDate(bedtime, template: "jmm", locale: locale, timeZone: timeZone))")
-    }
-    if let wakeTime = reading.wakeTime {
-        parts.append("up \(competitionFormattedDate(wakeTime, template: "jmm", locale: locale, timeZone: timeZone))")
-    }
-    if let points {
-        parts.append("score \(competitionPointsText(points, locale: locale))")
-    }
-    return parts.isEmpty ? nil : parts.joined(separator: " · ")
-}
-
-struct CompetitionDayRingPairPanel: View {
+struct CompetitionDayCard: View {
+    let competition: LocalCompetitionPresentation
     let day: LocalCompetitionDayPresentation
-    let metrics: CompetitionMetrics
-    let opponentName: String
+    var openNight: (() -> Void)? = nil
+    var openActivity: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .title) private var scoreSize: CGFloat = 28
+    @State private var isGrown = false
 
     var body: some View {
+        let panel = competitionRingPanel(day, locale: locale)
+        VStack(alignment: .leading, spacing: 20) {
+            header
+            if panel?.isPaused == true {
+                CompetitionNotice(
+                    symbol: "pause.circle.fill",
+                    title: "Rings paused in Apple Fitness",
+                    detail: "Resume ring tracking in Apple Fitness."
+                )
+                .accessibilityIdentifier("competition.paused.banner")
+            }
+            sides
+            if panel != nil || day.opponentRingPoints != nil {
+                rows(panel)
+            }
+            if let note = panel?.note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if panel == nil {
+                availability
+            } else if day.metrics.includesActivityRings || day.metrics.isEmpty, let openActivity {
+                CompetitionCardLink("Your activity", action: openActivity)
+                    .accessibilityIdentifier("competition.day.activity")
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .themePanel()
+        .onAppear { isGrown = true }
+    }
+
+    private var isToday: Bool { day.ordinal == competition.currentDayOrdinal }
+    private var isStacked: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    private var metrics: CompetitionMetrics {
+        competition.metrics.isEmpty ? .threeRings : competition.metrics
+    }
+
+    private var showsRings: Bool {
+        metrics.activeActivityIndices.count == 3
+            && (day.opponentRevealedPoints == nil || day.opponentRingPoints != nil)
+    }
+
+    private var header: some View {
+        let headline = competitionDayCardHeadline(
+            day,
+            currentDayOrdinal: competition.currentDayOrdinal,
+            opponentName: competition.opponentDisplayName,
+            locale: locale
+        )
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
+            Text(headline.title)
+                .font(.title3.bold())
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if !isStacked { Spacer(minLength: 0) }
+            Text(headline.detail)
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(isStacked ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Day \(day.ordinal), \(headline.title), \(headline.detail)")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("competition.selectedDay.header")
+    }
+
+    private var sides: some View {
         let stacks = competitionDayRings(day, metrics: metrics)
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 16))
+        let layout = isStacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-        layout {
+        return layout {
             side(
+                .you,
                 rings: stacks.owner,
                 points: day.ownerAcceptedPoints,
-                color: Theme.you,
-                name: "You",
-                rollID: "you",
-                spoken: "You, \(competitionOwnerAccessibilityText(day, locale: locale))",
-                identifier: "competition.dayPair.you"
+                spoken: "You, \(competitionOwnerAccessibilityText(day, locale: locale))"
             )
+            .accessibilityIdentifier("competition.dayPair.you")
             side(
+                .them,
                 rings: stacks.opponent,
                 points: day.opponentRevealedPoints,
-                color: Theme.ink,
-                name: opponentName,
-                rollID: "opponent",
-                spoken: "\(opponentName), \(opponentSpoken)",
-                identifier: "competition.dayPair.opponent"
+                spoken: "\(competition.opponentDisplayName), \(opponentSpoken)"
             )
+            .accessibilityIdentifier("competition.dayPair.opponent")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity)
-        .themePanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("competition.dayPair")
+    }
+
+    private func side(
+        _ holder: CompetitionBeltHolder,
+        rings: [CompetitionRing],
+        points: Double?,
+        spoken: String
+    ) -> some View {
+        let isYou = holder == .you
+        return VStack(alignment: isStacked ? .leading : .center, spacing: 14) {
+            if showsRings {
+                ActivityRingsWell(rings: rings)
+                    .frame(maxWidth: 132)
+            }
+            HStack(spacing: 9) {
+                PersonAvatar(
+                    name: isYou ? competition.ownerDisplayName : competition.opponentDisplayName,
+                    photo: isYou ? nil : competition.opponentProfileID,
+                    size: isYou ? 34 : 28,
+                    isYou: isYou,
+                    isBot: !isYou && competition.isPractice
+                )
+                Text(competitionPointsText(points, locale: locale))
+                    .font(.score(.title))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize()
+                    .scoreRoll(points, id: holder)
+            }
+            .frame(minHeight: 34)
+        }
+        .frame(maxWidth: .infinity, alignment: isStacked ? .leading : .center)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 
     private var opponentSpoken: String {
@@ -322,258 +373,326 @@ struct CompetitionDayRingPairPanel: View {
         } ?? (day.opponentReportedNoData ? "no data" : "not synced")
     }
 
-    private func side(
-        rings: [CompetitionRing],
-        points: Double?,
-        color: Color,
-        name: String,
-        rollID: String,
-        spoken: String,
-        identifier: String
+    private func rows(_ panel: CompetitionRingPanel?) -> some View {
+        let ordered = metrics.orderedMetrics
+        return VStack(spacing: 18) {
+            VStack(spacing: 18) {
+                ForEach(Array(ordered.filter(\.isActivityRing).enumerated()), id: \.element) { index, metric in
+                    row(metric, index: index, panel: panel)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenRings(panel))
+            .accessibilityIdentifier(panel == nil ? "competition.opponentRings" : "competition.ownerRings")
+            if metrics.includesSleep {
+                let sleep = row(.sleep, index: ordered.count - 1, panel: panel)
+                if let openNight {
+                    Button(action: openNight) { sleep.contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            "Sleep, \(isToday ? "last night" : "the night before \(weekdayName(day.day, locale: locale))")"
+                        )
+                        .accessibilityIdentifier("competition.sleep.row")
+                } else {
+                    sleep
+                }
+            }
+        }
+    }
+
+    private func spokenRings(_ panel: CompetitionRingPanel?) -> String {
+        let name = competition.opponentDisplayName
+        let theirs = metrics.orderedMetrics.filter(\.isActivityRing).compactMap { metric in
+            opponentPoints(metric).map {
+                "\(metric.title) \(competitionPointsAccessibilityText($0, locale: locale))"
+            }
+        }
+        guard !theirs.isEmpty else { return panel?.accessibilityLabel ?? "\(name)’s rings" }
+        let them = "\(name)’s rings: \(theirs.joined(separator: ", "))"
+        return [panel?.accessibilityLabel, them].compactMap { $0 }.joined(separator: ". ")
+    }
+
+    private func row(
+        _ metric: CompetitionMetric, index: Int, panel: CompetitionRingPanel?
     ) -> some View {
-        VStack(spacing: 6) {
-            ZStack {
-                CompetitionRingStack(rings: rings)
-                    .frame(width: 104, height: 104)
-                    .moving(Motion.grow, value: rings)
-                    .id(reduceMotion ? day.ordinal : 0)
-                    .transition(Motion.appear)
+        let mine = panel?.rows.first { $0.metric == metric }
+        return CompetitionComparisonRow(
+            title: mine?.title ?? metric.title,
+            you: mine?.points,
+            them: opponentPoints(metric),
+            maximum: metric.maximumDailyPoints,
+            marker: metric.ringColor,
+            opens: metric == .sleep && openNight != nil,
+            isGrown: isGrown,
+            order: index,
+            opponentName: competition.opponentDisplayName
+        )
+    }
+
+    private func opponentPoints(_ metric: CompetitionMetric) -> Double? {
+        switch metric {
+        case .sleep: day.opponentSleepPoints
+        case .move, .exercise, .stand:
+            day.opponentRingPoints.flatMap { points in
+                points.count == 3 ? points[metric == .move ? 0 : metric == .exercise ? 1 : 2] : nil
             }
-            .animation(reduceMotion ? Motion.fade : nil, value: day.ordinal)
-            Text(competitionPointsText(points, locale: locale))
-                .font(.score(size: scoreSize).monospacedDigit())
-                .foregroundStyle(color)
-                .fixedSize()
-                .scoreRoll(points, id: rollID)
-            Text(name)
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder
+    private var availability: some View {
+        if day.ownerLatestAvailability == .notSyncedYet {
+            CompetitionNotice(
+                symbol: "arrow.triangle.2.circlepath",
+                title: competitionOwnerAvailabilityText(.notSyncedYet, ordinal: day.ordinal),
+                detail: isToday ? "Your rings update as you move. Pull down to check now." : nil
+            )
+            .accessibilityIdentifier("competition.notSynced")
+        } else if day.ownerLatestAvailability != .observed {
+            CompetitionNotice(
+                symbol: day.ownerLatestAvailability == .missing
+                    ? "questionmark.circle.fill" : "exclamationmark.triangle.fill",
+                title: competitionOwnerAvailabilityText(day.ownerLatestAvailability, ordinal: day.ordinal)
+            )
+        }
     }
 }
 
-private struct CompetitionPausedRingsBanner: View {
+struct CompetitionNotice: View {
+    let symbol: String
+    let title: String
+    var detail: String? = nil
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("RINGS PAUSED IN APPLE FITNESS")
-                .themeLabel(tracking: 1.0)
-                .foregroundStyle(Theme.youFill)
-            Text("Resume ring tracking in Apple Fitness.")
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol)
                 .font(.headline)
-                .foregroundStyle(Theme.onInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("competition.paused.banner")
-    }
-}
-
-struct ActivityRingsView: View {
-    let panel: CompetitionRingPanel
-    var hourlyPace: [Double] = []
-    var isToday: Bool = false
-    var openNight: (() -> Void)? = nil
-
-    @Environment(\.locale) private var locale
-    @Environment(\.timeZone) private var timeZone
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var showsHourlyPace: Bool {
-        !panel.isPaused
-            && !hourlyPace.isEmpty
-            && !dynamicTypeSize.isAccessibilitySize
-            && panel.rows.contains(where: { $0.metric.isActivityRing })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if panel.isPaused {
-                CompetitionPausedRingsBanner()
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(panel.rows.enumerated()), id: \.offset) { offset, row in
-                    if offset > 0 {
-                        Rectangle()
-                            .fill(Theme.hairline)
-                            .frame(height: 1)
-                            .padding(.vertical, 10)
-                    }
-                    if row.metric == .sleep, let openNight {
-                        Button(action: openNight) { rowView(row, opens: true) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("competition.sleep.row")
-                    } else {
-                        rowView(row, opens: false)
-                    }
-                }
-                if panel.isPaused {
-                    Text("Activity tracking paused")
-                        .font(.caption.bold())
-                        .foregroundStyle(Theme.ink)
-                        .padding(.top, 10)
-                }
-                if let note = panel.note {
-                    Text(note)
-                        .font(.caption)
+                .foregroundStyle(Theme.ink)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(detail)
+                        .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .themePanel()
-            .accessibilityElement(children: .ignore)
-            .accessibilityIdentifier("competition.ownerRings")
-            .accessibilityLabel(panel.accessibilityLabel)
-            .accessibilityAction(named: "Last night") { openNight?() }
-
-            if showsHourlyPace {
-                Text("Each chart shows your hourly pace for that ring. It stays on this iPhone.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 2)
-                    .accessibilityIdentifier("competition.hourlyPace")
-            }
+            Spacer(minLength: 0)
         }
-    }
-
-    private func rowView(_ row: CompetitionRingRow, opens: Bool) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                titleLine(row)
-                valueLine(row)
-                if row.metric == .sleep {
-                    sleepSubtitle(row)
-                } else if showsHourlyPace {
-                    RingHourlyPaceBars(values: hourlyPace, color: row.metric.color)
-                        .padding(.top, 4)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 6) {
-                if let points = row.points {
-                    let score = Text(competitionPointsText(points, locale: locale))
-                        .font(.title3.weight(.heavy).width(.condensed).monospacedDigit())
-                        .foregroundStyle(Theme.ink)
-                    let unit = Text(" pts")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.secondary)
-                    Text("\(score)\(unit)")
-                        .fixedSize()
-                        .scoreRoll(points, id: row.metric)
-                }
-                if opens {
-                    DisclosureChevron()
-                }
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private func titleLine(_ row: CompetitionRingRow) -> some View {
-        if row.metric == .sleep, row.sleepReading != nil {
-            let name = Text(row.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-            let suffix = Text(isToday ? " · last night" : " · night before")
-                .font(.caption)
-                .foregroundStyle(Theme.secondary)
-            Text("\(name)\(suffix)")
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            Text(row.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private func valueLine(_ row: CompetitionRingRow) -> some View {
-        if row.metric == .sleep, let reading = row.sleepReading, reading.minutesAsleep > 0 {
-            let total = Int(reading.minutesAsleep.rounded())
-            let hours = Text("\(total / 60)")
-                .font(.title3.weight(.heavy).width(.condensed).monospacedDigit())
-            let hourUnit = Text("H")
-                .font(.caption2.weight(.bold).width(.condensed))
-            let minutes = Text(" \((total % 60).formatted(.number.precision(.integerLength(2))))")
-                .font(.title3.weight(.heavy).width(.condensed).monospacedDigit())
-            let minuteUnit = Text("M")
-                .font(.caption2.weight(.bold).width(.condensed))
-            Text("\(hours)\(hourUnit)\(minutes)\(minuteUnit)")
-                .foregroundStyle(Theme.sleep)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if let valueText = row.valueText {
-            let value = Text(valueText)
-                .font(.title3.weight(.heavy).width(.condensed).monospacedDigit())
-            let unit = row.unitText.map {
-                Text(" \($0)").font(.caption2.weight(.bold).width(.condensed))
-            } ?? Text("")
-            Text("\(value)\(unit)")
-                .foregroundStyle(row.metric.color)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            Text(row.detail)
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private func sleepSubtitle(_ row: CompetitionRingRow) -> some View {
-        if let reading = row.sleepReading,
-           reading.minutesAsleep > 0,
-           let subtitle = competitionSleepMetadataText(
-               reading,
-               points: row.points,
-               locale: locale,
-               timeZone: timeZone
-           ) {
-            Text(subtitle)
-                .font(.caption)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
-        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(Theme.ground, in: RoundedRectangle(cornerRadius: Theme.insetRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
-private struct RingHourlyPaceBars: View {
-    let values: [Double]
-    let color: Color
+struct CompetitionCardLink: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(values.indices, id: \.self) { hour in
-                let value = min(max(values[hour], 0), 1)
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(color)
-                    .opacity(value > 0.05 ? 1 : 0.18)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: max(2, 30 * value))
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Theme.hairline)
+                .frame(height: 1)
+            Button(action: action) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    DisclosureChevron()
+                }
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(CompetitionPressButtonStyle())
+        }
+        .padding(.bottom, -14)
+    }
+}
+
+func competitionDayCardHeadline(
+    _ day: LocalCompetitionDayPresentation,
+    currentDayOrdinal: Int?,
+    opponentName: String,
+    locale: Locale = .current
+) -> (title: String, detail: String) {
+    let isToday = day.ordinal == currentDayOrdinal
+    let title = isToday ? "Today" : weekdayName(day.day, locale: locale)
+    guard let you = day.ownerAcceptedPoints, let them = day.opponentRevealedPoints else {
+        return (title, isToday ? "In progress" : "Day \(day.ordinal)")
+    }
+    let margin = competitionDisplayedMargin(userPoints: you, opponentPoints: them)
+    guard margin != 0 else { return (title, isToday ? "All square" : "Tied") }
+    let points = competitionPointsText(abs(margin), locale: locale)
+    if isToday {
+        return (title, margin > 0 ? "You lead by \(points)" : "\(opponentName) leads by \(points)")
+    }
+    return (title, margin > 0 ? "You won by \(points)" : "\(opponentName) won by \(points)")
+}
+
+struct CompetitionActivityDetail: View {
+    let panel: CompetitionRingPanel
+    var hourlyPace: [Double] = []
+
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var rows: [CompetitionRingRow] { panel.rows.filter(\.metric.isActivityRing) }
+    private var sleep: CompetitionRingRow? { panel.rows.first { $0.metric == .sleep } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if rows.count == 3 {
+                ActivityRings(
+                    move: progress(.move), exercise: progress(.exercise), stand: progress(.stand)
+                )
+                .frame(width: 196, height: 196)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .accessibilityHidden(true)
+            }
+            let layout = dynamicTypeSize.isAccessibilitySize || rows.count < 3
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            if !rows.isEmpty {
+                layout {
+                    ForEach(rows, id: \.metric) { row in
+                        reading(row)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            if let sleep { reading(sleep) }
+            if !hourlyPace.isEmpty, !panel.isPaused, !dynamicTypeSize.isAccessibilitySize,
+               rows.contains(where: { $0.metric == .move }) {
+                CompetitionHourlyMove(values: hourlyPace)
             }
         }
-        .frame(height: 30, alignment: .bottom)
-        .moving(Motion.grow, value: values)
-        .accessibilityHidden(true)
+        .padding(22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.colorScheme, .dark)
+        .background(.black, in: RoundedRectangle(cornerRadius: Theme.stageRadius, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func reading(_ row: CompetitionRingRow) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.title)
+                .font(.subheadline)
+                .foregroundStyle(Theme.ink)
+            let value = Text(row.valueText ?? row.detail)
+                .font(.score(.title2))
+            let unit = Text(row.unitText.map { " \($0)" } ?? "")
+                .font(.footnote.weight(.semibold))
+            Text("\(value)\(unit)")
+                .foregroundStyle(row.metric.ringColor)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.6)
+            if let points = row.points {
+                Text("\(competitionPointsText(points, locale: locale)) points")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(row.title), \(row.spokenDetail)"
+                + (row.points.map { ", \(competitionPointsAccessibilityText($0, locale: locale))" } ?? "")
+        )
+    }
+
+    private func progress(_ metric: CompetitionMetric) -> Double {
+        rows.first { $0.metric == metric }?.goalFraction ?? 0
+    }
+}
+
+struct CompetitionHourlyMove: View {
+    let values: [Double]
+
+    @Environment(\.locale) private var locale
+    @State private var isGrown = false
+
+    var body: some View {
+        let peak = values.enumerated().max { $0.element < $1.element }?.offset ?? 0
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Move by hour")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                Text("Peak \(hour(peak))")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.secondary)
+            }
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(values.indices, id: \.self) { index in
+                    Capsule()
+                        .fill(values[index] > 0.02 ? Theme.ringMove : Theme.ringMove.opacity(0.28))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: isGrown ? max(4, 56 * CGFloat(min(max(values[index], 0), 1))) : 4)
+                        .moving(Motion.grow(index, of: values.count), value: isGrown)
+                }
+            }
+            .frame(height: 56, alignment: .bottom)
+            HStack {
+                ForEach([0, 6, 12, 18], id: \.self) { mark in
+                    Text(hour(mark))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(Theme.tertiary)
+            Text("Hourly Move stays on this iPhone.")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+        }
+        .onAppear { isGrown = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Move by hour, peak around \(hour(peak)). Hourly Move stays on this iPhone.")
+        .accessibilityIdentifier("competition.hourlyPace")
+    }
+
+    private func hour(_ hour: Int) -> String {
+        guard let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: .now) else {
+            return "\(hour)"
+        }
+        return date.formatted(.dateTime.hour().locale(locale))
+    }
+
+#if DEBUG
+    static func testLabCurve(for day: CompetitionDay) -> [Double] {
+        let base: [Double] = [
+            0.05, 0.02, 0.02, 0.02, 0.02, 0.03,
+            0.10, 0.28, 0.34, 0.16, 0.14, 0.22,
+            0.52, 0.32, 0.14, 0.16, 0.24, 0.62,
+            0.98, 0.84, 0.36, 0.18, 0.08, 0.03,
+        ]
+        let shift = abs(day.day) % 3
+        return base.indices.map { base[($0 + shift) % base.count] }
+    }
+#endif
+}
+
+extension CompetitionMetric {
+    var ringColor: Color {
+        switch self {
+        case .move: Theme.ringMove
+        case .exercise: Theme.ringExercise
+        case .stand: Theme.ringStand
+        case .sleep: Theme.sleep
+        }
     }
 }
 
@@ -703,8 +822,8 @@ struct CompetitionWhatItTakesPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .leading) {
                 Text(takes.headline)
-                    .font(.title3.weight(.heavy).width(.condensed))
-                    .foregroundStyle(takes.points == nil ? Theme.ink : Theme.you)
+                    .font(.title3.bold())
+                    .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .scoreRoll(takes.points, id: headlineID)
             }
@@ -715,7 +834,7 @@ struct CompetitionWhatItTakesPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(20)
         .themePanel()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(takes.accessibilityLabel)
@@ -730,6 +849,7 @@ struct CompetitionWhatItTakesPanel: View {
 struct CompetitionTodayRings: Equatable, Sendable {
     let panel: CompetitionRingPanel
     let points: Double?
+    let maximum: Double
     let updated: String?
 }
 
@@ -751,6 +871,7 @@ func competitionTodayRings(
         return CompetitionTodayRings(
             panel: panel,
             points: points.count == panel.rows.count ? points.reduce(0, +) : nil,
+            maximum: day.dailyMaximum,
             updated: competition.lastSuccessfulFullWindowRefreshAt.map {
                 "Updated \(competitionUpdatedText($0, now: competition.evaluatedAt, locale: locale, timeZone: timeZone))"
             }
@@ -766,43 +887,17 @@ struct CompetitionTodayRingsSheet: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
-    @State private var height: CGFloat = 240
-    @State private var isShown = false
 
     var body: some View {
         let today = competitionTodayRings(competitions, locale: locale, timeZone: timeZone)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionLabel("YOUR RINGS TODAY")
-                        Spacer(minLength: 8)
-                        updated(today)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        SectionLabel("YOUR RINGS TODAY")
-                        updated(today)
-                    }
-                }
-                if let today {
-                    rings(today)
-                } else {
-                    personalActivity
-                        .task { await loadActivity() }
-                }
+        CompetitionDrawer(title: "Your rings today", subtitle: today?.updated, fitsContent: true) {
+            if let today {
+                scored(today)
+            } else {
+                personalActivity
+                    .task { await loadActivity() }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.top, 28)
-            .padding(.bottom, 20)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Theme.ground)
-        .presentationDetents([.height(height)])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.ground)
-        .onAppear { isShown = true }
     }
 
     @ViewBuilder
@@ -810,31 +905,13 @@ struct CompetitionTodayRingsSheet: View {
         switch activity {
         case .reading(let snapshot):
             let rows = activityRingRows(snapshot, metrics: .threeRings, locale: locale)
-            VStack(alignment: .leading, spacing: 18) {
-                ForEach(rows, id: \.metric) { row in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(row.title)
-                                .themeLabel()
-                                .textCase(.uppercase)
-                            Spacer(minLength: 8)
-                            Text(row.detail)
-                                .font(.headline.weight(.semibold).monospacedDigit())
-                        }
-                        if let fraction = row.goalFraction {
-                            TodayRingBar(fraction: fraction, color: row.metric.color)
-                                .frame(height: 8)
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(row.title), \(row.spokenDetail)")
-                }
-                if snapshot.isPaused == true {
-                    Text("Activity tracking paused")
-                        .font(.caption.bold())
-                }
-            }
-            .foregroundStyle(Theme.ink)
+            CompetitionActivityDetail(panel: CompetitionRingPanel(
+                rows: rows,
+                isPaused: snapshot.isPaused == true,
+                note: nil,
+                accessibilityLabel: ""
+            ))
+            if snapshot.isPaused == true { paused }
         case .empty:
             Text("No activity rings are available from Apple Health today.")
                 .foregroundStyle(Theme.secondary)
@@ -846,195 +923,38 @@ struct CompetitionTodayRingsSheet: View {
         }
     }
 
-    @ViewBuilder
-    private func updated(_ today: CompetitionTodayRings?) -> some View {
-        if let updated = today?.updated {
-            Text(updated)
-                .themeLabel()
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.secondary)
-        }
+    private var paused: some View {
+        Text("Activity tracking paused")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.ink)
     }
 
-    private func rings(_ today: CompetitionTodayRings) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
-                ForEach(Array(today.panel.rows.enumerated()), id: \.offset) { index, row in
-                    let closes = isShown ? (row.points ?? 0) / 100 : 0
-                    GridRow {
-                        Text(row.title)
-                            .themeLabel()
-                            .textCase(.uppercase)
-                            .foregroundStyle(Theme.ink)
-                        TodayRingBar(fraction: closes / 2, color: row.metric.color)
-                            .frame(height: 14)
-                            .moving(Motion.grow(index, of: today.panel.rows.count), value: closes)
-                        Text(competitionPointsText(row.points, locale: locale))
-                            .font(.headline.weight(.heavy).width(.condensed).monospacedDigit())
-                            .foregroundStyle(Theme.ink)
-                            .gridColumnAlignment(.trailing)
-                    }
-                }
-            }
-            Group {
-                if let points = today.points {
-                    let pointsText = Text(competitionPointsText(points, locale: locale))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Theme.ink)
-                    Text("\(pointsText) of \(Self.dailyMaximum) points today")
-                } else {
-                    Text("No points yet today")
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(Theme.secondary)
-            if today.panel.isPaused {
-                Text("Activity tracking paused")
-                    .font(.caption.bold())
+    private func scored(_ today: CompetitionTodayRings) -> some View {
+        let maximum = Int(today.maximum)
+        return VStack(alignment: .leading, spacing: 14) {
+            CompetitionActivityDetail(panel: today.panel)
+            if let points = today.points {
+                let shown = Text(competitionPointsText(points, locale: locale))
+                    .fontWeight(.semibold)
                     .foregroundStyle(Theme.ink)
+                Text("\(shown) of \(maximum) points today")
+            } else {
+                Text("No points yet today")
             }
+            if today.panel.isPaused { paused }
             if let note = today.panel.note {
                 Text(note)
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .font(.subheadline)
+        .foregroundStyle(Theme.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             today.panel.accessibilityLabel + " " + (today.points.map {
-                "\(competitionPointsAccessibilityText($0, locale: locale)) of \(Self.dailyMaximum) today."
+                "\(competitionPointsAccessibilityText($0, locale: locale)) of \(maximum) today."
             } ?? "No points yet today.")
         )
         .accessibilityIdentifier("home.todayRings")
-    }
-
-    private static let dailyMaximum = Int(ActivityScore.maximumDailyPoints)
-}
-
-struct CompetitionHourlyPaceView: View {
-    let day: CompetitionDay
-    let points: Double?
-
-    @State private var buckets: [Double] = []
-    @Environment(\.timeZone) private var timeZone
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var displayedBuckets: [Double] {
-        if !buckets.isEmpty { return buckets }
-#if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--multi-user-competition-test-lab"),
-           let points, points > 0 {
-            return Self.testLabCurve(for: day)
-        }
-#endif
-        return []
-    }
-
-    var body: some View {
-        let values = displayedBuckets
-        Group {
-            if !values.isEmpty, !dynamicTypeSize.isAccessibilitySize {
-                let peakHour = values.enumerated().max(by: { $0.element < $1.element })?.offset ?? 18
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        SectionLabel("24H PACE")
-                        Spacer(minLength: 8)
-                        Text("PEAK \(Self.hourLabel(peakHour))")
-                            .themeLabel()
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    HStack(alignment: .bottom, spacing: 2) {
-                        ForEach(values.indices, id: \.self) { hour in
-                            let value = values[hour]
-                            SlantedBar()
-                                .fill(barColor(value: value))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: max(3, 44 * value))
-                        }
-                    }
-                    .frame(height: 44, alignment: .bottom)
-                    HStack {
-                        Text("12A")
-                        Spacer()
-                        Text("6A")
-                        Spacer()
-                        Text("12P")
-                        Spacer()
-                        Text("6P")
-                        Spacer()
-                        Text("11P")
-                    }
-                    .font(.caption2.weight(.bold).width(.condensed))
-                    .foregroundStyle(Theme.tertiary)
-                    Text("On-device hourly rhythm. Stays on this iPhone.")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.secondary)
-                }
-                .padding(16)
-                .themePanel()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("24 hour pace, peak around \(Self.hourLabel(peakHour)). Stays on this iPhone.")
-                .accessibilityIdentifier("competition.hourlyPace")
-            }
-        }
-        .task(id: day) {
-            buckets = await HealthKitProvider.readLocalHourlyPace(for: day, timeZone: timeZone)
-        }
-    }
-
-    private func barColor(value: Double) -> Color {
-        if value >= 0.72 { return Theme.exercise }
-        if value >= 0.25 { return Theme.move }
-        if value > 0.05 { return Theme.stand }
-        return Theme.track
-    }
-
-    static func hourLabel(_ hour: Int) -> String {
-        switch hour {
-        case 0: "12 AM"
-        case 1..<12: "\(hour) AM"
-        case 12: "12 PM"
-        default: "\(hour - 12) PM"
-        }
-    }
-
-    static func testLabCurve(for day: CompetitionDay) -> [Double] {
-        let base: [Double] = [
-            0.05, 0.02, 0.02, 0.02, 0.02, 0.03,
-            0.10, 0.28, 0.34, 0.16, 0.14, 0.22,
-            0.52, 0.32, 0.14, 0.16, 0.24, 0.62,
-            0.98, 0.84, 0.36, 0.18, 0.08, 0.03,
-        ]
-        let shift = abs(day.day) % 3
-        return base.indices.map { index in
-            base[(index + shift) % base.count]
-        }
-    }
-}
-
-private struct TodayRingBar: View {
-    let fraction: Double
-    let color: Color
-
-    var body: some View {
-        TodayRingSegments(fraction: 1)
-            .fill(Theme.track)
-            .overlay { TodayRingSegments(fraction: fraction).fill(color) }
-    }
-}
-
-private struct TodayRingSegments: Shape {
-    var fraction: Double
-
-    var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let fill = min(1, max(0, fraction))
-        guard fill > 0 else { return Path() }
-        return SlantedBar().path(in: CGRect(x: rect.minX, y: rect.minY, width: rect.width * fill, height: rect.height))
     }
 }

@@ -39,24 +39,17 @@ final class AppFeatureTests: XCTestCase {
         }
         XCTAssertEqual(LaunchMarkFrame(at: 0.4).growth[0], 0, accuracy: 0.001)
 
-        let whole = LaunchMarkFrame(at: 0.56, handoff: 0.4, landing: .score)
+        let whole = LaunchMarkFrame(at: 0.56, handoff: 0.4, lands: true)
         for length in whole.growth { XCTAssertEqual(length, 1, accuracy: 0.001) }
-        let split = LaunchMarkFrame(at: 0.4 + LaunchMarkFrame.duration, handoff: 0.4, landing: .score)
+        let split = LaunchMarkFrame(at: 0.4 + LaunchMarkFrame.duration, handoff: 0.4, lands: true)
         XCTAssertEqual(split.travel, 1, accuracy: 0.001)
-        XCTAssertEqual(split.barsLeave, 1, accuracy: 0.001)
-        XCTAssertEqual(split.barsOpacity, 0, accuracy: 0.001)
-        XCTAssertEqual(split.blockOpacity, 0, accuracy: 0.001)
-
-        let slot = LaunchMarkFrame(at: 5 + LaunchMarkFrame.duration, handoff: 5, landing: .slot)
-        XCTAssertEqual(slot.travel, 1, accuracy: 0.001)
-        XCTAssertEqual(slot.barsLeave, 0)
-        XCTAssertEqual(slot.barsOpacity, 1)
-        XCTAssertEqual(slot.blockOpacity, 0, accuracy: 0.001)
-        XCTAssertEqual(slot.slotOpacity, 1, accuracy: 0.001)
+        XCTAssertEqual(split.leave, 1, accuracy: 0.001)
+        XCTAssertEqual(split.white, 1, accuracy: 0.001)
+        XCTAssertEqual(split.opacity, 0, accuracy: 0.001)
 
         let faded = LaunchMarkFrame(at: 5.2, handoff: 5)
         XCTAssertEqual(faded.travel, 0)
-        XCTAssertEqual(faded.barsOpacity, 0, accuracy: 0.001)
+        XCTAssertEqual(faded.opacity, 0, accuracy: 0.001)
     }
 
     @MainActor

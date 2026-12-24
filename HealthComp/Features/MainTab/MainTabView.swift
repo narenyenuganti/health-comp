@@ -9,6 +9,7 @@ struct MainTabView: View {
     var openAccount: (() -> Void)?
 
     @Environment(\.scenePhase) private var scenePhase
+    @Namespace private var matchZoom
     @State private var isChallengePresented = false
     @State private var challengeSheetRoutes: [CompetitionHomeRoute] = []
     @AppStorage(CompetitionMotionSeen.storageKey)
@@ -108,6 +109,7 @@ struct MainTabView: View {
         )) { link in
             ChallengeFromLinkView(
                 link: link,
+                ownName: store.competition.ownProfile?.displayName ?? "",
                 status: store.competition.challengeSheetStatus,
                 metrics: Binding(
                     get: { store.competition.inviteMetrics },
@@ -152,6 +154,10 @@ struct MainTabView: View {
                 && store.inviteClaimStatus == .idle && store.challengeFromLink == nil
         }
         .environment(\.profilePhotos, store.competition.profilePhotoImages)
+        .task(id: store.competition.profilePhotoImages) {
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            await CompetitionFaceWriter.shared.show(store.competition.profilePhotoImages)
+        }
     }
 
     private var newMatchPeople: [GroupMatchPlayer] {
@@ -254,6 +260,8 @@ struct MainTabView: View {
                         openRecap: { recapPeriod = $0 },
                         isUpdating: isLogoUpdating
                     )
+                    .environment(\.competitionZoomNamespace, matchZoom)
+                    .environment(\.versusSeats, nil)
                     .sheet(isPresented: $isChallengePresented, onDismiss: dismissChallengeSheet) {
                         challengeSheet(publication: publication)
                     }
@@ -290,20 +298,20 @@ struct MainTabView: View {
                             openRecap: { recapPeriod = $0 },
                             openMatch: { homeStack.wrappedValue.append(.competition($0, dayOrdinal: $1)) }
                         )
-                        .toolbarRole(.editor)
+                        .pushedToolbar()
                     }
                 case .friends:
                     FriendsView(store: store)
-                        .toolbarRole(.editor)
+                        .pushedToolbar()
                 case let .person(identity):
                     if let publication = store.competition.publication {
                         personScreen(identity, publication: publication)
-                            .toolbarRole(.editor)
+                            .pushedToolbar()
                     }
                 case let .profile(identity):
                     if let publication = store.competition.publication {
                         profileScreen(identity, publication: publication)
-                            .toolbarRole(.editor)
+                            .pushedToolbar()
                     }
                 case .ownProfile:
                     if let publication = store.competition.publication {
@@ -314,29 +322,30 @@ struct MainTabView: View {
                             setSharesCareer: { store.send(.competition(.careerSharingChanged($0))) },
                             edit: { store.send(.accountPresentationChanged(true)) }
                         )
-                        .toolbarRole(.editor)
+                        .pushedToolbar()
                         .task { store.send(.competition(.careerSharingRequested)) }
                     }
                 case let .records(identity):
                     if let publication = store.competition.publication {
                         CompetitionRecordsView(publication: publication, opponentIdentity: identity)
-                            .toolbarRole(.editor)
+                            .pushedToolbar()
                     }
                 case .ownBadges:
                     if let publication = store.competition.publication {
                         CompetitionBadgesView(publication: publication) {
                             homeStack.wrappedValue.append(.competition($0))
                         }
-                        .toolbarRole(.editor)
+                        .pushedToolbar()
                     }
                 case .ownRecords:
                     if let publication = store.competition.publication {
                         CompetitionOwnRecordsView(publication: publication)
-                            .toolbarRole(.editor)
+                            .pushedToolbar()
                     }
                 case let .competition(id, dayOrdinal):
                     competitionScreen(id, dayOrdinal: dayOrdinal)
-                        .toolbarRole(.editor)
+                        .pushedToolbar()
+                        .competitionZoomDestination(id, in: matchZoom, isOn: opensFromCard(id))
                         .onChange(of: completedResultTitle(id)) { old, title in
                             if old == nil, let title {
                                 AccessibilityNotification.Announcement(title).post()
@@ -735,8 +744,7 @@ struct MainTabView: View {
                             PersonAvatar(
                                 name: name,
                                 size: 34,
-                                isYou: true,
-                                initialFont: .headline.width(.condensed)
+                                isYou: true
                             )
                         } else {
                             Image(systemName: "person.fill")
@@ -750,6 +758,13 @@ struct MainTabView: View {
                 }
             }
         }
+    }
+
+    private func opensFromCard(_ id: CompetitionID) -> Bool {
+        guard homeStack.wrappedValue.count == 1, let publication = store.competition.publication else { return false }
+        let layout = competitionHomeLayout(publication.dashboard, now: publication.evaluatedAt)
+        return ([layout.hero].compactMap { $0 } + layout.live).contains { $0.id == id }
+            || publication.dashboard.groupMatches.contains { $0.id == id && $0.isLiveCard && !$0.hasLeft($0.viewer) }
     }
 
     private var isTourDue: Bool {
@@ -905,7 +920,12 @@ struct MainTabView: View {
                     replayIntro: CompetitionVersusIntroGate.isEnabled
                         && competitionVersusIntroContent(competition, in: publication, isReplay: true) != nil
                         ? { replaysVersus = true } : nil,
-                    initialSelectedDayOrdinal: selectedDayOrdinals[id]
+                    initialSelectedDayOrdinal: selectedDayOrdinals[id],
+                    belt: competitionBeltGoingIn(
+                        competition,
+                        in: publication.dashboard.competitions,
+                        records: competitionOpponentRecords(publication.dashboard.competitions)
+                    )
                 )
 
             case .completed, .archived:
@@ -1097,19 +1117,24 @@ private struct CompetitionClosedChallengeView: View {
             competition, locale: locale, timeZone: timeZone
         )
         let isCancelledMatch = if case .cancelled = competition.lifecycle { true } else { false }
-        ContentUnavailableView {
-            Label(
-                text?.title ?? competition.opponentDisplayName,
-                systemImage: isCancelledMatch
-                    ? "calendar.badge.minus" : "person.crop.circle.badge.xmark"
+        ScrollView {
+            CompetitionChallengeStage(
+                ownName: competition.ownerDisplayName,
+                opponentName: competition.opponentDisplayName,
+                opponentPhoto: competition.opponentProfileID,
+                title: text?.title ?? "Challenge closed",
+                detail: isCancelledMatch
+                    ? "\(competition.opponentDisplayName) cancelled it before it started. Nothing was recorded."
+                    : text.map { "\($0.line)." },
+                isAnswered: false
             )
-        } description: {
-            if isCancelledMatch {
-                Text("\(competition.opponentDisplayName) cancelled it before it started. Nothing was recorded.")
-            } else if let line = text?.line {
-                Text("\(line).")
-            }
-        } actions: {
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+        }
+        .pageEdge()
+        .safeAreaInset(edge: .bottom) {
             if competitionIsClosedOutgoing(competition.lifecycle), canChallengeAgain {
                 Button(action: challengeAgain) {
                     BusyLabel("Challenge \(competition.opponentDisplayName) Again", isBusy: isInFlight)
@@ -1117,6 +1142,7 @@ private struct CompetitionClosedChallengeView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(isInFlight)
                 .accessibilityIdentifier("competition.closed.again")
+                .pinnedFooter()
             }
         }
         .background(Theme.ground)
@@ -1153,6 +1179,17 @@ private struct DrawerInteractivePop: UIViewControllerRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             isEnabled
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func pushedToolbar() -> some View {
+        if #available(iOS 26, *) {
+            self
+        } else {
+            toolbarRole(.editor)
         }
     }
 }

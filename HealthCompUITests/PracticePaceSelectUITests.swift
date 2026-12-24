@@ -8,7 +8,8 @@ final class PracticePaceSelectUITests: PracticeLabUITestCase {
         let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "competition.practice.pace."))
         XCTAssertEqual(tiles.count, 4)
         for name in ["Chill", "Pacer", "Erratic", "Beast"] {
-            XCTAssertEqual(app.buttons["competition.practice.pace.\(name.lowercased())"].label, name)
+            let label = app.buttons["competition.practice.pace.\(name.lowercased())"].label
+            XCTAssertTrue(label.hasPrefix("\(name), "), label)
         }
 
         let beast = app.buttons["competition.practice.pace.beast"]

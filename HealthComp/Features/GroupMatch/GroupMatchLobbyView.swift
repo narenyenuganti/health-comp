@@ -28,35 +28,18 @@ struct GroupMatchLobbyView: View {
 
     private var waiting: some View {
         GroupMatchPage {
-            ViewThatFits(in: .horizontal) {
-                HStack { waitingLabels }
-                VStack(alignment: .leading, spacing: 6) { waitingLabels }
-            }
-            .themeLabel()
-            .textCase(.uppercase)
-            .foregroundStyle(Theme.secondary)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("competition.group.lobby.status")
-            VStack(alignment: .leading, spacing: 6) {
-                versusTitle
-                    .font(.largeTitle.weight(.heavy).width(.condensed))
-                    .textCase(.uppercase)
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(isScheduled
-                    ? isHost ? "Until Day 1, you can still cancel." : "Until Day 1, you can still withdraw."
-                    : "Starts once every seat has accepted.")
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            GroupMatchLineupStage(
+                match: match,
+                title: waitingTitle,
+                detail: waitingDetail,
+                identifier: "competition.group.lobby.status"
+            )
             GroupMatchLineupPanels(match: match, identifier: "competition.group.lobby.seat")
-            if isHost {
-                Text("To change the players or the format, cancel this match and create a new one.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(waitingNote)
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
         } actions: {
             failure
             if isHost {
@@ -79,26 +62,22 @@ struct GroupMatchLobbyView: View {
         return competitionDayText(start, weekday: true, includesYear: false, locale: locale, timeZone: zone)
     }
 
-    @ViewBuilder
-    private var waitingLabels: some View {
-        let waitingFor = match.seats.filter { $0.invite == .invited }.count
-        Text(isScheduled ? "Everyone’s in" : "Waiting for \(waitingFor)")
-        Spacer(minLength: 12)
-        if isScheduled, let startDay {
-            Text("Starts \(startDay)")
-        } else if case let .pending(_, createdAt, expiresAt?) = match.lifecycle {
-            Text("Answer by \(competitionMomentText(expiresAt, now: createdAt, locale: locale, timeZone: timeZone))")
-        }
+    private var waitingTitle: String {
+        isScheduled ? "Everyone’s in" : "Waiting for \(match.seats.filter { $0.invite == .invited }.count)"
     }
 
-    private var versusTitle: Text {
-        let you = Text("You").foregroundStyle(Theme.you)
-        let vs = Text("vs").foregroundStyle(Theme.secondary)
-        guard match.format == .doubles, let team = match.viewer.team else {
-            return Text("\(you) \(vs) \(match.format == .threeWay ? "two" : "three")")
+    private var waitingDetail: String? {
+        if isScheduled { return startDay.map { "Starts \($0)" } }
+        guard case let .pending(_, createdAt, expiresAt?) = match.lifecycle else { return nil }
+        return "Expires \(competitionMomentText(expiresAt, now: createdAt, locale: locale, timeZone: timeZone))"
+    }
+
+    private var waitingNote: String {
+        if isScheduled {
+            return isHost ? "Until Day 1, you can still cancel." : "Until Day 1, you can still withdraw."
         }
-        let partner = match.seats.first { $0.team == team && $0.id != match.viewerSeatID }?.name ?? ""
-        return Text("\(you) + \(partner) \(vs) \(match.name(of: .team(team == 1 ? 2 : 1)))")
+        return "Starts once every seat has accepted."
+            + (isHost ? " To change the players or the format, cancel this match and create a new one." : "")
     }
 
     private func quietCommand(_ title: String, _ command: GroupMatchCommand, identifier: String) -> some View {
@@ -136,11 +115,7 @@ struct GroupMatchLobbyView: View {
 
     private var closed: some View {
         GroupMatchPage {
-            Text(isCancelled ? "Cancelled" : "Didn’t start")
-                .themeLabel()
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.secondary)
-            GroupMatchHeading(closedTitle, detail: closedDetail)
+            GroupMatchLineupStage(match: match, title: closedTitle, detail: closedDetail)
             GroupMatchLineupPanels(match: match, identifier: "competition.group.lobby.seat")
         } actions: {
             if isHost {
@@ -199,7 +174,7 @@ struct GroupMatchPage<Content: View, Actions: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 content
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: 8) { actions }
@@ -207,20 +182,17 @@ struct GroupMatchPage<Content: View, Actions: View>: View {
             }
             .frame(maxWidth: 560, alignment: .leading)
             .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
+        .pageEdge()
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             if !dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 8) { actions }
                     .frame(maxWidth: 560)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             }
         }
         .background(Theme.ground)
@@ -239,14 +211,26 @@ struct GroupMatchHeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.largeTitle.weight(.heavy).width(.condensed))
-                .textCase(.uppercase)
+                .font(.largeTitle.bold())
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(detail)
                 .foregroundStyle(Theme.secondary)
+                .contentTransition(.opacity)
+                .animation(Motion.fade, value: detail)
         }
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 4)
+        .padding(.bottom, 8)
+    }
+}
+
+struct GroupMatchPanelDivider: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        CompetitionRowDivider(inset: dynamicTypeSize.isAccessibilitySize ? 0 : Theme.rowInset - Theme.cardInset)
+            .padding(.trailing, -Theme.cardInset)
     }
 }
 
@@ -255,8 +239,8 @@ struct GroupMatchPanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Theme.cardInset)
+            .padding(.vertical, 6)
             .themePanel()
     }
 }
@@ -265,10 +249,9 @@ struct GroupMatchTeamLabel: View {
     let isYours: Bool
 
     var body: some View {
-        Text(isYours ? "YOUR TEAM" : "THEIR TEAM")
-            .themeLabel()
-            .foregroundStyle(isYours ? Theme.you : Theme.ink)
-            .accessibilityAddTraits(.isHeader)
+        SectionLabel(isYours ? "Your team" : "Their team")
+            .padding(.horizontal, 4)
+            .padding(.top, 16)
     }
 }
 
@@ -283,21 +266,21 @@ struct GroupMatchSeatRow<Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             avatar.dynamicTypeSize(...DynamicTypeSize.xLarge)
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 Text(name)
-                    .fontWeight(kind == .you ? .bold : nil)
-                    .foregroundStyle(kind == .you ? Theme.you : kind == .empty ? Theme.secondary : Theme.ink)
+                    .font(.headline)
+                    .foregroundStyle(kind == .empty ? Theme.secondary : Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
         }
         .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 8 : 0)
-        .frame(minHeight: 56)
+        .frame(minHeight: 66)
     }
 
     @ViewBuilder
@@ -305,11 +288,11 @@ struct GroupMatchSeatRow<Trailing: View>: View {
         switch kind {
         case .empty:
             Circle()
-                .strokeBorder(Theme.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                .frame(width: 32, height: 32)
+                .strokeBorder(Theme.outline, style: StrokeStyle(lineWidth: 2, dash: [5, 5]))
+                .frame(width: 46, height: 46)
                 .accessibilityHidden(true)
         default:
-            PersonAvatar(name: name, photo: photo, size: 32, isYou: kind == .you, isBot: kind == .bot)
+            PersonAvatar(name: name, photo: photo, size: 46, isYou: kind == .you, isBot: kind == .bot)
         }
     }
 }
@@ -326,7 +309,11 @@ struct GroupMatchLineupPanels: View {
             GroupMatchTeamLabel(isYours: false)
             panel(match.seats.filter { $0.team != team })
         } else {
-            if let title { SectionLabel(title) }
+            if let title {
+                SectionLabel(title)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 16)
+            }
             panel(match.seats)
         }
     }
@@ -334,7 +321,7 @@ struct GroupMatchLineupPanels: View {
     private func panel(_ seats: [GroupMatchSeat]) -> some View {
         GroupMatchPanel {
             ForEach(seats) { seat in
-                if seat.id != seats.first?.id { CompetitionRowDivider(inset: 0) }
+                if seat.id != seats.first?.id { GroupMatchPanelDivider() }
                 let label = status(of: seat)
                 GroupMatchSeatRow(
                     name: seat.id == match.viewerSeatID ? "You" : seat.name,
@@ -342,8 +329,7 @@ struct GroupMatchLineupPanels: View {
                     kind: kind(of: seat)
                 ) {
                     Text(label)
-                        .font(.subheadline)
-                        .fontWeight(label == "In" ? .bold : nil)
+                        .font(.subheadline.weight(label == "In" ? .semibold : .regular))
                         .foregroundStyle(label == "In" ? Theme.ink : Theme.secondary)
                 }
                 .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
@@ -394,9 +380,10 @@ struct GroupMatchErrorLine: View {
 
     var body: some View {
         Text(text)
-            .font(.callout)
+            .font(.subheadline)
             .foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier(identifier)
             .onAppear { AccessibilityNotification.Announcement(text).post() }

@@ -156,7 +156,6 @@ struct AccountSettingsView: View {
     @State private var challengeCodeItem: ChallengeCodeSheetItem?
     @State private var hasLoaded = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .caption2) private var editBadgeIconSize: Double = 11
 
     private var listShape: [AnyHashable] {
         [
@@ -180,7 +179,7 @@ struct AccountSettingsView: View {
                 if let friendSettings { UsernameSheet(friends: friendSettings) }
             }
             .sheet(item: $challengeCodeItem) { item in
-                ChallengeLinkCodeView(url: item.url) { challengeCodeItem = nil }
+                ChallengeLinkCodeView(url: item.url)
             }
             .fullScreenCover(isPresented: $isTourPresented) {
                 HomeTourView(name: store.displayName) { isTourPresented = false }
@@ -211,6 +210,7 @@ struct AccountSettingsView: View {
             deviceSection
             footerSection
         }
+        .contentMargins(.top, 8, for: .scrollContent)
         .moving(Motion.settle, value: listShape)
         .accountPageStyle(title: "Account")
     }
@@ -258,12 +258,12 @@ struct AccountSettingsView: View {
 
     private var profileHeader: some View {
         Section {
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 avatarControl
                 VStack(spacing: 0) {
                     Text(verbatim: username.map { "@\($0)" } ?? store.displayName)
-                        .font(.title.weight(.bold).width(.condensed))
-                        .foregroundStyle(Theme.you)
+                        .font(.title.bold())
+                        .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
@@ -291,7 +291,7 @@ struct AccountSettingsView: View {
     private var headerMessages: some View {
         if let message = store.message, !message.isDeletionMessage {
             Text(message.text)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -299,7 +299,7 @@ struct AccountSettingsView: View {
         }
         if let photoMessage {
             Text(photoMessage)
-                .font(.callout)
+                .font(.subheadline)
                 .foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -397,23 +397,22 @@ struct AccountSettingsView: View {
     private var avatarFace: some View {
         PersonAvatar(
             name: store.displayName,
-            size: 80,
-            isYou: true,
-            initialFont: .largeTitle.weight(.heavy).width(.condensed)
+            size: 116,
+            isYou: true
         )
         .overlay(alignment: .bottomTrailing) {
             if profilePhoto != nil {
                 Image(systemName: "pencil")
-                    .font(.system(size: editBadgeIconSize, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.onInk)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 32, height: 32)
                     .background(Theme.ink, in: Circle())
-                    .padding(2)
+                    .padding(3)
                     .background(Theme.ground, in: Circle())
-                    .offset(x: 3, y: 3)
+                    .offset(x: 1, y: 1)
             }
         }
-        .frame(width: 80, height: 80)
+        .frame(width: 116, height: 116)
         .contentShape(Circle())
     }
 
@@ -427,54 +426,42 @@ struct AccountSettingsView: View {
         isPhotoPickerPresented = true
     }
 
+    private func linkButtonLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            Text(title)
+        }
+    }
+
     private var challengeLinkSection: some View {
         Section {
             if let url = challengeLink?.url {
-                VStack(alignment: .leading, spacing: 12) {
-                    let isResetting = challengeLink?.isResetting == true
-                    Text(Self.displayText(url))
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Theme.secondary)
-                        .textSelection(.enabled)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : nil)
-                        .truncationMode(.middle)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Your challenge link")
-                        .accessibilityValue(Self.displayText(url))
-                        .accessibilityIdentifier("account.challenge-link.url")
-                        .contentTransition(.opacity)
-                        .animation(Motion.fade, value: url)
-                    let buttons = Group {
-                        Button {
-                            challengeCodeItem = ChallengeCodeSheetItem(url: url)
-                        } label: {
-                            Label("Show Code", systemImage: "qrcode")
-                        }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .disabled(isResetting)
-                        .accessibilityIdentifier("account.challenge-link.show-code")
-                        ShareLink(
-                            item: url,
-                            subject: Text("My HealthComp challenge link"),
-                            message: Text("Challenge me to a week of rings on HealthComp.")
-                        ) {
-                            Label("Share Link", systemImage: "square.and.arrow.up")
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(isResetting)
-                        .accessibilityIdentifier("account.challenge-link.share")
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    Button {
+                        challengeCodeItem = ChallengeCodeSheetItem(url: url)
+                    } label: {
+                        linkButtonLabel("QR Code", symbol: "qrcode")
                     }
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(spacing: 8) { buttons }
-                    } else {
-                        HStack(spacing: 8) { buttons }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("account.challenge-link.show-code")
+                    ShareLink(
+                        item: url,
+                        subject: Text("My HealthComp challenge link"),
+                        message: Text("Challenge me to a week of rings on HealthComp.")
+                    ) {
+                        linkButtonLabel("Share", symbol: "square.and.arrow.up")
                     }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("account.challenge-link.share")
                 }
+                .disabled(challengeLink?.isResetting == true)
                 .padding(.vertical, 4)
             } else if challengeLink?.failed == true {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Couldn’t load your link.")
-                        .font(.callout)
+                        .font(.subheadline)
                         .foregroundStyle(Theme.ink)
                     Button("Try Again") { challengeLink?.load() }
                         .buttonStyle(SecondaryButtonStyle())
@@ -487,15 +474,10 @@ struct AccountSettingsView: View {
                     .padding(.vertical, 4)
             }
         } header: {
-            SectionLabel("YOUR CHALLENGE LINK")
+            SectionLabel("Your challenge link")
+                .accountHeader()
         }
         .listRowBackground(Theme.panel)
-    }
-
-    static func displayText(_ url: URL) -> String {
-        let text = url.absoluteString
-        guard let range = text.range(of: "://") else { return text }
-        return String(text[range.upperBound...])
     }
 
     private var dataSection: some View {
@@ -505,11 +487,14 @@ struct AccountSettingsView: View {
                     AccountHealthPage(settings: health)
                 } label: {
                     LabeledContent {
-                        switch health.state {
-                        case .off: Text("Off")
-                        case .unavailable: Text("Unavailable")
-                        case .asked: EmptyView()
+                        Group {
+                            switch health.state {
+                            case .off: Text("Off")
+                            case .unavailable: Text("Unavailable")
+                            case .asked: EmptyView()
+                            }
                         }
+                        .foregroundStyle(Theme.secondary)
                     } label: {
                         Label("Health", systemImage: "heart")
                     }
@@ -522,6 +507,7 @@ struct AccountSettingsView: View {
             } label: {
                 LabeledContent {
                     Text((SleepSourcePreference(rawValue: sleepSource) ?? .automatic).title)
+                        .foregroundStyle(Theme.secondary)
                 } label: {
                     Label("Sleep", systemImage: "bed.double")
                 }
@@ -539,7 +525,8 @@ struct AccountSettingsView: View {
             }
             .accessibilityIdentifier("account.privacy")
         } header: {
-            SectionLabel("YOUR DATA")
+            SectionLabel("Your data")
+                .accountHeader()
         }
         .listRowBackground(Theme.panel)
     }
@@ -552,6 +539,7 @@ struct AccountSettingsView: View {
                 } label: {
                     LabeledContent {
                         Text(notifications.statusText)
+                            .foregroundStyle(Theme.secondary)
                     } label: {
                         Label("Notifications", systemImage: "bell")
                     }
@@ -564,6 +552,7 @@ struct AccountSettingsView: View {
             } label: {
                 LabeledContent {
                     Text(appearance.title)
+                        .foregroundStyle(Theme.secondary)
                 } label: {
                     Label("Appearance", systemImage: "circle.lefthalf.filled")
                 }
@@ -575,6 +564,7 @@ struct AccountSettingsView: View {
             } label: {
                 LabeledContent {
                     Text(soundsAreOn ? "On" : "Off")
+                        .foregroundStyle(Theme.secondary)
                 } label: {
                     Label("Sounds", systemImage: "speaker.wave.2")
                 }
@@ -595,7 +585,8 @@ struct AccountSettingsView: View {
             .accessibilityIdentifier("account.staging-diagnostics")
 #endif
         } header: {
-            SectionLabel("PREFERENCES")
+            SectionLabel("Preferences")
+                .accountHeader()
         }
         .listRowBackground(Theme.panel)
     }
@@ -666,7 +657,7 @@ struct AccountSettingsView: View {
 
             if let message = store.message, message.isDeletionMessage {
                 Text(message.text)
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -709,7 +700,7 @@ private struct AccountSleepBetaPage: View {
     var body: some View {
         List {
             Section {
-                Picker("Sleep Source", selection: $source) {
+                Picker("Sleep source", selection: $source) {
                     ForEach(SleepSourcePreference.allCases, id: \.rawValue) {
                         Text($0.title).tag($0.rawValue)
                     }
@@ -718,7 +709,8 @@ private struct AccountSleepBetaPage: View {
                 .labelsHidden()
                 .accessibilityIdentifier("account.sleep.source")
             } header: {
-                Text("Sleep Source")
+                SectionLabel("Sleep source")
+                    .accountHeader()
             } footer: {
                 Text("Sleep (Beta) can be picked when starting any match. Each night is worth up to 100 points: time asleep against 8 hours (50), a steady bedtime (30) and few wake-ups (20). Automatic uses Oura Ring when it has your night, otherwise Apple Watch.")
                     .foregroundStyle(Theme.secondary)
@@ -726,10 +718,9 @@ private struct AccountSleepBetaPage: View {
             .listRowBackground(Theme.panel)
 
             Section {
-                Button("Connect Sleep Access") {
-                    isPrimingPresented = true
+                Button { isPrimingPresented = true } label: {
+                    Text("Connect Sleep Access").accountRowLabel()
                 }
-                .frame(minHeight: 44)
                 .accountAction()
                 .accessibilityIdentifier("account.sleep.connect")
             }
@@ -760,7 +751,7 @@ private struct AccountSoundsPage: View {
     var body: some View {
         List {
             Section {
-                Toggle("Sound Effects", isOn: $isOn)
+                Toggle("Sound effects", isOn: $isOn)
                     .tint(Theme.youFill)
                     .accessibilityIdentifier("account.sounds.enabled")
                 LabeledContent {
@@ -789,6 +780,7 @@ private struct AccountSoundsPage: View {
                 }
                 .foregroundStyle(Theme.secondary)
                 .frame(minHeight: 44)
+                .accountRow()
                 .disabled(!isOn)
                 .opacity(isOn ? 1 : 0.4)
                 .accessibilityElement(children: .contain)
@@ -810,10 +802,11 @@ private struct AccountHealthPage: View {
                 switch settings.state {
                 case .off:
                     LabeledContent("Health access", value: "Off")
-                    Button("Connect Health", action: settings.connect)
-                        .frame(minHeight: 44)
-                        .accountAction()
-                        .accessibilityIdentifier("account.health.connect")
+                    Button(action: settings.connect) {
+                        Text("Connect Health").accountRowLabel()
+                    }
+                    .accountAction()
+                    .accessibilityIdentifier("account.health.connect")
                 case .unavailable:
                     LabeledContent("Health access", value: "Unavailable")
                     openSettingsButton
@@ -831,10 +824,9 @@ private struct AccountHealthPage: View {
     }
 
     private var openSettingsButton: some View {
-        Button("Open Settings") {
-            openURL(URL(string: UIApplication.openSettingsURLString)!)
+        Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: {
+            Text("Open Settings").accountRowLabel()
         }
-        .frame(minHeight: 44)
         .accountAction()
         .accessibilityIdentifier("account.health.settings")
     }
@@ -856,7 +848,7 @@ private struct AccountNotificationsPage: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var initialSize: CGFloat = 34
+    @ScaledMetric(relativeTo: .headline) private var initialSize: CGFloat = 40
     @State private var systemLiveActivitiesEnabled = ActivityAuthorizationInfo().areActivitiesEnabled
 
     private var liveActivitiesEnabled: Bool {
@@ -874,8 +866,8 @@ private struct AccountNotificationsPage: View {
                 case .notDetermined:
                     Button(action: settings.request) {
                         BusyLabel("Turn On Notifications", isBusy: settings.isRequestInFlight)
+                            .accountRowLabel()
                     }
-                    .frame(minHeight: 44)
                     .accountAction()
                     .disabled(settings.isRequestInFlight)
                     .accessibilityIdentifier("competition.notifications.enable")
@@ -897,9 +889,9 @@ private struct AccountNotificationsPage: View {
             }
             .listRowBackground(Theme.panel)
 
-            choiceSection("DURING A MATCH", CompetitionNotificationChoice.allCases.filter { !$0.isServerSent })
-            choiceSection("FROM THE OTHER PERSON", CompetitionNotificationChoice.allCases.filter { $0.isServerSent && !$0.isFriends })
-            choiceSection("FRIENDS", CompetitionNotificationChoice.allCases.filter(\.isFriends))
+            choiceSection("During a match", CompetitionNotificationChoice.allCases.filter { !$0.isServerSent })
+            choiceSection("From the other person", CompetitionNotificationChoice.allCases.filter { $0.isServerSent && !$0.isFriends })
+            choiceSection("Friends", CompetitionNotificationChoice.allCases.filter(\.isFriends))
 
             if !settings.mutedPeople.isEmpty {
                 Section {
@@ -907,8 +899,8 @@ private struct AccountNotificationsPage: View {
                         mutedRow(person)
                     }
                 } header: {
-                    SectionLabel("MUTED")
-                        .fixedSize(horizontal: false, vertical: true)
+                    SectionLabel("Muted")
+                        .accountHeader()
                 } footer: {
                     Text("Muting someone silences all your matches with them.")
                         .foregroundStyle(Theme.secondary)
@@ -944,10 +936,9 @@ private struct AccountNotificationsPage: View {
                 if choice == .liveActivity && !liveActivitiesEnabled {
                     Text("Live Activities are off for HealthComp in iOS Settings.")
                         .foregroundStyle(Theme.secondary)
-                    Button("Open Settings") {
-                        openURL(URL(string: UIApplication.openSettingsURLString)!)
+                    Button { openURL(URL(string: UIApplication.openSettingsURLString)!) } label: {
+                        Text("Open Settings").accountRowLabel()
                     }
-                    .frame(minHeight: 44)
                     .accountAction()
                     .accessibilityLabel("Open Settings for Live Activities")
                     .accessibilityIdentifier("account.notifications.live-activity.settings")
@@ -955,16 +946,15 @@ private struct AccountNotificationsPage: View {
             }
         } header: {
             SectionLabel(title)
-                .fixedSize(horizontal: false, vertical: true)
+                .accountHeader()
         }
         .listRowBackground(Theme.panel)
     }
 
     private var openSettingsButton: some View {
-        Button("Open Settings") {
-            openURL(URL(string: UIApplication.openNotificationSettingsURLString)!)
+        Button { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } label: {
+            Text("Open Settings").accountRowLabel()
         }
-        .frame(minHeight: 44)
         .accountAction()
         .accessibilityIdentifier("account.notifications.settings")
     }
@@ -981,8 +971,7 @@ private struct AccountNotificationsPage: View {
                     PersonAvatar(
                         name: person.name,
                         photo: RemoteCompetitionOpponentIdentity.profileID(person.id),
-                        size: initialSize,
-                        initialFont: .headline.width(.condensed)
+                        size: initialSize
                     )
                 }
                 Text(person.name)
@@ -1034,7 +1023,7 @@ private struct AccountPrivacyPage: View {
     let blockedPeople: AccountBlockedPeople?
     @State private var isResetLinkConfirmationPresented = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var blockedInitialSize: CGFloat = 34
+    @ScaledMetric(relativeTo: .headline) private var blockedInitialSize: CGFloat = 40
 
     var body: some View {
         List {
@@ -1058,9 +1047,7 @@ private struct AccountPrivacyPage: View {
                     systemImage: "person.2"
                 )
                 Link(destination: URL(string: "https://healthcomp.app/privacy")!) {
-                    Text("Privacy Policy")
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    Text("Privacy Policy").accountRowLabel()
                 }
                 .accountAction()
                 .accessibilityIdentifier("account.privacy-policy")
@@ -1080,9 +1067,7 @@ private struct AccountPrivacyPage: View {
     private func resetLinkSection(_ link: AccountChallengeLink) -> some View {
         Section {
             Button { isResetLinkConfirmationPresented = true } label: {
-                Text("Reset Challenge Link")
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+                Text("Reset Challenge Link").accountRowLabel()
             }
             .accountAction()
             .disabled(link.isResetting)
@@ -1100,7 +1085,7 @@ private struct AccountPrivacyPage: View {
             }
             if link.resetFailed {
                 Text("Couldn’t reset your link. Try again.")
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("account.challenge-link.reset-error")
@@ -1122,7 +1107,7 @@ private struct AccountPrivacyPage: View {
                 blockedRow(person, blocked)
                 if blocked.unblockFailed == person.id {
                     Text("Couldn’t unblock. Check your connection and try again.")
-                        .font(.callout)
+                        .font(.subheadline)
                         .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("account.blocked.error")
@@ -1130,7 +1115,7 @@ private struct AccountPrivacyPage: View {
                 }
             }
         } header: {
-            SectionLabel("BLOCKED")
+            SectionLabel("Blocked").accountHeader()
         } footer: {
             Text("Blocked people can’t challenge you or find you in search. They aren’t notified.")
                 .foregroundStyle(Theme.secondary)
@@ -1152,8 +1137,7 @@ private struct AccountPrivacyPage: View {
                 if !isAccessibilitySize {
                     PersonAvatar(
                         name: person.displayName,
-                        size: blockedInitialSize,
-                        initialFont: .headline.width(.condensed)
+                        size: blockedInitialSize
                     )
                 }
                 Text(person.displayName)
@@ -1181,7 +1165,7 @@ private struct AccountPrivacyPage: View {
         _ shown: FriendSettings
     ) -> some View {
         Section {
-            Toggle("Show Me in Search", isOn: Binding(
+            Toggle("Show me in search", isOn: Binding(
                 get: { shown.showInSearch },
                 set: { friends.send(.showInSearchChanged($0)) }
             ))
@@ -1190,7 +1174,7 @@ private struct AccountPrivacyPage: View {
             .accessibilityIdentifier("account.privacy.show-in-search")
             if friends.state.failedField == .showInSearch { saveError }
         } header: {
-            SectionLabel("FINDING YOU")
+            SectionLabel("Finding you").accountHeader()
         } footer: {
             Text("Off: only people with your link can add you. Search shows your username and photo, never your rings.")
                 .foregroundStyle(Theme.secondary)
@@ -1215,17 +1199,17 @@ private struct AccountPrivacyPage: View {
                             .opacity(isSelected ? 1 : 0)
                             .accessibilityHidden(true)
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    .accountRowLabel()
                     .opacity(friends.state.isSaving ? 0.45 : 1)
                 }
+                .accountRow()
                 .disabled(friends.state.isSaving)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier("account.privacy.challenge.\(policy.rawValue)")
             }
             if friends.state.failedField == .challengePolicy { saveError }
         } header: {
-            SectionLabel("WHO CAN CHALLENGE YOU")
+            SectionLabel("Who can challenge you").accountHeader()
         }
         .listRowBackground(Theme.panel)
     }
@@ -1234,7 +1218,7 @@ private struct AccountPrivacyPage: View {
 
     private var saveError: some View {
         Text(Self.saveErrorText)
-            .font(.callout)
+            .font(.subheadline)
             .foregroundStyle(Theme.ink)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("account.privacy.error")
@@ -1424,10 +1408,35 @@ private struct AccountAction: ViewModifier {
 }
 
 private extension View {
-    func accountAction() -> some View { modifier(AccountAction()) }
+    func accountAction() -> some View { modifier(AccountAction()).accountRow() }
+
+    func accountRowLabel() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+    }
+
+    func accountRow() -> some View { padding(.vertical, -11) }
+
+    func accountHeader() -> some View {
+        textCase(nil)
+            .padding(.leading, -13)
+            .padding(.bottom, 4)
+    }
+
+    @ViewBuilder
+    func accountMargins() -> some View {
+        if #available(iOS 26, *) {
+            self
+        } else {
+            contentMargins(.horizontal, 16, for: .scrollContent)
+        }
+    }
 
     func accountPageStyle(title: String) -> some View {
-        scrollContentBackground(.hidden)
+        accountMargins()
+            .pageEdge()
+            .scrollContentBackground(.hidden)
             .background(Theme.ground)
             .foregroundStyle(Theme.ink)
             .tint(Theme.ink)
@@ -1512,16 +1521,17 @@ private struct AppearanceThumbnail: View {
             case .dark:
                 screen.environment(\.colorScheme, .dark)
             case .system:
-                HStack(spacing: 0) {
-                    screen.environment(\.colorScheme, .light)
-                    screen.environment(\.colorScheme, .dark)
-                }
+                screen.environment(\.colorScheme, .light)
+                    .overlay {
+                        screen.environment(\.colorScheme, .dark)
+                            .mask(alignment: .trailing) { Rectangle().frame(width: 31) }
+                    }
             }
         }
-        .frame(width: 56, height: 96)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: 62, height: 106)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
                     isSelected ? Theme.ink : Theme.outline,
                     lineWidth: isSelected ? 2 : 1
@@ -1531,13 +1541,24 @@ private struct AppearanceThumbnail: View {
     }
 
     private var screen: some View {
-        VStack(spacing: 6) {
-            BrandMark().frame(width: 22)
-            HStack(spacing: 2) {
-                SlantedBar().fill(Theme.youFill).frame(width: 12, height: 4)
-                SlantedBar().fill(Theme.ink).frame(width: 10, height: 4)
-            }
+        VStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Theme.stage)
+                .frame(height: 34)
+                .overlay {
+                    HStack(spacing: 4) {
+                        Circle().fill(Theme.youFill).frame(width: 9)
+                        Circle().fill(.white).frame(width: 9)
+                    }
+                }
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Theme.panel)
+                .frame(height: 15)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Theme.panel)
+                .frame(height: 15)
         }
+        .padding(5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.ground)
     }
@@ -1545,46 +1566,28 @@ private struct AppearanceThumbnail: View {
 
 private struct ChallengeLinkCodeView: View {
     let url: URL
-    let done: () -> Void
 
     var body: some View {
-        NavigationStack {
-            GeometryReader { proxy in
-                ScrollView {
-                    VStack(spacing: 16) {
-                        let side = min(proxy.size.width - 64, 320)
-                        if let image = challengeLinkQRCode(url) {
-                            Image(uiImage: image)
-                                .interpolation(.none)
-                                .resizable()
-                                .scaledToFit()
-                                .padding(16)
-                                .background(Color.white)
-                                .frame(width: side, height: side)
-                                .accessibilityLabel("QR code for your challenge link")
-                                .accessibilityIdentifier("account.challenge-link.qr")
-                        }
-                        Text("They can scan this with the iPhone Camera.")
-                            .font(.callout)
-                            .foregroundStyle(Theme.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(16)
+        CompetitionDrawer(
+            title: "Your challenge code",
+            subtitle: "They can scan this with the iPhone Camera.",
+            fitsContent: true
+        ) {
+            if let image = challengeLinkQRCode(url) {
+                Image(uiImage: image)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(Theme.cardInset)
+                    .background(
+                        .white, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                    )
+                    .frame(maxWidth: 280)
+                    .accessibilityLabel("QR code for your challenge link")
+                    .accessibilityIdentifier("account.challenge-link.qr")
                     .frame(maxWidth: .infinity)
-                    .themePanel()
-                    .padding(16)
-                }
-            }
-            .background(Theme.ground)
-            .navigationTitle("Your Challenge Code")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: done)
-                }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 }
 

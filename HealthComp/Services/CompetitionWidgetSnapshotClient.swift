@@ -1,6 +1,7 @@
 import CompetitionCore
 import Dependencies
 import Foundation
+import UIKit
 import WidgetKit
 
 struct CompetitionWidgetSnapshotClient: Sendable {
@@ -12,9 +13,12 @@ struct CompetitionWidgetSnapshotClient: Sendable {
     static func live(
         fileURL: URL?,
         reload: @escaping @Sendable () -> Void,
-        mirror: @escaping @Sendable (CompetitionWidgetSnapshot?, Bool) -> Void = { _, _ in }
+        mirror: @escaping @Sendable (CompetitionWidgetSnapshot?, Bool) -> Void = { _, _ in },
+        faces: @escaping @Sendable (Set<String>) -> Void = { _ in }
     ) -> Self {
-        let store = CompetitionWidgetSnapshotStore(fileURL: fileURL, reload: reload, mirror: mirror)
+        let store = CompetitionWidgetSnapshotStore(
+            fileURL: fileURL, reload: reload, mirror: mirror, faces: faces
+        )
         return Self(
             write: { await store.write($0, carryForward: $1) },
             clear: { try await store.clear() }
@@ -26,17 +30,20 @@ private actor CompetitionWidgetSnapshotStore {
     private let fileURL: URL?
     private let reload: @Sendable () -> Void
     private let mirror: @Sendable (CompetitionWidgetSnapshot?, Bool) -> Void
+    private let faces: @Sendable (Set<String>) -> Void
     private var lastWritten: CompetitionWidgetSnapshot?
     private var isSeeded = false
 
     init(
         fileURL: URL?,
         reload: @escaping @Sendable () -> Void,
-        mirror: @escaping @Sendable (CompetitionWidgetSnapshot?, Bool) -> Void
+        mirror: @escaping @Sendable (CompetitionWidgetSnapshot?, Bool) -> Void,
+        faces: @escaping @Sendable (Set<String>) -> Void
     ) {
         self.fileURL = fileURL
         self.reload = reload
         self.mirror = mirror
+        self.faces = faces
     }
 
     func write(_ snapshot: CompetitionWidgetSnapshot, carryForward: Set<UUID>) {
@@ -46,6 +53,7 @@ private actor CompetitionWidgetSnapshotStore {
             isSeeded = true
         }
         let next = snapshot.merging(carriedForward: carryForward, from: lastWritten)
+        faces(next.photoIDs)
         guard next != lastWritten else { return }
         do {
             try FileManager.default.createDirectory(
@@ -81,17 +89,96 @@ private actor CompetitionWidgetSnapshotStore {
     }
 }
 
+actor CompetitionFaceWriter {
+    static let shared = CompetitionFaceWriter()
+
+    private let directory: URL?
+    private let reload: @Sendable () -> Void
+    private var images: ProfilePhotoImages?
+    private var people: Set<String>?
+    private var written: [String: UUID] = [:]
+
+    init(
+        directory: URL? = CompetitionFaceFiles.directory(),
+        reload: @escaping @Sendable () -> Void = {
+            WidgetCenter.shared.reloadAllTimelines()
+            CompetitionWatchSync.shared.resend()
+        }
+    ) {
+        self.directory = directory
+        self.reload = reload
+    }
+
+    func show(_ images: ProfilePhotoImages) {
+        self.images = images
+        update()
+    }
+
+    func use(_ people: Set<String>) {
+        guard people != self.people else { return }
+        self.people = people
+        update()
+    }
+
+    func clear() {
+        images = nil
+        people = nil
+        written = [:]
+        if let directory { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    private func update() {
+        guard let directory, let images, let people else { return }
+        let files = FileManager.default
+        let you = CompetitionFaceFiles.you
+        var wanted: [String: ProfilePhoto] = [:]
+        for (owner, photo) in images.photos {
+            let id = CompetitionFaceFiles.id(for: owner)
+            if people.contains(id) { wanted[id] = photo }
+        }
+        wanted[you] = images.own
+        var kept = people.subtracting(images.withoutPhoto.map(CompetitionFaceFiles.id))
+        if images.ownID.map(images.withoutPhoto.contains) != true { kept.insert(you) }
+        let names = Set(kept.map(CompetitionFaceFiles.name))
+        var isChanged = false
+        try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+        for name in (try? files.contentsOfDirectory(atPath: directory.path)) ?? [] where !names.contains(name) {
+            try? files.removeItem(at: directory.appendingPathComponent(name))
+            isChanged = true
+        }
+        written = written.filter { kept.contains($0.key) }
+        for (id, photo) in wanted where written[id] != photo.version {
+            let small = photo.image.preparingThumbnail(of: CGSize(width: 240, height: 240)) ?? photo.image
+            var url = directory.appendingPathComponent(CompetitionFaceFiles.name(id))
+            guard let data = small.jpegData(compressionQuality: 0.85) else { continue }
+            if data != (try? Data(contentsOf: url)) {
+                guard (try? data.write(
+                    to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+                )) != nil else { continue }
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? url.setResourceValues(values)
+                isChanged = true
+            }
+            written[id] = photo.version
+        }
+        if isChanged { reload() }
+    }
+}
+
 extension CompetitionWidgetSnapshotClient: DependencyKey {
     static let liveValue: Self = {
         let snapshots = Self.live(
             fileURL: CompetitionWidgetSnapshot.fileURL(),
             reload: { WidgetCenter.shared.reloadAllTimelines() },
-            mirror: { CompetitionWatchSync.shared.mirror($0, material: $1) }
+            mirror: { CompetitionWatchSync.shared.mirror($0, material: $1) },
+            faces: { people in Task { await CompetitionFaceWriter.shared.use(people) } }
         )
         let notifications = CompetitionNotificationClient.liveValue
         return Self(
             write: snapshots.write,
             clear: {
+                await CompetitionFaceWriter.shared.clear()
                 try await snapshots.clear()
                 await CompetitionLiveActivities(client: .live).endAll()
                 let namespace = CompetitionNotificationIdentifier.namespace
@@ -146,9 +233,9 @@ extension CompetitionWidgetSnapshot {
             let subtitle = defenses > 0 ? (defenses == 1 ? "1 defense" : "\(defenses) defenses") : "Belt held"
             result.append(Trophy(
                 id: "belt:\(record.opponentIdentity)",
-                title: "Title Belt",
+                title: "Title belt",
                 subtitle: subtitle,
-                engravedHeadline: "YOUR BELT · VS \(record.opponentDisplayName.uppercased())",
+                engravedHeadline: "Your belt · vs \(record.opponentDisplayName)",
                 engravedDetail: "\(record.wins)–\(record.losses) all-time · \(subtitle)",
                 isGold: true
             ))
@@ -159,7 +246,7 @@ extension CompetitionWidgetSnapshot {
                 id: "badge:\(badge.kind.rawValue)",
                 title: badge.kind.name,
                 subtitle: "Earned \(badge.countText)",
-                engravedHeadline: badge.kind.name.uppercased(),
+                engravedHeadline: badge.kind.name,
                 engravedDetail: week.map { "Latest · vs \($0.opponentDisplayName)" } ?? badge.kind.rule,
                 isGold: true
             ))
@@ -331,11 +418,11 @@ extension CompetitionWidgetSnapshot.Match {
         let lead: String? = switch m.lead {
         case let .chasing(_, gap, behind):
             isDoubles
-                ? "Your team down \(GroupMatchPresentation.pointsText(gap))"
+                ? "Your team is \(GroupMatchPresentation.pointsText(gap)) behind"
                 : "\(GroupMatchPresentation.pointsText(gap)) behind \(behind.map(m.name(of:)).formatted(.list(type: .and)))"
         case let .ahead(margin):
             isDoubles
-                ? "Your team up \(GroupMatchPresentation.pointsText(margin))"
+                ? "Your team leads by \(GroupMatchPresentation.pointsText(margin))"
                 : "You lead by \(GroupMatchPresentation.pointsText(margin))"
         case .tiedFirst: isDoubles ? "All square" : "Tied for 1st"
         case nil: nil
@@ -358,8 +445,16 @@ extension CompetitionWidgetSnapshot.Match {
                 title: m.format.title,
                 isDoubles: isDoubles,
                 rows: rows.map {
-                    .init(place: $0.place, name: m.name(of: $0.subject), points: Double($0.centipoints) / 100,
-                          isYou: $0.subject == you)
+                    .init(
+                        place: $0.place, name: m.name(of: $0.subject), points: Double($0.centipoints) / 100,
+                        isYou: $0.subject == you,
+                        people: m.members(of: $0.subject).map {
+                            .init(
+                                name: $0.name, isYou: $0.id == m.viewerSeatID,
+                                photoID: $0.profileID.map(CompetitionFaceFiles.id)
+                            )
+                        }
+                    )
                 },
                 lead: lead
             ),
@@ -414,7 +509,8 @@ extension CompetitionWidgetSnapshot.Match {
                 )
             },
             todayRings: CompetitionWidgetSnapshot.TodayRings(presentation: p),
-            customMetrics: CompetitionWidgetSnapshot.TodayRings.RingKind.customMetrics(for: p.metrics)
+            customMetrics: CompetitionWidgetSnapshot.TodayRings.RingKind.customMetrics(for: p.metrics),
+            photoID: p.opponentProfileID.map(CompetitionFaceFiles.id)
         )
     }
 }

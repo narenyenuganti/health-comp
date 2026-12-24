@@ -9,6 +9,12 @@ struct CompetitionWidgetSnapshot: Codable, Equatable, Sendable {
     var hasIncomingChallenge: Bool
     var trophies: [Trophy]? = nil
 
+    var photoIDs: Set<String> {
+        Set(matches.flatMap { match in
+            [match.photoID] + (match.group?.rows ?? []).flatMap { ($0.people ?? []).map(\.photoID) }
+        }.compactMap { $0 })
+    }
+
     struct Trophy: Codable, Equatable, Sendable, Identifiable {
         var id: String
         var title: String
@@ -39,6 +45,7 @@ struct CompetitionWidgetSnapshot: Codable, Equatable, Sendable {
         var rivalry: Rivalry? = nil
         var customMetrics: [TodayRings.RingKind]? = nil
         var baselineDailyAverage: Double? = nil
+        var photoID: String? = nil
     }
 
     struct TodayRings: Codable, Equatable, Sendable {
@@ -81,8 +88,16 @@ struct CompetitionWidgetSnapshot: Codable, Equatable, Sendable {
             var name: String
             var points: Double
             var isYou: Bool
+            var people: [Person]? = nil
 
             var namesSomeone: Bool { name != "You" }
+            var faces: [Person] { people ?? [Person(name: name, isYou: isYou)] }
+        }
+
+        struct Person: Codable, Equatable, Sendable {
+            var name: String
+            var isYou: Bool
+            var photoID: String?
         }
 
         var yourPlace: Int? { rows.first(where: \.isYou)?.place }
@@ -198,13 +213,22 @@ extension CompetitionWidgetSnapshot {
 
     func timelineDates(after date: Date) -> [Date] {
         let dates = matches.flatMap { match in
-            match.dayStarts + [match.endsAt] + [match.final?.leavesAt].compactMap { $0 }
+            match.dayStarts + [match.endsAt] + [match.final?.leavesAt, match.staleAt].compactMap { $0 }
         }
         return Array(Set(dates.filter { $0 > date }).sorted().prefix(12))
     }
 }
 
 extension CompetitionWidgetSnapshot.Match {
+    static let staleAfter: TimeInterval = 3_600
+
+    var staleAt: Date? { final == nil ? updatedAt?.addingTimeInterval(Self.staleAfter + 1) : nil }
+
+    func isStale(at date: Date) -> Bool {
+        guard state(at: date).isLiveOrPending, let staleAt else { return false }
+        return date >= staleAt
+    }
+
     var finalDigits: Int {
         final == nil
             ? 0
@@ -274,19 +298,6 @@ extension CompetitionWidgetSnapshot.Match {
         return "Updated \(competitionUpdatedText(updatedAt, now: date, locale: locale, timeZone: timeZone))"
     }
 
-    func todayLines(at date: Date, locale: Locale = .current) -> (user: String?, opponent: String?) {
-        let (label, index): (String, Int) = switch state(at: date) {
-        case let .live(day): ("Today", day - 1)
-        case .finalPending: ("Day 7", 6)
-        default: ("", -1)
-        }
-        func line(_ points: [Double?]) -> String? {
-            guard points.indices.contains(index), let value = points[index] else { return nil }
-            return "\(label) \(competitionPointsText(value, locale: locale))"
-        }
-        return (line(userDayPoints), line(opponentDayPoints))
-    }
-
     func rectangularLines(
         at date: Date,
         locale: Locale = .current,
@@ -294,7 +305,7 @@ extension CompetitionWidgetSnapshot.Match {
     ) -> [[String]] {
         if let group, let header = groupHeader(at: date, locale: locale) {
             let line = [groupPlaceText, group.lead].compactMap { $0 }.joined(separator: " · ")
-            return [[header, group.title], [line, groupPlaceText ?? group.lead ?? ""]]
+            return [[header, group.title], [line, groupPlaceText ?? teamMargin(locale: locale)]]
         }
         if state(at: date) == .scheduled {
             return [[name], [status(at: date, locale: locale), "Day 1 is \(weekday("EEE", locale: locale))"]]
@@ -308,20 +319,26 @@ extension CompetitionWidgetSnapshot.Match {
         ] + [updatedLine(at: date, locale: locale, timeZone: timeZone).map { [$0] }].compactMap { $0 }
     }
 
+    func teamMargin(locale: Locale = .current) -> String {
+        let margin = competitionDisplayedMargin(userPoints: userPoints, opponentPoints: opponentPoints)
+        guard margin != 0 else { return "All square" }
+        return "\(competitionPointsText(abs(margin), locale: locale)) \(margin > 0 ? "ahead" : "behind")"
+    }
+
     func circular(at date: Date, locale: Locale = .current) -> (caption: String, value: String) {
         let margin = competitionSignedMarginText(
             userPoints: userPoints, opponentPoints: opponentPoints,
             fractionDigits: finalDigits, locale: locale
         )
         if let place = groupPlaceText {
-            return (status(at: date, compact: true, locale: locale).uppercased(), place.uppercased())
+            return (status(at: date, compact: true, locale: locale), place)
         }
         switch state(at: date) {
-        case .scheduled: return ("DAY 1", weekday("EEE", locale: locale))
-        case .final(.win): return ("WON", margin)
-        case .final(.loss): return ("LOST", margin)
-        case .final(.tie): return ("TIED", margin)
-        case .live, .finalPending, .gone: return ("LEAD", margin)
+        case .scheduled: return ("Day 1", weekday("EEE", locale: locale))
+        case .final(.win): return ("Won", margin)
+        case .final(.loss): return ("Lost", margin)
+        case .final(.tie): return ("Tied", margin)
+        case .live, .finalPending, .gone: return ("Lead", margin)
         }
     }
 
@@ -405,7 +422,7 @@ extension CompetitionWidgetSnapshot.Match {
             }
             return ([header] + teams + [group.lead.map { $0 + "." }].compactMap { $0 }).joined(separator: " ")
         }
-        let place = groupPlaceText.map { "You're \($0)." }
+        let place = groupPlaceText.map { "You’re \($0)." }
         let seats = standings ? group.rows.map {
             "\(group.placeText($0.place)), \($0.name), \(competitionPointsAccessibilityText($0.points, locale: locale))."
         } : []
@@ -455,7 +472,7 @@ extension CompetitionWidgetSnapshot {
     func emptyText(personID: String?) -> CompetitionWidgetEmptyText {
         guard let personID else {
 #if os(watchOS)
-            let line = hasIncomingChallenge ? emptyLine : nil
+            let line = hasIncomingChallenge ? emptyLine : "Start a match on iPhone."
 #else
             let line: String? = emptyLine
 #endif
@@ -685,9 +702,15 @@ extension CompetitionWidgetSnapshot {
             var doubles = match(12, "Sam + Leo", person: "group:doubles", currentDay: 4, you: 3_162, them: 2_915,
                                 youDays: [801, 802, 800, 759], themDays: [758, 744, 739, 674], updated: false)
             doubles.group = Group(title: "Doubles", isDoubles: true, rows: [
-                .init(place: 1, name: "You + Priya", points: 3_162, isYou: true),
-                .init(place: 2, name: "Sam + Leo", points: 2_915, isYou: false),
-            ], lead: "Your team up 247")
+                .init(
+                    place: 1, name: "You + Priya", points: 3_162, isYou: true,
+                    people: [.init(name: "You", isYou: true), .init(name: "Priya", isYou: false)]
+                ),
+                .init(
+                    place: 2, name: "Sam + Leo", points: 2_915, isYou: false,
+                    people: [.init(name: "Sam", isYou: false), .init(name: "Leo", isYou: false)]
+                ),
+            ], lead: "Your team leads by 247")
             matches = [doubles]
         case "stale":
             matches = [match(5, "Sam", currentDay: 5, you: 1_204, them: 1_150,
@@ -704,9 +727,9 @@ extension CompetitionWidgetSnapshot {
             let trophies = [
                 Trophy(
                     id: "belt:sam",
-                    title: "Title Belt",
+                    title: "Title belt",
                     subtitle: "2 defenses",
-                    engravedHeadline: "YOUR BELT · VS SAM",
+                    engravedHeadline: "Your belt · vs Sam",
                     engravedDetail: "4–2 all-time · 2 defenses",
                     isGold: true
                 ),
@@ -714,7 +737,7 @@ extension CompetitionWidgetSnapshot {
                     id: "badge:comeback",
                     title: "Comeback",
                     subtitle: "Earned ×2",
-                    engravedHeadline: "COMEBACK · WON WEEK",
+                    engravedHeadline: "Comeback · won week",
                     engravedDetail: "Trailed entering Day 7 · vs Sam",
                     isGold: true
                 ),

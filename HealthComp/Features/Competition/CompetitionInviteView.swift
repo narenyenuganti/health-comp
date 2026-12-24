@@ -18,9 +18,8 @@ struct CompetitionInviteView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                faceOff
-                invitationCopy
+            VStack(alignment: .leading, spacing: 12) {
+                invitation
                 if direction == .incoming, let recordLink {
                     CompetitionRecordLinkRow(link: recordLink)
                 }
@@ -28,28 +27,24 @@ struct CompetitionInviteView: View {
                 CompetitionRulesCard(
                     source: source,
                     opponentName: competition.opponentDisplayName,
-                    metrics: competition.metrics
+                    metrics: competition.metrics,
+                    startsWithSharing: true
                 )
-                actionControls
-                if isRemoteOutgoing, dynamicTypeSize.isAccessibilitySize {
-                    outgoingControls
-                }
+                if dynamicTypeSize.isAccessibilitySize { controls }
             }
             .frame(maxWidth: 560)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 24)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
+        .pageEdge()
         .background(Theme.ground)
         .safeAreaInset(edge: .bottom) {
-            if isRemoteOutgoing, !dynamicTypeSize.isAccessibilitySize {
-                outgoingControls
+            if !dynamicTypeSize.isAccessibilitySize {
+                controls
                     .frame(maxWidth: 560)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             }
         }
         .moving(Motion.settle, value: commandFailed)
@@ -135,6 +130,15 @@ struct CompetitionInviteView: View {
         }
     }
 
+    @ViewBuilder
+    private var controls: some View {
+        if isRemoteOutgoing {
+            outgoingControls
+        } else {
+            actionControls
+        }
+    }
+
     private var outgoingControls: some View {
         VStack(spacing: 6) {
             ZStack {
@@ -173,50 +177,35 @@ struct CompetitionInviteView: View {
             .accessibilityIdentifier("competition.invite.error")
     }
 
-    private var faceOff: some View {
-        CompetitionInvitationFaceOff(
-            ownName: competition.ownerDisplayName,
-            opponentDisplayName: competition.opponentDisplayName,
-            opponentPhoto: competition.opponentProfileID
-        )
-    }
-
-    private var invitationCopy: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(direction == .incoming ? "CHALLENGE RECEIVED" : "CHALLENGE SENT")
-                .themeLabel(tracking: 1.4)
-                .foregroundStyle(Theme.secondary)
-            Text(directionTitle)
-                .font(.largeTitle.weight(.heavy).width(.condensed))
-                .foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-            if isRemoteOutgoing {
-                Text(directionBody)
-                    .font(.body)
-                    .foregroundStyle(Theme.secondary)
-                    .accessibilityIdentifier("competition.invite.expiry")
-            } else {
-                Text(directionBody)
-                    .font(.body)
-                    .foregroundStyle(Theme.secondary)
-            }
+    private var invitation: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CompetitionChallengeStage(
+                ownName: competition.ownerDisplayName,
+                opponentName: competition.opponentDisplayName,
+                opponentPhoto: competition.opponentProfileID,
+                title: directionTitle,
+                detail: directionBody,
+                isAnswered: direction == .incoming,
+                detailIdentifier: isRemoteOutgoing ? "competition.invite.expiry" : ""
+            )
             if let disclosure = competitionFixtureDisclosure(
                 source: source,
                 opponentDisplayName: competition.opponentDisplayName
             ) {
-                Text(disclosure)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-            }
-            if source == .simulatedFixture, direction == .outgoing {
-                Text(
-                    "Starting simulates \(competition.opponentDisplayName) accepting this local challenge."
-                )
-                .font(.caption)
-                .foregroundStyle(Theme.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(disclosure)
+                        .foregroundStyle(Theme.ink)
+                    if direction == .outgoing {
+                        Text(
+                            "Starting simulates \(competition.opponentDisplayName) accepting this local challenge."
+                        )
+                        .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .font(.footnote)
+                .padding(.horizontal, 20)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -327,14 +316,13 @@ struct CompetitionInviteView: View {
     private var directionBody: String {
         let name = competition.opponentDisplayName
         if direction == .incoming {
-            let sentence = "\(name) challenged you to compare Activity points for seven days."
             guard source == .remoteParticipants,
                   let expiresAt = competition.pendingExpiresAt
-            else { return sentence }
+            else { return "Seven days. Most points wins." }
             let moment = competitionMomentText(
                 expiresAt, now: competition.evaluatedAt, locale: locale, timeZone: timeZone
             )
-            return "\(sentence) Answer by \(moment). Day 1 is the day after you accept."
+            return "Answer by \(moment)"
         }
         guard source == .remoteParticipants else {
             return "Start when you are ready. Day 1 begins on the next match calendar day."
@@ -404,38 +392,91 @@ struct CompetitionInviteView: View {
     }
 }
 
+struct CompetitionChallengeStage: View {
+    let ownName: String
+    let opponentName: String
+    var opponentPhoto: UUID? = nil
+    let title: String
+    var detail: String? = nil
+    var isAnswered = true
+    var titleIdentifier = ""
+    var detailIdentifier = ""
+    var detailAccessibilityLabel: String?
+
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 42
+
+    var body: some View {
+        VStack(spacing: 0) {
+            CompetitionInvitationFaceOff(
+                ownName: ownName,
+                opponentDisplayName: opponentName,
+                opponentPhoto: opponentPhoto,
+                isAnswered: isAnswered
+            )
+            Text(title.joiningLastWords)
+                .font(.score(size: min(titleSize, 84)))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(titleIdentifier)
+                .contentTransition(.opacity)
+                .padding(.top, 16)
+            if let detail {
+                DotText(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(detailAccessibilityLabel ?? detail)
+                    .accessibilityIdentifier(detailIdentifier)
+                    .padding(.top, 4)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
+        .stage(light: UnitPoint(x: 0.5, y: 0.24))
+    }
+}
+
 struct CompetitionInvitationFaceOff: View {
     var ownName = ""
     let opponentDisplayName: String
     var opponentPhoto: UUID? = nil
-    var showsMark = true
+    var isAnswered = true
 
     var body: some View {
-        VStack(spacing: 8) {
-            if showsMark {
-                BrandMark().frame(width: 176)
+        HStack(alignment: .top, spacing: 0) {
+            seat(name: "You") {
+                PersonAvatar(name: ownName, size: PersonAvatar.size(aroundPicture: 84), isYou: true)
             }
-            HStack(alignment: .top, spacing: 16) {
-                VStack(spacing: 8) {
-                    PersonAvatar(name: ownName, size: 56, isYou: true)
-                    Text("YOU")
-                        .foregroundStyle(Theme.you)
-                }
-                .frame(maxWidth: .infinity)
-                VStack(spacing: 8) {
-                    PersonAvatar(name: opponentDisplayName, photo: opponentPhoto, size: 56)
-                    Text(opponentDisplayName.uppercased())
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity)
+            SlantedBar()
+                .fill(Theme.ink.opacity(0.24))
+                .frame(width: 2.5, height: 84)
+                .padding(.top, 6)
+            seat(name: opponentDisplayName) {
+                PersonAvatar(name: opponentDisplayName, photo: opponentPhoto, size: 84)
+                    .opacity(isAnswered ? 1 : 0.5)
+                    .scaleEffect(isAnswered ? 1 : 0.92)
+                    .moving(Motion.pop, value: isAnswered)
             }
-            .themeLabel(tracking: 1.4)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 360)
         }
         .frame(maxWidth: .infinity)
         .accessibilityHidden(true)
+    }
+
+    private func seat<Face: View>(name: String, @ViewBuilder face: () -> Face) -> some View {
+        VStack(spacing: 10) {
+            face()
+                .frame(height: PersonAvatar.size(aroundPicture: 84))
+            Text(name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -451,25 +492,25 @@ struct CompetitionRuleRow: View {
     var detail: String?
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
             iconView
-                .frame(width: 24)
+                .frame(width: 26)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail)
-                        .font(.footnote)
+                        .font(.subheadline)
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 15)
         .frame(minHeight: 44)
     }
 
@@ -479,6 +520,7 @@ struct CompetitionRuleRow: View {
         case let .symbol(name):
             Image(systemName: name)
                 .font(.body.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(Theme.ink)
         case .rings:
             metricBars([.move, .exercise, .stand])
@@ -488,21 +530,22 @@ struct CompetitionRuleRow: View {
     }
 
     private func metricBars(_ items: [CompetitionMetric]) -> some View {
-        let widths: [CGFloat] = [18, 13, 16]
-        return VStack(alignment: .leading, spacing: 2) {
+        let widths: [CGFloat] = [20, 14, 17]
+        return VStack(alignment: .leading, spacing: 2.5) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, metric in
                 SlantedBar()
-                    .fill(metric.color)
-                    .frame(width: widths[index % widths.count], height: 4)
+                    .fill(metric.ringColor)
+                    .frame(width: widths[index % widths.count], height: 4.5)
                     .padding(.leading, index == 1 ? 3 : 0)
             }
         }
+        .alignmentGuide(.firstTextBaseline) { $0.height / 2 + 6 }
     }
 }
 
 struct CompetitionRuleDivider: View {
     var body: some View {
-        Rectangle().fill(Theme.hairline).frame(height: 1)
+        CompetitionRowDivider(inset: 40).padding(.trailing, -Theme.cardInset)
     }
 }
 
@@ -511,17 +554,20 @@ struct CompetitionRulesCard: View {
     var opponentName: String? = nil
     var weekText: String? = nil
     var metrics: CompetitionMetrics = .threeRings
+    var startsWithSharing = false
 
     init(
         source: CompetitionPublicationSource,
         opponentName: String? = nil,
         weekText: String? = nil,
-        metrics: CompetitionMetrics = .threeRings
+        metrics: CompetitionMetrics = .threeRings,
+        startsWithSharing: Bool = false
     ) {
         self.source = source
         self.opponentName = opponentName
         self.weekText = weekText
         self.metrics = metrics.isEmpty ? .threeRings : metrics
+        self.startsWithSharing = startsWithSharing
     }
 
     init(
@@ -559,6 +605,10 @@ struct CompetitionRulesCard: View {
         let ringMax = Int(metrics.activityDailyMaximum)
         let dailyMax = Int(metrics.dailyMaximum)
         VStack(spacing: 0) {
+            if startsWithSharing {
+                sharing
+                CompetitionRuleDivider()
+            }
             CompetitionRuleRow(
                 icon: .symbol("calendar"),
                 title: "Seven days",
@@ -590,27 +640,35 @@ struct CompetitionRulesCard: View {
                 title: "Most points after 7 days wins",
                 detail: "Equal totals tie. A day with no data scores 0."
             )
-            CompetitionRuleDivider()
-            if source == .simulatedFixture {
-                CompetitionRuleRow(
-                    icon: .symbol("lock.iphone"),
-                    title: "Nothing leaves this iPhone",
-                    detail: opponentName.map { "\($0) is simulated." }
-                )
-            } else {
-                CompetitionRuleRow(
-                    icon: .symbol("lock.iphone"),
-                    title: activeRings.isEmpty
-                        ? "\(opponentName ?? "The other person") sees only your nightly Sleep points"
-                        : "\(opponentName ?? "The other person") sees your daily points and rounded ring percentages",
-                    detail: activeRings.isEmpty
-                        ? "Your Sleep data stays on your iPhone."
-                        : "Also whether you use Move Time or Roll, why a day has no data, and when your iPhone last updated your scores. Your Health data stays on your iPhone."
-                )
+            if !startsWithSharing {
+                CompetitionRuleDivider()
+                sharing
             }
         }
-        .padding(.horizontal, 16)
-        .themePanel(cornerRadius: 18)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 4)
+        .themePanel()
+    }
+
+    @ViewBuilder
+    private var sharing: some View {
+        if source == .simulatedFixture {
+            CompetitionRuleRow(
+                icon: .symbol("lock.iphone"),
+                title: "Nothing leaves this iPhone",
+                detail: opponentName.map { "\($0) is simulated." }
+            )
+        } else {
+            CompetitionRuleRow(
+                icon: .symbol("lock.iphone"),
+                title: activeRings.isEmpty
+                    ? "\(opponentName ?? "The other person") sees only your nightly Sleep points"
+                    : "\(opponentName ?? "The other person") sees your daily points and rounded ring percentages",
+                detail: activeRings.isEmpty
+                    ? "Your Sleep data stays on your iPhone."
+                    : "Also whether you use Move Time or Roll, why a day has no data, and when your iPhone last updated your scores. Your Health data stays on your iPhone."
+            )
+        }
     }
 }
 
@@ -627,6 +685,6 @@ func competitionInviteTitle(
     opponentDisplayName: String
 ) -> String {
     direction == .incoming
-        ? "Challenge from \(opponentDisplayName)"
+        ? "\(opponentDisplayName) challenged you"
         : "Challenge to \(opponentDisplayName)"
 }

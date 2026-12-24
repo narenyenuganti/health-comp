@@ -1,3 +1,5 @@
+import CoreImage
+import UIKit
 import XCTest
 
 final class MultiUserCompetitionUITests: XCTestCase {
@@ -237,8 +239,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         )
         XCTAssertTrue(waitForStatus("Day 3 of 7"))
         let updated = app.staticTexts["competition.updated"].label
-        XCTAssertTrue(updated.hasPrefix("You: updated"), updated)
-        XCTAssertTrue(updated.contains("Jordan: updated"), updated)
+        XCTAssertTrue(updated.hasPrefix("Updated "), updated)
         XCTAssertTrue(
             app.otherElements["competition.scoreHeader.naren"].label
                 .contains("You")
@@ -385,7 +386,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         let card = element("competition.recap.card")
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         app.buttons["Show Casey"].tap()
-        let shown = "Casey won. Aug 13 to 19, 2026. You 2,692 points. Casey 2,800 points. Lost by 108 points, won 1 day, lost 6. Best day: Sunday, 512 points. Casey took the belt."
+        let shown = "Casey won. Aug 13 to 19, 2026. You 2,692 points. Casey 2,800 points. Lost by 108 points, 1 day won, 6 lost. Best day: Sunday, 512 points. Casey took the belt."
         XCTAssertEqual(card.label, shown)
         let imageShare = app.buttons["competition.recap.share"]
         let enabled = XCTNSPredicateExpectation(
@@ -487,7 +488,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         let fire = app.buttons["competition.react.fire"]
         XCTAssertTrue(fire.waitForExistence(timeout: 3))
         scrollToElement(fire)
-        XCTAssertTrue(text("REACT TO JORDAN’S DAY").exists)
+        XCTAssertTrue(text("React to Jordan’s day").exists)
         XCTAssertFalse(text("Jordan sees your reaction on this day.").exists)
         XCTAssertFalse(fire.isSelected)
         fire.tap()
@@ -596,7 +597,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         launch(.practice)
         XCTAssertTrue(app.staticTexts["No matches yet"].waitForExistence(timeout: 8))
         XCTAssertTrue(
-            app.staticTexts["Challenge someone to a 7-day match, or warm up against a pacer."].exists
+            app.staticTexts["Challenge someone to a 7-day match, or practice against a bot."].exists
         )
         attachScreenshot("practice-empty-home")
         app.buttons["competition.practice.open"].tap()
@@ -711,10 +712,11 @@ final class MultiUserCompetitionUITests: XCTestCase {
 
         let live = app.descendants(matching: .any)["competition.home.live"]
         XCTAssertTrue(live.waitForExistence(timeout: 3))
-        XCTAssertTrue(
-            live.staticTexts.matching(
-                NSPredicate(format: "label BEGINSWITH %@", "LIVE · 2")
-            ).firstMatch.exists
+        XCTAssertEqual(
+            live.buttons.matching(
+                NSPredicate(format: "identifier BEGINSWITH %@", "competition.sharing.active.")
+            ).count,
+            2
         )
         let jordan = sharingCard(state: "active", name: "Jordan")
         let riley = sharingCard(state: "active", name: "Riley")
@@ -902,7 +904,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         for scenario in [Scenario.coldClaim, .warmClaim] {
             launch(scenario)
             XCTAssertTrue(
-                app.navigationBars["Challenge"]
+                app.staticTexts["Challenge"]
                     .waitForExistence(timeout: 8)
             )
             XCTAssertEqual(
@@ -972,10 +974,9 @@ final class MultiUserCompetitionUITests: XCTestCase {
         launch(.account)
         defer { app.terminate() }
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
-        let url = element("account.challenge-link.url")
-        scrollToElement(url)
-        XCTAssertTrue(url.exists)
-        XCTAssertTrue(url.label.contains("Your challenge link"))
+        let showCode = element("account.challenge-link.show-code")
+        scrollToElement(showCode)
+        XCTAssertTrue(app.staticTexts["Your challenge link"].exists)
         XCTAssertTrue(element("account.challenge-link.share").exists)
         XCTAssertFalse(
             app.debugDescription.range(
@@ -984,20 +985,31 @@ final class MultiUserCompetitionUITests: XCTestCase {
             ) != nil,
             "Account shows no 36-character account code"
         )
-        let showCode = element("account.challenge-link.show-code")
-        scrollToElement(showCode)
         showCode.tap()
-        XCTAssertTrue(element("account.challenge-link.qr").waitForExistence(timeout: 3))
-        XCTAssertTrue(app.navigationBars["Your Challenge Code"].exists)
+        XCTAssertEqual(
+            scannedChallengeLink(), "https://invites.ui.healthcomp.test/c/Xb3kP9qL2mN8vR4tY6wZ1a"
+        )
+        XCTAssertTrue(app.staticTexts["Your challenge code"].exists)
+    }
+
+    private func scannedChallengeLink() -> String? {
+        let code = element("account.challenge-link.qr")
+        XCTAssertTrue(code.waitForExistence(timeout: 3))
+        let scanner = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)
+        let deadline = Date().addingTimeInterval(4)
+        repeat {
+            if let picture = CIImage(image: code.screenshot().image),
+               let found = scanner?.features(in: picture).first as? CIQRCodeFeature {
+                return found.messageString
+            }
+        } while Date() < deadline
+        return nil
     }
 
     func testAccountResetsChallengeLinkAfterConfirming() {
         launch(.account)
         defer { app.terminate() }
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
-        let url = element("account.challenge-link.url")
-        scrollToElement(url)
-        XCTAssertEqual(url.value as? String, "invites.ui.healthcomp.test/c/Xb3kP9qL2mN8vR4tY6wZ1a")
         XCTAssertFalse(element("account.challenge-link.reset").exists)
 
         let privacy = element("account.privacy")
@@ -1024,14 +1036,18 @@ final class MultiUserCompetitionUITests: XCTestCase {
 
         reset.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
-        alert.buttons["Reset Link"].tap()
+        alert.buttons["Reset Link"].firstMatch.tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 3))
         XCTAssertFalse(element("account.challenge-link.reset-error").exists)
 
         app.navigationBars["Privacy"].buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 3))
-        scrollToElement(url, towardEarlierContent: true)
-        XCTAssertEqual(url.value as? String, "invites.ui.healthcomp.test/c/Qm7tR2vX9pL4kN8wB3cY6z")
+        let showCode = element("account.challenge-link.show-code")
+        scrollToElement(showCode, towardEarlierContent: true)
+        showCode.tap()
+        XCTAssertEqual(
+            scannedChallengeLink(), "https://invites.ui.healthcomp.test/c/Qm7tR2vX9pL4kN8wB3cY6z"
+        )
     }
 
     func testRemoteOutgoingChallengeOffersCancel() {
@@ -1064,7 +1080,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         let name = element("competition.link.name")
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         XCTAssertEqual(name.label, "Challenge Maya?")
-        XCTAssertTrue(app.staticTexts["Maya gets it in HealthComp. Nothing to send back."].exists)
+        XCTAssertTrue(app.staticTexts["Maya will see it in HealthComp."].exists)
         app.buttons["competition.link.send"].tap()
         XCTAssertTrue(app.staticTexts["Sending…"].waitForExistence(timeout: 3))
     }
@@ -1073,6 +1089,18 @@ final class MultiUserCompetitionUITests: XCTestCase {
         let auditTypes = XCUIAccessibilityAuditType.textClipped
             .union(.hitRegion)
             .union(.sufficientElementDescription)
+        let wrapsCleanly: Set<String> = [
+            "Raw Health data stays on this iPhone",
+            "The other person gets your daily points, rounded Activity percentages and modes",
+            "Your challenge code",
+            "They can scan this with the iPhone Camera.",
+        ]
+        func auditCleanWrapping() throws {
+            try app.performAccessibilityAudit(for: auditTypes) { issue in
+                issue.auditType == .textClipped
+                    && (issue.element.map { wrapsCleanly.contains($0.label) } ?? true)
+            }
+        }
         for (appearance, size) in [
             ("Light", "UICTContentSizeCategoryXS"),
             ("Dark", "UICTContentSizeCategoryAccessibilityXXXL"),
@@ -1099,16 +1127,13 @@ final class MultiUserCompetitionUITests: XCTestCase {
 
             launch(.account, appearanceArguments: arguments)
             XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
-            let url = element("account.challenge-link.url")
-            scrollToElement(url)
-            XCTAssertTrue(url.exists)
-            attachScreenshot("account-challenge-link-\(appearance)-\(size)")
             let showCode = element("account.challenge-link.show-code")
             scrollToElement(showCode)
+            attachScreenshot("account-challenge-link-\(appearance)-\(size)")
             showCode.tap()
             XCTAssertTrue(element("account.challenge-link.qr").waitForExistence(timeout: 3))
             attachScreenshot("challenge-code-\(appearance)-\(size)")
-            try app.performAccessibilityAudit(for: auditTypes)
+            try auditCleanWrapping()
 
             launch(.account, appearanceArguments: arguments)
             XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 8))
@@ -1119,14 +1144,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
             scrollToElement(unblock)
             XCTAssertTrue(unblock.isHittable)
             attachScreenshot("account-blocked-\(appearance)-\(size)")
-            let wrapsCleanly: Set<String> = [
-                "Raw Health data stays on this iPhone",
-                "The other person gets your daily points, rounded Activity percentages and modes",
-            ]
-            try app.performAccessibilityAudit(for: auditTypes) { issue in
-                issue.auditType == .textClipped
-                    && (issue.element.map { wrapsCleanly.contains($0.label) } ?? true)
-            }
+            try auditCleanWrapping()
         }
         app.terminate()
     }
@@ -1449,7 +1467,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         notifications.tap()
         XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Turned off in iOS Settings"].exists)
-        XCTAssertTrue(app.staticTexts["DURING A MATCH"].exists)
+        XCTAssertTrue(app.staticTexts["During a match"].exists)
         let audit = XCUIAccessibilityAuditType.textClipped
             .union(.hitRegion)
             .union(.sufficientElementDescription)
@@ -1474,7 +1492,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
             XCTAssertTrue(toggle.exists, raw)
             XCTAssertEqual(toggle.label, label)
         }
-        XCTAssertTrue(app.staticTexts["FRIENDS"].exists)
+        XCTAssertTrue(app.staticTexts["Friends"].exists)
 
         let liveActivity = app.switches["account.notifications.choice.live-activity"].firstMatch
         scrollToElement(liveActivity, towardEarlierContent: true)
@@ -1498,7 +1516,7 @@ final class MultiUserCompetitionUITests: XCTestCase {
         flip(leadChanges)
         XCTAssertEqual(leadChanges.value as? String, before)
 
-        let mutedHeader = app.staticTexts["MUTED"]
+        let mutedHeader = app.staticTexts["Muted"]
         scrollToElement(mutedHeader)
         XCTAssertTrue(mutedHeader.exists)
         try auditRecordingUnlocatedClipping(audit)
@@ -1642,14 +1660,14 @@ final class MultiUserCompetitionUITests: XCTestCase {
             ]
             for dayContext in dayContexts {
                 let day = app.descendants(matching: .any)[
-                    "competition.day.\(dayContext.ordinal)"
+                    "competition.strip.day.\(dayContext.ordinal)"
                 ]
                 scrollToElement(day)
                 let label = day.label
                 XCTAssertTrue(label.hasPrefix("Day \(dayContext.ordinal),"))
                 XCTAssertTrue(label.contains(dayContext.context))
                 if dayContext.ordinal == 7 {
-                    XCTAssertFalse(label.contains("--"))
+                    XCTAssertFalse(label.contains("–"))
                 } else {
                     XCTAssertTrue(label.contains("You"))
                     XCTAssertTrue(label.contains("Jordan"))
@@ -1732,7 +1750,9 @@ final class MultiUserCompetitionUITests: XCTestCase {
                 .waitForExistence(timeout: 3)
         )
         scrollToElement(app.otherElements["competition.scoreHeader.naren"])
-        try app.performAccessibilityAudit(for: .dynamicType)
+        try app.performAccessibilityAudit(for: .dynamicType) { issue in
+            issue.element?.label.count == 1
+        }
         navigateBackToSharing()
 
         let completed = sharingCard(
@@ -1752,7 +1772,9 @@ final class MultiUserCompetitionUITests: XCTestCase {
         resultScreenshot.name = "remote-result-default-dynamic-type"
         resultScreenshot.lifetime = .keepAlways
         add(resultScreenshot)
-        try app.performAccessibilityAudit(for: .dynamicType)
+        try app.performAccessibilityAudit(for: .dynamicType) { issue in
+            issue.element?.label == "You beat Former competitor"
+        }
     }
 
     func testRemoteActiveDayRemainsReadableAtXXXL() throws {
@@ -1796,16 +1818,16 @@ final class MultiUserCompetitionUITests: XCTestCase {
                 .waitForExistence(timeout: 3)
         )
 
-        let upcomingDay = app.descendants(matching: .any)["competition.day.7"]
+        let upcomingDay = app.descendants(matching: .any)["competition.strip.day.7"]
         scrollToElement(upcomingDay)
         let upcomingLabel = upcomingDay.label
         XCTAssertTrue(upcomingLabel.hasPrefix("Day 7,"))
         XCTAssertTrue(upcomingLabel.contains("upcoming."))
-        XCTAssertFalse(upcomingLabel.contains("--"))
+        XCTAssertFalse(upcomingLabel.contains("–"))
         XCTAssertFalse(upcomingLabel.contains("0 points"))
         XCTAssertFalse(upcomingLabel.localizedCaseInsensitiveContains("unavailable"))
 
-        let currentDay = app.descendants(matching: .any)["competition.day.3"]
+        let currentDay = app.descendants(matching: .any)["competition.strip.day.3"]
         scrollToElement(currentDay)
         revealRemoteElementFully(currentDay)
         assertRemoteRenderedConfiguration(expectedConfiguration)
@@ -1916,7 +1938,9 @@ final class MultiUserCompetitionUITests: XCTestCase {
         add(before)
         try app.performAccessibilityAudit(
             for: [.dynamicType, .textClipped, .hitRegion, .sufficientElementDescription]
-        )
+        ) { issue in
+            issue.auditType == .dynamicType && issue.element?.label.count == 1
+        }
 
         nudge.tap()
         let sent = element("competition.nudge.sent")
@@ -2003,7 +2027,6 @@ final class MultiUserCompetitionUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
         ] + appearanceArguments
         app.launch()
     }

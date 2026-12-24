@@ -30,7 +30,7 @@ final class BlockChallengerUITests: XCTestCase {
             XCTAssertEqual(cards(id).count, 1, id)
         }
         open(Self.alexID, title: "Alex")
-        let more = app.buttons["competition.more"]
+        let more = element("competition.more")
         XCTAssertTrue(more.waitForExistence(timeout: 3))
         XCTAssertEqual(app.buttons.matching(identifier: "competition.more").count, 1)
         XCTAssertEqual(more.label, "More")
@@ -41,7 +41,7 @@ final class BlockChallengerUITests: XCTestCase {
         XCTAssertEqual(accept.label, "Accept challenge from Alex")
         decline.tap()
         assertDeclineDialog("Alex")
-        dismissDialog(cancel: "Keep Challenge")
+        app.dismissDialog(cancel: "Keep Challenge")
         XCTAssertTrue(app.buttons["Decline and Block Alex"].firstMatch.waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.navigationBars["Alex"].exists)
         XCTAssertTrue(decline.isEnabled)
@@ -66,7 +66,7 @@ final class BlockChallengerUITests: XCTestCase {
         scrollToElement(unblock)
         XCTAssertEqual(unblock.identifier, "account.blocked.unblock")
         XCTAssertEqual(app.buttons.matching(identifier: "account.blocked.unblock").count, 1)
-        XCTAssertTrue(app.staticTexts["BLOCKED"].exists)
+        XCTAssertTrue(app.staticTexts["Blocked"].exists)
         XCTAssertTrue(app.cells.containing(.button, identifier: "account.blocked.unblock")
             .firstMatch.staticTexts["Alex"].exists)
         let footer = app.staticTexts[Self.footer]
@@ -77,7 +77,7 @@ final class BlockChallengerUITests: XCTestCase {
     func testFailedBlockFromTheMoreMenuExplainsAndARetryDeclines() {
         launch(.block)
         open(Self.samID, title: "Sam")
-        let more = app.buttons["competition.more"]
+        let more = element("competition.more")
         XCTAssertTrue(more.waitForExistence(timeout: 3))
         more.tap()
         let block = app.buttons["competition.invite.block"]
@@ -89,7 +89,7 @@ final class BlockChallengerUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts["This declines the challenge. Sam will see a decline and can’t challenge you again."].exists
         )
-        dismissDialog(cancel: "Cancel")
+        app.dismissDialog(cancel: "Cancel")
         XCTAssertTrue(app.staticTexts["Block Sam?"].waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.navigationBars["Sam"].exists)
 
@@ -139,16 +139,16 @@ final class BlockChallengerUITests: XCTestCase {
         launch(.block)
         open(Self.priyaID, title: "Priya")
         XCTAssertTrue(app.buttons["competition.invite.cancel"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["competition.more"].exists)
+        XCTAssertFalse(element("competition.more").exists)
         XCTAssertFalse(app.buttons["competition.invite.block"].exists)
         XCTAssertFalse(app.buttons["competition.invite.decline"].exists)
         goBack()
 
         open(Self.jordanID, title: "Jordan")
-        let more = app.buttons["competition.more"]
+        let more = element("competition.more")
         XCTAssertTrue(more.waitForExistence(timeout: 3))
         more.tap()
-        XCTAssertTrue(app.buttons["How scoring works"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["How Scoring Works"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["competition.invite.block"].exists)
         XCTAssertEqual(
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Block")).count,
@@ -219,11 +219,11 @@ final class BlockChallengerUITests: XCTestCase {
         XCTAssertTrue(error.waitForNonExistence(timeout: 1))
         XCTAssertTrue(morganUnblock.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "account.blocked.unblock").count, 1)
-        XCTAssertTrue(app.staticTexts["BLOCKED"].exists)
+        XCTAssertTrue(app.staticTexts["Blocked"].exists)
 
         scrollToElement(longUnblock)
         longUnblock.tap()
-        XCTAssertTrue(app.staticTexts["BLOCKED"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Blocked"].waitForNonExistence(timeout: 5))
         assertNoBlockedSection()
 
         closeBlockedList()
@@ -258,7 +258,7 @@ final class BlockChallengerUITests: XCTestCase {
 
                 launch(.block, arguments: arguments)
                 open(Self.alexID, title: "Alex")
-                XCTAssertTrue(app.buttons["competition.more"].waitForExistence(timeout: 3))
+                XCTAssertTrue(element("competition.more").waitForExistence(timeout: 3))
                 shot("incoming-challenge-\(suffix)")
                 try audit("incoming-challenge-\(suffix)")
 
@@ -268,22 +268,22 @@ final class BlockChallengerUITests: XCTestCase {
                 decline.tap()
                 XCTAssertTrue(app.buttons["Decline and Block Alex"].firstMatch.waitForExistence(timeout: 3))
                 shot("decline-dialog-\(suffix)")
-                dismissDialog(cancel: "Keep Challenge")
+                app.dismissDialog(cancel: "Keep Challenge")
                 XCTAssertTrue(app.buttons["Decline and Block Alex"].firstMatch.waitForNonExistence(timeout: 3))
 
-                app.buttons["competition.more"].tap()
+                element("competition.more").tap()
                 let block = app.buttons["competition.invite.block"]
                 XCTAssertTrue(block.waitForExistence(timeout: 3))
                 shot("more-menu-\(suffix)")
                 block.tap()
                 XCTAssertTrue(app.staticTexts["Block Alex?"].waitForExistence(timeout: 3))
                 shot("block-confirmation-\(suffix)")
-                dismissDialog(cancel: "Cancel")
+                app.dismissDialog(cancel: "Cancel")
                 XCTAssertTrue(app.staticTexts["Block Alex?"].waitForNonExistence(timeout: 3))
                 goBack()
 
                 open(Self.samID, title: "Sam")
-                app.buttons["competition.more"].tap()
+                element("competition.more").tap()
                 XCTAssertTrue(app.buttons["competition.invite.block"].waitForExistence(timeout: 3))
                 app.buttons["competition.invite.block"].tap()
                 confirmBlock("Sam")
@@ -295,7 +295,7 @@ final class BlockChallengerUITests: XCTestCase {
                 goBack()
 
                 open(Self.longNameID, title: Self.longName)
-                XCTAssertTrue(app.buttons["competition.more"].waitForExistence(timeout: 3))
+                XCTAssertTrue(element("competition.more").waitForExistence(timeout: 3))
                 shot("incoming-long-name-\(suffix)")
                 let longDecline = app.buttons["competition.invite.decline"]
                 scrollToElement(longDecline)
@@ -348,7 +348,6 @@ final class BlockChallengerUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments
@@ -424,22 +423,8 @@ final class BlockChallengerUITests: XCTestCase {
         confirm.tap()
     }
 
-    private func dismissDialog(cancel label: String) {
-        let button = app.buttons[label].firstMatch
-        if button.exists, button.isHittable {
-            button.tap()
-        } else {
-            let popover = app.popovers.firstMatch
-            XCTAssertTrue(popover.exists)
-            XCTAssertGreaterThan(popover.frame.minX, app.frame.minX)
-            let outside = CGVector(dx: (popover.frame.minX - app.frame.minX) / 2,
-                                   dy: popover.frame.midY - app.frame.minY)
-            app.coordinate(withNormalizedOffset: .zero).withOffset(outside).tap()
-        }
-    }
-
     private func assertNoBlockedSection(file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertFalse(app.staticTexts["BLOCKED"].exists, file: file, line: line)
+        XCTAssertFalse(app.staticTexts["Blocked"].exists, file: file, line: line)
         XCTAssertFalse(app.staticTexts[Self.footer].exists, file: file, line: line)
         XCTAssertFalse(app.buttons["account.blocked.unblock"].exists, file: file, line: line)
         XCTAssertFalse(element("account.blocked.error").exists, file: file, line: line)
@@ -447,7 +432,7 @@ final class BlockChallengerUITests: XCTestCase {
 
     private func blockedSection() -> CGRect {
         let screen = app.windows.firstMatch.frame
-        let header = app.staticTexts["BLOCKED"]
+        let header = app.staticTexts["Blocked"]
         let footer = app.staticTexts[Self.footer]
         let top = header.exists ? header.frame.minY : screen.minY
         let bottom = footer.exists ? footer.frame.maxY : screen.maxY

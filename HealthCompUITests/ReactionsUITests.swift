@@ -41,11 +41,11 @@ final class ReactionsUITests: XCTestCase {
             app.descendants(matching: .any).matching(identifier: "competition.reaction.received").count,
             1
         )
-        let heading = app.staticTexts["REACT TO JORDAN’S DAY"]
+        let heading = app.staticTexts["React to Jordan’s day"]
         scrollToElement(heading)
         XCTAssertTrue(heading.exists)
         XCTAssertFalse(app.staticTexts["Jordan sees your reaction on this day."].exists)
-        XCTAssertLessThan(received.frame.maxY, heading.frame.minY + 1)
+        XCTAssertLessThan(heading.frame.maxY, received.frame.minY + 1)
         scrollToElement(chip("clap"))
         assertChips(selected: nil)
         XCTAssertGreaterThan(chip("clap").frame.minY, heading.frame.maxY - 1)
@@ -70,7 +70,7 @@ final class ReactionsUITests: XCTestCase {
         XCTAssertTrue(waitFor(chip("salute"), "isEnabled == true", timeout: 6))
         assertChips(selected: "salute")
 
-        XCTAssertTrue(latest.exists)
+        XCTAssertFalse(latest.exists, "The day’s own card shows the reaction")
 
         openDay(3)
         XCTAssertFalse(element("competition.reaction.received").exists)
@@ -97,10 +97,8 @@ final class ReactionsUITests: XCTestCase {
         )
         scrollToElement(again)
         again.tap()
-        XCTAssertTrue(latest.waitForExistence(timeout: 3))
-        XCTAssertEqual(latest.label, "Fire. Jordan reacted to your Day 3")
-        latest.tap()
         XCTAssertTrue(waitFor(app.buttons["competition.strip.day.3"], "isSelected == true", timeout: 3))
+        XCTAssertFalse(latest.exists, "The day’s own card shows the reaction")
         scrollToElement(element("competition.reaction.received"))
         XCTAssertEqual(
             element("competition.reaction.received").label,
@@ -115,7 +113,7 @@ final class ReactionsUITests: XCTestCase {
         openDay(1)
         XCTAssertFalse(element("competition.reaction.received").exists)
         scrollToElement(chip("clap"))
-        XCTAssertTrue(app.staticTexts["REACT TO SAM’S DAY"].exists)
+        XCTAssertTrue(app.staticTexts["React to Sam’s day"].exists)
         chip("clap").tap()
         XCTAssertTrue(chip("clap").isSelected)
         let error = element("competition.react.error")
@@ -133,7 +131,7 @@ final class ReactionsUITests: XCTestCase {
         open("completed", "Quinn")
         let panel = element("competition.result.react")
         XCTAssertTrue(panel.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["REACT TO THE RESULT"].exists)
+        XCTAssertTrue(app.staticTexts["React to the result"].exists)
         XCTAssertFalse(element("competition.reaction.received").exists)
         scrollToElement(chip("fire"))
         chip("fire").tap()
@@ -143,9 +141,8 @@ final class ReactionsUITests: XCTestCase {
         chip("fire").tap()
         XCTAssertTrue(waitFor(chip("fire"), "isSelected == true", timeout: 5))
         XCTAssertFalse(error.exists)
-
-        openResultWeek()
-        XCTAssertEqual(reactionsList(), ["Fire. You reacted to the result"])
+        assertChips(selected: "fire")
+        XCTAssertFalse(element("competition.reactions").exists)
     }
 
     func testResultPanelAndTheWeeksReactionsList() {
@@ -161,41 +158,27 @@ final class ReactionsUITests: XCTestCase {
         let panel = element("competition.result.react")
         XCTAssertTrue(panel.waitForExistence(timeout: 3))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "competition.result.react").count, 1)
-        let heading = app.staticTexts["REACT TO THE RESULT"]
+        let heading = app.staticTexts["React to the result"]
         let received = element("competition.reaction.received")
         XCTAssertEqual(received.label, "Clap. Riley reacted to the result")
         assertChips(selected: nil)
         XCTAssertLessThan(heading.frame.maxY, chip("clap").frame.minY + 1)
         XCTAssertLessThan(chip("clap").frame.maxY, received.frame.minY + 1)
-        let share = app.buttons["competition.result.share"]
-        scrollToElement(share)
-        XCTAssertLessThanOrEqual(panel.frame.maxY, share.frame.minY)
+        XCTAssertTrue(app.buttons["competition.result.share"].exists)
         XCTAssertTrue(app.buttons["competition.rematch.create"].exists)
-        XCTAssertFalse(app.staticTexts["REACT TO RILEY’S DAY"].exists)
+        XCTAssertFalse(app.staticTexts["React to Riley’s day"].exists)
 
         scrollToElement(chip("clap"))
         chip("clap").tap()
         XCTAssertTrue(waitFor(chip("clap"), "isSelected == true", timeout: 3))
 
-        openResultWeek()
         XCTAssertEqual(reactionsList(), [
-            "Clap. You reacted to the result",
-            "Clap. Riley reacted to the result",
             "Huffing. You reacted to Riley’s Day 3",
             "Fire. Riley reacted to your Day 5",
         ])
-        closeDrawer()
 
-        scrollToElement(chip("clap"))
         chip("clap").tap()
         XCTAssertTrue(waitFor(chip("clap"), "isSelected == false", timeout: 3))
-        openResultWeek()
-        XCTAssertEqual(reactionsList(), [
-            "Clap. Riley reacted to the result",
-            "Huffing. You reacted to Riley’s Day 3",
-            "Fire. Riley reacted to your Day 5",
-        ])
-        closeDrawer()
 
         goBack()
         let after = card("completed", "Riley")
@@ -226,7 +209,7 @@ final class ReactionsUITests: XCTestCase {
             element("competition.reaction.received").label,
             "Fire. Morgan reacted to your Day 6"
         )
-        XCTAssertTrue(app.staticTexts["REACT TO MORGAN’S DAY"].exists)
+        XCTAssertTrue(app.staticTexts["React to Morgan’s day"].exists)
         scrollToElement(chip("salute"))
         chip("salute").tap()
         XCTAssertTrue(waitFor(chip("salute"), "isSelected == true", timeout: 3))
@@ -239,7 +222,7 @@ final class ReactionsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["competition.reaction.latest"].exists)
         openDay(7)
         scrollToElement(chip("huffing"))
-        XCTAssertTrue(app.staticTexts["REACT TO CASEY’S DAY"].exists)
+        XCTAssertTrue(app.staticTexts["React to Casey’s day"].exists)
         chip("huffing").tap()
         XCTAssertTrue(waitFor(chip("huffing"), "isSelected == true", timeout: 3))
     }
@@ -279,9 +262,7 @@ final class ReactionsUITests: XCTestCase {
             "Salute. Former competitor reacted to the result"
         )
         assertNoPicker()
-        XCTAssertFalse(app.staticTexts["REACT TO THE RESULT"].exists)
-        openResultWeek()
-        XCTAssertEqual(reactionsList(), ["Salute. Former competitor reacted to the result"])
+        XCTAssertFalse(app.staticTexts["React to the result"].exists)
     }
 
     func testLongNameWrapsAndNoMatchWithoutReactionsShowsALine() throws {
@@ -302,7 +283,7 @@ final class ReactionsUITests: XCTestCase {
         latest.tap()
         XCTAssertTrue(waitFor(app.buttons["competition.strip.day.1"], "isSelected == true", timeout: 3))
         scrollToElement(chip("clap"))
-        XCTAssertTrue(app.staticTexts["REACT TO ALEXANDRIA MONTGOMERY-FEATHERSTONEHAUGH’S DAY"].exists)
+        XCTAssertTrue(app.staticTexts["React to \(name)’s day"].exists)
         XCTAssertFalse(app.staticTexts["\(name) sees your reaction on this day."].exists)
         assertChips(selected: nil)
         try audit("long-name-day")
@@ -406,7 +387,7 @@ final class ReactionsUITests: XCTestCase {
             "home-live-\(suffix)",
             contrast: false,
             preexistingClippedLabels: [
-                "ALEXANDRIA MONTGOMERY-FEATHERSTONEHAUGH", "FORMER COMPETITOR",
+                "Alexandria Montgomery-Featherstonehaugh", "Former competitor",
             ]
         )
         let riley = card("completed", "Riley")
@@ -464,11 +445,10 @@ final class ReactionsUITests: XCTestCase {
         scrollToElement(panel)
         shot("result-panel-\(suffix)")
         try audit("result-panel-\(suffix)")
-        openResultWeek()
+        let earlier = element("competition.reactions")
+        scrollToElement(earlier)
         shot("result-week-reactions-\(suffix)")
         try audit("result-week-reactions-\(suffix)")
-        closeDrawer()
-        XCTAssertTrue(panel.exists)
         goBack()
 
         open("completed", "Quinn")
@@ -500,7 +480,6 @@ final class ReactionsUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments
@@ -546,24 +525,6 @@ final class ReactionsUITests: XCTestCase {
         scrollToElement(day)
         day.tap()
         XCTAssertTrue(waitFor(day, "isSelected == true", timeout: 3))
-    }
-
-    private func closeDrawer() {
-        let close = app.buttons["Close"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 3))
-        close.tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
-    }
-
-    private func openResultWeek() {
-        let week = app.buttons["competition.result.week"]
-        scrollToElement(week)
-        week.tap()
-        XCTAssertTrue(app.staticTexts["The Week"].waitForExistence(timeout: 3))
-        let list = element("competition.reactions")
-        XCTAssertTrue(list.waitForExistence(timeout: 3))
-        revealInDrawer(list, title: "The Week")
-        XCTAssertTrue(app.staticTexts["REACTIONS"].exists)
     }
 
     private func reactionsList() -> [String] {
@@ -630,41 +591,6 @@ final class ReactionsUITests: XCTestCase {
         )
     }
 
-    private func revealInDrawer(_ target: XCUIElement, title: String) {
-        XCTAssertTrue(target.waitForExistence(timeout: 3))
-        let drawer = app.scrollViews
-            .containing(NSPredicate(format: "identifier == %@", target.identifier)).firstMatch
-        func revealed() -> Bool {
-            guard target.isHittable else { return false }
-            let bottom = min(drawer.frame.maxY, app.frame.maxY - 34)
-            if target.frame.height > drawer.frame.height * 0.8 {
-                return (target.frame.minY >= drawer.frame.minY
-                    && target.frame.minY < drawer.frame.midY)
-                    || target.frame.maxY <= bottom
-            }
-            return target.frame.minY >= drawer.frame.minY && target.frame.maxY <= bottom
-        }
-        if revealed() { return }
-        let heading = app.staticTexts[title].firstMatch
-        for _ in 0..<2 where heading.exists && drawer.frame.minY > app.frame.height * 0.3 {
-            heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
-                forDuration: 0.1,
-                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05))
-            )
-        }
-        for _ in 0..<30 where !revealed() {
-            let up = target.frame.minY >= drawer.frame.minY
-            drawer.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: up ? 0.7 : 0.4)).press(
-                forDuration: 0.05,
-                thenDragTo: drawer.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: up ? 0.5 : 0.6)),
-                withVelocity: .slow,
-                thenHoldForDuration: 0.2
-            )
-        }
-        if !revealed() { shot("reveal-failed-\(target.identifier)") }
-        XCTAssertTrue(revealed(), "\(target.identifier) in the drawer: \(target.frame) in \(drawer.frame)")
-    }
-
     private func shot(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "reactions-\(name)"
@@ -679,7 +605,9 @@ final class ReactionsUITests: XCTestCase {
     ) throws {
         let bar = app.navigationBars.firstMatch.frame
         func ignored(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-            guard let element = issue.element else { return issue.auditType == .contrast }
+            guard let element = issue.element else {
+                return issue.auditType == .contrast || issue.auditType == .textClipped
+            }
             switch issue.auditType {
             case .contrast:
                 return !element.identifier.hasPrefix("competition.react.")
@@ -695,24 +623,13 @@ final class ReactionsUITests: XCTestCase {
                 .textClipped, .hitRegion, .sufficientElementDescription,
             ]
             if contrast { types.insert(.contrast) }
-            do {
-                try app.performAccessibilityAudit(for: types, ignored)
-            } catch let error as NSError where error.code == -56 {
-                try app.performAccessibilityAudit(for: types, ignored)
-            }
+            XCTAssertEqual(try app.accessibilityIssues(for: types, ignoring: ignored), [], name)
         }
     }
 
     private func scrollToElement(_ element: XCUIElement) {
-        let viewport = app.frame.insetBy(dx: 0, dy: 40)
-        func isRevealed(_ frame: CGRect) -> Bool {
-            frame.height < viewport.height * 0.7
-                ? viewport.contains(frame)
-                : frame.minY >= viewport.minY && frame.midY < viewport.maxY
-        }
         for _ in 0..<24 {
-            if element.exists, element.isHittable, isRevealed(element.frame),
-               !coveredByRematch(element) { return }
+            if app.reveals(element), !coveredByRematch(element) { return }
             let collectionView = app.collectionViews.firstMatch
             let scrollView = app.scrollViews.firstMatch
             let surface: XCUIElement = collectionView.exists

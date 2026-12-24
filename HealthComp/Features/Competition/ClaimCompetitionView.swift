@@ -31,34 +31,50 @@ struct ClaimCompetitionView: View {
         liveStatus == .idle ? lastPreview : livePreview
     }
 
+    private var canWait: Bool {
+        switch status {
+        case .loadingPreview, .ready, .declining, .retryable: true
+        default: false
+        }
+    }
+
     var body: some View {
         let pinsControls = !dynamicTypeSize.isAccessibilitySize
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    Spacer(minLength: 12)
-                    statusEmblem
-                    if showsPreview, let preview {
-                        CompetitionInvitationFaceOff(
-                            ownName: ownName,
-                            opponentDisplayName: preview.sender.displayName,
-                            opponentPhoto: preview.sender.id,
-                            showsMark: false
-                        )
+        ScrollView {
+            VStack(spacing: 12) {
+                if showsPreview, let preview {
+                    let day = startText(preview)
+                    let answer = "Answer by \(competitionMomentText(preview.expiresAt, now: now, locale: locale, timeZone: timeZone))"
+                    CompetitionChallengeStage(
+                        ownName: ownName,
+                        opponentName: preview.sender.displayName,
+                        opponentPhoto: preview.sender.id,
+                        title: title,
+                        detail: answer,
+                        titleIdentifier: "competition.claim.sender",
+                        detailIdentifier: "competition.claim.start",
+                        detailAccessibilityLabel: previewAccessibilityLabel(preview)
+                    )
+                    .frame(maxWidth: 440)
+                    .transition(Motion.appear)
+                    CompetitionMetricTagStrip(metrics: preview.metrics)
+                        .frame(maxWidth: 440, alignment: .leading)
                         .transition(Motion.appear)
-                    }
-                    ZStack(alignment: .top) {
-                        VStack(spacing: 10) {
-                            Text(title)
-                                .font(.title.weight(.heavy).width(.condensed))
-                                .foregroundStyle(Theme.ink)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityIdentifier(showsPreview ? "competition.claim.sender" : "")
-                            if showsPreview, let preview {
-                                previewLines(preview)
-                            } else if let message {
+                    CompetitionRulesCard(
+                        source: .remoteParticipants,
+                        opponentName: preview.sender.displayName,
+                        weekText: day,
+                        metrics: preview.metrics,
+                        startsWithSharing: true
+                    )
+                    .frame(maxWidth: 440)
+                    .transition(Motion.appear)
+                } else {
+                    VStack(spacing: 18) {
+                        statusEmblem
+                        VStack(spacing: 8) {
+                            heading
+                            if let message {
                                 Text(message)
                                     .font(.body)
                                     .foregroundStyle(Theme.secondary)
@@ -69,52 +85,36 @@ struct ClaimCompetitionView: View {
                         .transition(Motion.appear)
                     }
                     .frame(maxWidth: 440)
+                    .padding(.top, 72)
+                }
 
-                    if showsPreview, let preview {
-                        CompetitionMetricTagStrip(metrics: preview.metrics)
-                            .frame(maxWidth: 440, alignment: .leading)
-                            .transition(Motion.appear)
-                        CompetitionRulesCard(
-                            source: .remoteParticipants,
-                            opponentName: preview.sender.displayName,
-                            metrics: preview.metrics
-                        )
-                        .frame(maxWidth: 440)
+                if hasQueuedChallenge {
+                    Text("Another challenge link is waiting.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondary)
                         .transition(Motion.appear)
-                    }
-
-                    if hasQueuedChallenge {
-                        Text("Another challenge link is waiting.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.secondary)
-                            .transition(Motion.appear)
-                    }
-
-                    if !pinsControls {
-                        controlSlot
-                    }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom) {
-                if pinsControls {
+
+                if !pinsControls {
                     controlSlot
-                        .padding(.horizontal, 24)
-                        .padding(.top, 12)
-                        .padding(.bottom, 8)
-                        .frame(maxWidth: .infinity)
-                        .background(Theme.ground)
                 }
             }
-            .moving(Motion.settle, value: settleKey)
-            .moving(Motion.settle, value: hasQueuedChallenge)
-            .background(Theme.ground)
-            .navigationTitle("Challenge")
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity)
         }
+        .pinnedHeader { header }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            if pinsControls {
+                controlSlot
+                    .pinnedFooter()
+            }
+        }
+        .moving(Motion.settle, value: settleKey)
+        .moving(Motion.settle, value: hasQueuedChallenge)
+        .background(Theme.ground)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.ground)
@@ -136,6 +136,7 @@ struct ClaimCompetitionView: View {
         } message: {
             Text("\(senderName) will see a decline either way. If you block them, they can’t challenge you again.")
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("competition.claim.sheet")
         .onChange(of: liveStatus, initial: true) { _, new in
             if new != .idle { lastStatus = new }
@@ -151,6 +152,33 @@ struct ClaimCompetitionView: View {
                 && [.retryable, .wrongAccount, .confirmationTimedOut].contains(new)
         }
         .sensoryFeedback(.error, trigger: declineFailed) { _, new in new }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Text("Challenge")
+                .font(.title2.bold())
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if canWait {
+                CompetitionDrawerCloseButton(action: notNow)
+                    .disabled(status == .declining)
+                    .accessibilityLabel("Not Now")
+                    .accessibilityHint("Keeps the challenge on Home")
+                    .accessibilityIdentifier("competition.claim.not-now")
+            }
+        }
+    }
+
+    private var heading: some View {
+        Text(title)
+            .font(.title.bold())
+            .foregroundStyle(Theme.ink)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var slotKey: MainTabFeature.InviteClaimStatus {
@@ -169,32 +197,17 @@ struct ClaimCompetitionView: View {
         preview?.sender.displayName ?? "the sender"
     }
 
-    @ViewBuilder
-    private func previewLines(_ preview: CompetitionInvitePreview) -> some View {
+    private func startText(_ preview: CompetitionInvitePreview) -> String {
         let zone = competitionTimeZoneName(preview.timeZoneIdentifier, locale: locale)
-        let startDay = competitionClaimStartDay(preview, now: now)
-        VStack(spacing: 4) {
-            if let startDay {
-                Text("Starts \(competitionDayText(startDay, now: now, locale: locale, timeZone: timeZone)) · \(zone)")
-            } else {
-                Text(zone)
-            }
-            Text("Answer by \(competitionMomentText(preview.expiresAt, now: now, locale: locale, timeZone: timeZone))")
+        guard let day = competitionClaimStartDay(preview, now: now) else {
+            return "Day 1 is the day after you accept, \(zone)."
         }
-        .font(.body)
-        .foregroundStyle(Theme.secondary)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(previewAccessibilityLabel(preview, startDay: startDay, zone: zone))
-        .accessibilityIdentifier("competition.claim.start")
+        return "Day 1 is \(competitionDayText(day, now: now, locale: locale, timeZone: timeZone)), \(zone)."
     }
 
-    private func previewAccessibilityLabel(
-        _ preview: CompetitionInvitePreview,
-        startDay: CompetitionDay?,
-        zone: String
-    ) -> String {
+    private func previewAccessibilityLabel(_ preview: CompetitionInvitePreview) -> String {
+        let zone = competitionTimeZoneName(preview.timeZoneIdentifier, locale: locale)
+        let startDay = competitionClaimStartDay(preview, now: now)
         let expiry = preview.expiresAt.formatted(
             Date.FormatStyle(date: .complete, time: .shortened, locale: locale, timeZone: timeZone)
         )
@@ -276,19 +289,12 @@ struct ClaimCompetitionView: View {
                     .disabled(status == .declining)
                     .accessibilityLabel("Accept \(senderName)’s challenge")
                     .accessibilityIdentifier("competition.claim.accept")
-                Button("Not Now", action: notNow)
-                    .buttonStyle(SecondaryButtonStyle())
-                    .frame(maxWidth: 440)
-                    .disabled(status == .declining)
-                    .accessibilityLabel("Not now")
-                    .accessibilityHint("Keeps the challenge on Home")
-                    .accessibilityIdentifier("competition.claim.not-now")
                 if status == .declining {
                     HStack(spacing: 8) {
                         ProgressView()
                         Text("Declining…")
                     }
-                    .font(.headline.width(.condensed))
+                    .font(.headline)
                     .foregroundStyle(Theme.secondary)
                     .frame(maxWidth: 440, minHeight: 44)
                     .accessibilityElement(children: .combine)
@@ -307,7 +313,7 @@ struct ClaimCompetitionView: View {
                         ? "Couldn’t decline. Check your connection and try again."
                         : "\(senderName) is told if you decline."
                 )
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -317,16 +323,10 @@ struct ClaimCompetitionView: View {
             }
 
         case .retryable:
-            VStack(spacing: 8) {
-                Button("Try Again", action: retry)
-                    .buttonStyle(PrimaryButtonStyle())
-                    .frame(maxWidth: 440)
-                    .accessibilityIdentifier("competition.claim.retry")
-                Button("Not Now", action: notNow)
-                    .buttonStyle(SecondaryButtonStyle())
-                    .frame(maxWidth: 440)
-                    .accessibilityIdentifier("competition.claim.not-now")
-            }
+            Button("Try Again", action: retry)
+                .buttonStyle(PrimaryButtonStyle())
+                .frame(maxWidth: 440)
+                .accessibilityIdentifier("competition.claim.retry")
 
         case .confirmationTimedOut:
             VStack(spacing: 12) {
@@ -350,7 +350,7 @@ struct ClaimCompetitionView: View {
 
         case .claiming, .waitingForCompetition:
             Text("Keep HealthComp open for a moment.")
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center)
 

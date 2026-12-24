@@ -9,6 +9,8 @@ struct PermissionOnboardingView: View {
     let notNowTapped: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var pointsSize: CGFloat = 92
+    @State private var isGrown = false
 
     var body: some View {
         let pinsActions = !dynamicTypeSize.isAccessibilitySize
@@ -23,7 +25,9 @@ struct PermissionOnboardingView: View {
                     actions
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 16)
+            .padding(.top, 36)
+            .padding(.bottom, 24)
             .frame(maxWidth: 480, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -31,12 +35,8 @@ struct PermissionOnboardingView: View {
         .safeAreaInset(edge: .bottom) {
             if pinsActions {
                 actions
-                    .padding(.horizontal, 24)
-                    .padding(.top, 12)
-                    .padding(.bottom, 8)
                     .frame(maxWidth: 480)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.ground)
+                    .pinnedFooter()
             }
         }
         .background(Theme.ground)
@@ -44,17 +44,15 @@ struct PermissionOnboardingView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(step == .health ? "HEALTH" : "NOTIFICATIONS")
-                .themeLabel()
-                .foregroundStyle(Theme.secondary)
             Text(title)
-                .font(.largeTitle.weight(.heavy).width(.condensed))
+                .font(.largeTitle.bold())
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(message)
                 .font(.body)
                 .foregroundStyle(Theme.secondary)
         }
+        .padding(.horizontal, 4)
     }
 
     private var title: String {
@@ -81,46 +79,65 @@ struct PermissionOnboardingView: View {
 
     private var healthDetails: some View {
         VStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 14) {
-                ringRow(Theme.move, "Move")
-                ringRow(Theme.exercise, "Exercise")
-                ringRow(Theme.stand, "Stand")
-                Rectangle().fill(Theme.hairline).frame(height: 1)
-                Text("1 point for every 1% of each ring, up to 600 a day.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .themePanel(cornerRadius: 18)
-
+            pointsStage
             VStack(alignment: .leading, spacing: 0) {
                 privacyRow(
                     "iphone",
                     "Scored on this iPhone",
                     "Raw Health data stays on it"
                 )
-                Rectangle().fill(Theme.hairline).frame(height: 1)
+                CompetitionRuleDivider()
                 privacyRow(
-                    "person.2",
+                    "person.2.fill",
                     "Shared with the people you play",
                     "Daily points, rounded ring percentages and ring modes"
                 )
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .themePanel(cornerRadius: 18)
+            .themePanel()
         }
     }
 
-    private func ringRow(_ color: Color, _ title: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            SlantedBar().fill(color).frame(width: 22, height: 8)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(Theme.ink)
+    private var pointsStage: some View {
+        let most = Int(CompetitionMetrics.threeRings.dailyMaximum)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(spacing: 0) {
+            Text(String(most))
+                .font(.score(size: min(pointsSize, 130)))
+            Text("points a day at most")
+                .font(.title3.weight(.semibold))
+            Text("1 point for every 1% of each ring")
+                .font(.subheadline)
+                .foregroundStyle(Theme.secondary)
+                .padding(.top, 3)
+            layout {
+                ForEach(Array([CompetitionMetric.move, .exercise, .stand].enumerated()), id: \.element) { index, metric in
+                    VStack(spacing: 8) {
+                        SlantedBar()
+                            .fill(metric.ringColor)
+                            .frame(height: 10)
+                            .scaleEffect(x: isGrown ? 1 : 0, anchor: .leading)
+                            .moving(Motion.grow(index, of: 3), value: isGrown)
+                        Text(metric.title)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+            .padding(.top, 24)
         }
+        .foregroundStyle(Theme.ink)
+        .multilineTextAlignment(.center)
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .stage(light: UnitPoint(x: 0.5, y: 0.28), strength: 0.34)
+        .onAppear { isGrown = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "Move, Exercise and Stand. 1 point for every 1% of each ring, up to \(most) points a day."
+        )
     }
 
     private func privacyRow(
@@ -132,14 +149,14 @@ struct PermissionOnboardingView: View {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 24)
+                .frame(width: 26)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.headline)
                     .foregroundStyle(Theme.ink)
                 Text(detail)
-                    .font(.footnote)
+                    .font(.subheadline)
                     .foregroundStyle(Theme.secondary)
             }
         }
@@ -206,9 +223,8 @@ struct PermissionOnboardingView: View {
                 )
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("HEALTHCOMP")
-                        .font(.caption.weight(.bold).width(.condensed))
-                        .tracking(1.2)
+                    Text("HealthComp")
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.secondary)
                     if !dynamicTypeSize.isAccessibilitySize {
                         Spacer(minLength: 8)
@@ -225,10 +241,10 @@ struct PermissionOnboardingView: View {
                     .foregroundStyle(Theme.secondary)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .themePanel(cornerRadius: 18)
+        .themePanel(cornerRadius: 22)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Example notification. \(title). \(body)")
     }
@@ -248,7 +264,7 @@ struct PermissionOnboardingView: View {
                     .multilineTextAlignment(.center)
                     .padding(.top, 6)
             } else {
-                Button("Not now", action: notNowTapped)
+                Button("Not Now", action: notNowTapped)
                     .buttonStyle(QuietButtonStyle())
                     .accessibilityIdentifier("onboarding.notNow")
             }

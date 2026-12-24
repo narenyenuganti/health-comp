@@ -17,15 +17,6 @@ public enum CompetitionMetric: String, CaseIterable, Codable, Hashable, Identifi
         }
     }
 
-    public var shortTitle: String {
-        switch self {
-        case .move: "MOVE"
-        case .exercise: "EXERCISE"
-        case .stand: "STAND"
-        case .sleep: "SLEEP"
-        }
-    }
-
     public var maximumDailyPoints: Double {
         self == .sleep ? 100 : 200
     }

@@ -22,7 +22,6 @@ final class FriendsUITests: XCTestCase {
     }
 
     private static let readsClippedToTheAudit: Set<String> = [
-        "REQUESTS · 2", "FRIENDS · 4",
         "Search name or username",
         "Can’t find them? Send your link from Friends.",
         "Friends can challenge each other without a link.",
@@ -51,21 +50,21 @@ final class FriendsUITests: XCTestCase {
     func testAcceptAndDeclineARequest() {
         launch(.friends)
         openFriends()
-        XCTAssertTrue(app.staticTexts["REQUESTS · 2"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["FRIENDS · 4"].exists)
+        XCTAssertTrue(waitUntil(5) { self.rows("friends.request.accept.") == 2 })
+        XCTAssertEqual(rows("friends.friend."), 4)
         XCTAssertTrue(app.staticTexts["@jordanlee"].exists)
         XCTAssertTrue(app.staticTexts["Live · Day 3 of 7"].exists)
         XCTAssertTrue(app.staticTexts["You lead 1–0"].exists)
 
         tapAccept(Person.jordan)
-        XCTAssertTrue(app.staticTexts["REQUESTS · 1"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["FRIENDS · 5"].waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil(5) { self.rows("friends.request.accept.") == 1 })
+        XCTAssertTrue(waitUntil(5) { self.rows("friends.friend.") == 5 })
 
         let decline = app.buttons["friends.request.decline.\(Person.priya)"]
         XCTAssertEqual(decline.label, "Decline Priya Shah")
         decline.tap()
         XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["REQUESTS · 1"].exists)
+        XCTAssertEqual(rows("friends.request.accept."), 0)
         XCTAssertEqual(app.alerts.count, 0)
     }
 
@@ -84,7 +83,7 @@ final class FriendsUITests: XCTestCase {
         action.tap()
         let cancel = app.buttons["Cancel Request"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 3))
-        app.buttons["Keep Request"].tap()
+        app.dismissDialog(cancel: "Keep Request")
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 3))
         XCTAssertEqual(action.label, "Requested")
 
@@ -127,13 +126,13 @@ final class FriendsUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(clear.frame.width, 44)
         XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
         clear.tap()
-        XCTAssertTrue(app.staticTexts["REQUESTS · 2"].waitForExistence(timeout: 3))
+        XCTAssertTrue(waitUntil(3) { self.rows("friends.request.accept.") == 2 })
         search("qqq")
         expect(empty)
         back()
         XCTAssertTrue(app.buttons["friends.open"].waitForExistence(timeout: 5))
         openFriends()
-        XCTAssertTrue(app.staticTexts["REQUESTS · 2"].waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil(5) { self.rows("friends.request.accept.") == 2 })
         XCTAssertFalse(empty.exists)
     }
 
@@ -219,6 +218,7 @@ final class FriendsUITests: XCTestCase {
         let share = app.switches["competition.ownProfile.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertEqual(share.value as? String, "0", "Off until you turn it on")
+        for _ in 0..<4 where !share.isHittable { app.swipeUp() }
         share.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertTrue(waitUntil(5) { share.value as? String == "1" })
         shot("profile-you")
@@ -228,15 +228,18 @@ final class FriendsUITests: XCTestCase {
     }
 
     func testProfilesFromFriendsAtTheLargestText() throws {
-        let sizes = [("default", "UICTContentSizeCategoryL"), ("ax5", "UICTContentSizeCategoryAccessibilityXXXL")]
-        for (name, size) in sizes {
+        let sizes = [
+            (name: "default", size: "UICTContentSizeCategoryL", picture: CGVector(dx: 0.5, dy: 0.2)),
+            (name: "ax5", size: "UICTContentSizeCategoryAccessibilityXXXL", picture: CGVector(dx: 0.1, dy: 0.5)),
+        ]
+        for (name, size, picture) in sizes {
             launch(.friends, arguments: ["-UIPreferredContentSizeCategoryName", size])
             let hero = app.buttons[Self.mayaHero]
             XCTAssertTrue(hero.waitForExistence(timeout: 5))
             hero.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
             let yours = element("competition.scoreHeader.naren")
             XCTAssertTrue(yours.waitForExistence(timeout: 5))
-            yours.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
+            yours.coordinate(withNormalizedOffset: picture).tap()
             XCTAssertTrue(element("competition.ownProfile").waitForExistence(timeout: 5))
             XCTAssertTrue(app.switches["competition.ownProfile.share"].waitForExistence(timeout: 5))
             shot("own-\(name)")
@@ -247,16 +250,18 @@ final class FriendsUITests: XCTestCase {
             openFriends()
             let dev = app.buttons["friends.friend.\(Person.dev)"]
             XCTAssertTrue(dev.waitForExistence(timeout: 5))
+            scrollTo(dev, above: app.buttons["friends.invite"])
             dev.tap()
             let tape = element("friends.person.tape")
             XCTAssertTrue(tape.waitForExistence(timeout: 5), "Dev shares their career")
-            XCTAssertTrue(tape.label.contains("Career: You 1–0, Dev Patel 18–9–1") || tape.label.contains("CAREER: You 1–0, Dev Patel 18–9–1"), tape.label)
+            XCTAssertTrue(tape.label.contains("Record: You 1–0, Dev Patel 18–9–1"), tape.label)
             shot("dev-\(name)")
             try audit("dev \(name)")
             back()
 
             let kai = app.buttons["friends.friend.d1000000-0000-4000-8000-0000000000b4"]
             XCTAssertTrue(kai.waitForExistence(timeout: 5))
+            scrollTo(kai, above: app.buttons["friends.invite"])
             kai.tap()
             XCTAssertTrue(element("friends.person.prize").waitForExistence(timeout: 5))
             XCTAssertFalse(element("friends.person.tape").exists, "Kai keeps it private")
@@ -304,7 +309,7 @@ final class FriendsUITests: XCTestCase {
                 XCTAssertTrue(waitUntil(5) { self.openButton.label == "Friends, 2 requests" })
                 shot("home-badge-\(suffix)")
                 openFriends()
-                XCTAssertTrue(app.staticTexts["REQUESTS · 2"].waitForExistence(timeout: 5))
+                XCTAssertTrue(waitUntil(5) { self.rows("friends.request.accept.") == 2 })
                 shot("friends-requests-\(suffix)")
                 try audit("friends \(suffix)")
                 search("mar")
@@ -351,7 +356,6 @@ final class FriendsUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario.rawValue,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments
@@ -363,6 +367,10 @@ final class FriendsUITests: XCTestCase {
     private func openFriends() {
         openButton.tap()
         XCTAssertTrue(app.navigationBars["Friends"].waitForExistence(timeout: 5))
+    }
+
+    private func rows(_ prefix: String) -> Int {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).count
     }
 
     private func tapAccept(_ id: String) {
@@ -415,7 +423,8 @@ final class FriendsUITests: XCTestCase {
     }
 
     private func dismissKeyboard() {
-        app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'search'")).firstMatch.tap()
+        let done = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'search'")).firstMatch
+        if done.exists { done.tap() }
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
     }
 
@@ -423,13 +432,18 @@ final class FriendsUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
     }
 
-    private func scrollTo(_ target: XCUIElement) {
+    private func scrollTo(_ target: XCUIElement, above pinnedButton: XCUIElement? = nil) {
         let window = app.windows.firstMatch
-        for _ in 0..<12 where !(target.exists && target.isHittable && app.frame.contains(target.frame)) {
+        func isClear() -> Bool {
+            guard target.exists, target.isHittable, app.frame.contains(target.frame) else { return false }
+            guard let pinnedButton, pinnedButton.exists else { return true }
+            return target.frame.maxY <= pinnedButton.frame.minY
+        }
+        for _ in 0..<12 where !isClear() {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
         }
-        XCTAssertTrue(target.isHittable, "\(target)")
+        XCTAssertTrue(isClear(), "\(target)")
     }
 
     private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {

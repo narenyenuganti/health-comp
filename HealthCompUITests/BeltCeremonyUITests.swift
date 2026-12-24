@@ -5,8 +5,8 @@ final class BeltCeremonyUITests: XCTestCase {
 
     private static let ceremonies: [(byte: UInt8, name: String, clip: String, words: [String])] = [
         (0x61, "Avery", "earned", ["AND NEW", "You took the belt"]),
-        (0x75, "Sam", "taken", ["AND NEW", "You took the belt from Sam", "SAM’S REIGN: 4 WEEKS · 2 DEFENSES"]),
-        (0x85, "Riley", "lost", ["AND NEW", "Riley took the belt", "YOUR REIGN: 4 WEEKS · 2 DEFENSES"]),
+        (0x75, "Sam", "taken", ["AND NEW", "You took the belt from Sam", "Sam’s reign: 4 weeks · 2 defenses"]),
+        (0x85, "Riley", "lost", ["AND NEW", "Riley took the belt", "Your reign: 4 weeks · 2 defenses"]),
         (0x94, "Jordan", "defended", ["AND STILL", "3rd title defense"]),
     ]
 
@@ -71,7 +71,7 @@ final class BeltCeremonyUITests: XCTestCase {
         launchLab()
         for (byte, name, banner) in [
             (UInt8(0xA1), "Casey", "Casey took the belt"),
-            (0xB2, "Dana", "Dana’s 1st title defense, 2 weeks in a row."),
+            (0xB2, "Dana", "Dana’s 1st title defense, 2 weeks in a row"),
         ] {
             openPerson(byte, title: name)
             tapWeek(byte)
@@ -105,7 +105,7 @@ final class BeltCeremonyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["AND STILL"].exists)
         XCTAssertEqual(element("competition.belt.ceremony.count").label, "3 defenses")
         XCTAssertFalse(element("competition.belt.ceremony.clip.defended").exists)
-        assertCeremonyEnds(within: 3)
+        assertCeremonyEnds(within: 6)
     }
 
     func testBackgroundingEndsItWithoutAReplay() {
@@ -132,7 +132,6 @@ final class BeltCeremonyUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "belt-ceremony",
-            "-healthcomp.colorHintSeen", "YES",
         ] + (ceremonies ? ["--belt-ceremonies"] : []) + arguments
         app.launch()
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))

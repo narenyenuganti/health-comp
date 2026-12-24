@@ -153,7 +153,6 @@ final class VersusIntroUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "versus",
-            "-healthcomp.colorHintSeen", "YES",
         ] + (enabled ? ["--versus-intro"] : []) + (holds ? ["--versus-hold"] : []) + arguments
         app.launch()
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))

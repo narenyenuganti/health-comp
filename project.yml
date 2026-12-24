@@ -93,6 +93,7 @@ targets:
     sources:
       - path: HealthCompWidgets
       - path: HealthComp/Features/Widgets/CompetitionWidgetSnapshot.swift
+      - path: HealthComp/Features/Widgets/CompetitionFace.swift
       - path: HealthComp/Features/Competition/CompetitionDayBar.swift
       - path: HealthComp/Features/Competition/CompetitionDateFormatting.swift
       - path: HealthComp/Features/Competition/CompetitionLeadText.swift
@@ -125,7 +126,9 @@ targets:
     platform: watchOS
     sources:
       - path: HealthCompWatch
+      - path: HealthComp/Resources/Shared.xcassets
       - path: HealthComp/Features/Widgets/CompetitionWidgetSnapshot.swift
+      - path: HealthComp/Features/Widgets/CompetitionFace.swift
       - path: HealthComp/Features/Widgets/CompetitionWatchBoard.swift
       - path: HealthComp/Features/Competition/CompetitionDayBar.swift
       - path: HealthComp/Features/Competition/CompetitionDateFormatting.swift
@@ -163,6 +166,7 @@ targets:
     sources:
       - path: HealthCompWatchWidgets
       - path: HealthComp/Features/Widgets/CompetitionWidgetSnapshot.swift
+      - path: HealthComp/Features/Widgets/CompetitionFace.swift
       - path: HealthComp/Features/Widgets/CompetitionWatchBoard.swift
       - path: HealthComp/Features/Competition/CompetitionDayBar.swift
       - path: HealthComp/Features/Competition/CompetitionDateFormatting.swift

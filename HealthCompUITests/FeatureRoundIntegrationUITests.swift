@@ -31,7 +31,7 @@ final class FeatureRoundIntegrationUITests: XCTestCase {
 
         sam.tap()
         XCTAssertTrue(app.navigationBars["Sam"].waitForExistence(timeout: 3))
-        XCTAssertEqual(labels(containing: "belt").count, 0)
+        XCTAssertEqual(labels(containing: "belt").count, 1)
         let nudge = app.buttons["competition.nudge"]
         XCTAssertTrue(nudge.waitForExistence(timeout: 3))
         XCTAssertEqual(nudge.label, "Nudge Sam")
@@ -117,13 +117,12 @@ final class FeatureRoundIntegrationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(banner.frame.maxY, panel.frame.minY)
         let share = app.buttons["competition.result.share"]
         scrollToElement(share)
-        XCTAssertLessThanOrEqual(panel.frame.maxY, share.frame.minY)
-        XCTAssertLessThanOrEqual(element("competition.result.week").frame.maxY, share.frame.minY)
+        XCTAssertLessThanOrEqual(panel.frame.maxY, element("competition.result.week").frame.minY)
         XCTAssertEqual(app.buttons.matching(identifier: "competition.result.share").count, 1)
         XCTAssertFalse(app.buttons["competition.rematch.create"].exists)
         let viewMatch = app.buttons["competition.rematch.view-match"]
         XCTAssertEqual(viewMatch.label, "View Match")
-        XCTAssertLessThanOrEqual(share.frame.maxY, viewMatch.frame.minY)
+        XCTAssertLessThanOrEqual(viewMatch.frame.maxX, share.frame.minX)
 
         scrollToElement(chip("salute"))
         chip("salute").tap()
@@ -142,7 +141,13 @@ final class FeatureRoundIntegrationUITests: XCTestCase {
 
     func testHomeWithSeveralMatchesAndAPractice() {
         launch()
-        XCTAssertTrue(anyText(beginningWith: "LIVE · 4").waitForExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons.matching(
+            NSPredicate(
+                format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+                "competition.sharing.active.", "competition.sharing.tallying."
+            )
+        ).count, 4)
         XCTAssertFalse(app.buttons["competition.practice.challenge"].exists)
 
         let practice = button(Self.practice)
@@ -241,7 +246,6 @@ final class FeatureRoundIntegrationUITests: XCTestCase {
                 "--multi-user-competition-test-lab",
                 "--multi-user-competition-scenario", "feature-round",
                 "--widget-scenario", scenario,
-                "-healthcomp.colorHintSeen", "YES",
             ]
             app.launch()
             XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10), scenario)
@@ -273,7 +277,6 @@ final class FeatureRoundIntegrationUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", scenario,
-            "-healthcomp.colorHintSeen", "YES",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ] + arguments

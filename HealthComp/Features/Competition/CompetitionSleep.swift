@@ -33,9 +33,6 @@ struct CompetitionSleepReading: Equatable, Sendable {
     var source: SleepSource? { night.source }
     var points: Double { Double(night.basisPoints) / 100 }
     var bedtime: Date? { night.onsetMinutes.map { windowStart.addingTimeInterval($0 * 60) } }
-    var wakeTime: Date? {
-        bedtime.map { $0.addingTimeInterval((minutesAsleep + night.awakeMinutes) * 60) }
-    }
     var usualBedtime: Date? { usualOnsetMinutes.map { windowStart.addingTimeInterval($0 * 60) } }
 }
 
@@ -275,7 +272,7 @@ struct CompetitionNightDrawer: View {
     var body: some View {
         CompetitionDrawer(title: "Night before Day \(ordinal)", subtitle: "Counts for Day \(ordinal)") {
             if let reading, reading.minutesAsleep > 0 {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 18) {
                     part("Time asleep", competitionSleepDurationText(reading.minutesAsleep) + " of 8h",
                          reading.night.durationPoints, of: 50)
                     part("Bedtime", bedtimeText(reading), reading.night.bedtimePoints, of: 30)
@@ -283,17 +280,17 @@ struct CompetitionNightDrawer: View {
                          reading.night.interruptionPoints, of: 20)
                     if let source = reading.source {
                         Text("From \(source == .oura ? "Oura Ring" : "Apple Watch")")
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(Theme.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(20)
                 .themePanel()
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No sleep in Apple Health")
-                        .font(.title3.weight(.heavy).width(.condensed))
+                        .font(.title3.bold())
                         .foregroundStyle(Theme.ink)
                     Text("This night scores 0 unless your watch or ring syncs it before the match ends.")
                         .font(.subheadline)
@@ -301,21 +298,30 @@ struct CompetitionNightDrawer: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+                .padding(20)
                 .themePanel()
                 .accessibilityElement(children: .combine)
             }
 
-            VStack(spacing: 12) {
-                line("You", ownPoints, color: Theme.you)
-                line(competition.opponentDisplayName, theirPoints, color: Theme.ink)
+            VStack(alignment: .leading, spacing: 16) {
+                SectionLabel("Sleep points")
+                CompetitionComparisonRow(
+                    title: "of 100",
+                    you: ownPoints,
+                    them: theirPoints,
+                    maximum: 100,
+                    youText: ownPoints.map { competitionPointsText($0, locale: locale) } ?? "Waiting to sync",
+                    themText: theirPoints.map { competitionPointsText($0, locale: locale) } ?? "Waiting to sync",
+                    opponentName: competition.opponentDisplayName
+                )
             }
-            .padding(16)
+            .padding(20)
             .themePanel()
 
             Text("Only the points leave your iPhone, never your sleep.")
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(Theme.secondary)
+                .padding(.horizontal, 4)
         }
         .accessibilityIdentifier("competition.night")
     }
@@ -330,39 +336,36 @@ struct CompetitionNightDrawer: View {
     }
 
     private func part(_ title: String, _ detail: String, _ points: Double, of maximum: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            SlantedBar()
-                .fill(Theme.sleep)
-                .frame(width: 10, height: 10)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Theme.ink)
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                let score = Text(Int(points.rounded()).formatted()).foregroundStyle(Theme.ink)
+                let cap = Text("/\(maximum)").foregroundStyle(Theme.secondary)
+                Text("\(score)\(cap)")
+                    .font(.score(.title3))
+                    .fixedSize()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            let score = Text(Int(points.rounded()).formatted()).foregroundStyle(Theme.ink)
-            let cap = Text("/\(maximum)").foregroundStyle(Theme.secondary)
-            Text("\(score)\(cap)")
-                .font(.headline.weight(.heavy).width(.condensed).monospacedDigit())
-                .fixedSize()
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    SlantedBar().fill(Theme.track)
+                    SlantedBar()
+                        .fill(Theme.sleep)
+                        .frame(width: proxy.size.width * CGFloat(min(1, points / Double(maximum))))
+                }
+            }
+            .frame(height: 7)
+            .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func line(_ name: String, _ points: Double?, color: Color) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(name)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(color)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(points.map { competitionPointsText($0, locale: locale) } ?? "Waiting to sync")
-                .font(points == nil ? .subheadline : .headline.weight(.heavy).width(.condensed).monospacedDigit())
-                .foregroundStyle(points == nil ? Theme.secondary : Theme.ink)
-        }
-        .accessibilityElement(children: .combine)
-    }
 }

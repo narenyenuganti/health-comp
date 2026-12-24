@@ -10,7 +10,7 @@ func competitionPointsText(
     fractionDigits: Int = 0,
     locale: Locale = .current
 ) -> String {
-    guard let points else { return "--" }
+    guard let points else { return "–" }
     return competitionDisplayedPoints(points, fractionDigits)
         .formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))
 }

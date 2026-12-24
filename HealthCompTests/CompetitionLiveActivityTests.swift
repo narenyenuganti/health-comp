@@ -116,7 +116,7 @@ final class CompetitionLiveActivityTests: XCTestCase {
         XCTAssertEqual(state.timing, "Ends at midnight")
         XCTAssertEqual(state.opponentName, "Sam")
         XCTAssertEqual(state.userPoints, 2190.4)
-        XCTAssertEqual(normalized(state.freshness), "You: updated 5:40 PM · Sam: updated 6:02 PM")
+        XCTAssertEqual(normalized(state.freshness), "Updated 5:40 PM")
 
         let newYork = Planner.content(sam(), locale: en, timeZone: TimeZone(identifier: "America/New_York")!)
         XCTAssertEqual(newYork?.timing, "Ends at midnight PST")

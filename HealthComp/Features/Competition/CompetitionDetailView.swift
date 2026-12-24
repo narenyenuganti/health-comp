@@ -5,38 +5,42 @@ struct CompetitionSegments<Selection: Hashable>: View {
     @Binding var selection: Selection
     let options: [(value: Selection, title: String)]
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Namespace private var thumb
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(options, id: \.value) { option in
                 let isSelected = option.value == selection
                 Button { selection = option.value } label: {
                     Text(option.title)
-                        .font(.subheadline.weight(isSelected ? .heavy : .semibold).width(.condensed))
+                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? Theme.ink : Theme.secondary)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, minHeight: 38)
                         .background {
                             if isSelected {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(Theme.ground)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .strokeBorder(Theme.outline, lineWidth: 1)
-                                    }
+                                RoundedRectangle(cornerRadius: 19, style: .continuous)
+                                    .fill(Theme.segment)
+                                    .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
                                     .matchedGeometryEffect(id: "thumb", in: thumb)
                             }
                         }
-                        .contentShape(Rectangle())
+                        .contentShape(Rectangle().inset(by: -3))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(3)
-        .background(Theme.control, in: RoundedRectangle(cornerRadius: 13))
+        .background(Theme.control, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .moving(Motion.settle, value: selection)
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -55,6 +59,7 @@ struct CompetitionDetailView: View {
     var recordLink: CompetitionRecordLink? = nil
     var replayIntro: (() -> Void)? = nil
     var initialSelectedDayOrdinal: Int? = nil
+    var belt: CompetitionBelt? = nil
 
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
@@ -63,6 +68,7 @@ struct CompetitionDetailView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     @State private var selectedDayOrdinal: Int? = nil
+    @State private var reactedDay: Int?
     @State private var hourlyPace: [Double] = []
     @State private var drawer: Drawer? = nil
     @State private var showsCancelConfirmation = false
@@ -71,20 +77,22 @@ struct CompetitionDetailView: View {
     @AppStorage(CompetitionMotionSeen.storageKey)
     private var motionSeen = CompetitionMotionSeen()
     @State private var weekShown = false
+    @State private var leadShown = false
+    @State private var leadWaits = false
     @State private var showsEndPracticeConfirmation = false
     @State private var showsReportPhotoConfirmation = false
-    @State private var clappedDay: Int?
     @Environment(\.profilePhotos) private var photos
 #if DEBUG
     @Environment(\.practiceLabAdvanceDay) private var practiceLabAdvanceDay
 #endif
 
-    private static let stripAnchorID = "competition.weekStrip"
+    private static let dayCardID = "competition.dayCard"
 
     private enum Drawer: Identifiable, Hashable {
         case activitySync
         case rules
         case night(Int)
+        case activity(Int)
 
         var id: Self { self }
     }
@@ -92,70 +100,55 @@ struct CompetitionDetailView: View {
     var body: some View {
         ScrollViewReader { scrollProxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let issue {
                         CompetitionIssueLine(issue: issue, retry: retry, id: competition.id)
+                            .padding(.horizontal, 4)
                             .transition(Motion.appear)
                     }
 
                     muteButton?.failureNote
+                        .padding(.horizontal, 4)
                         .transition(Motion.appear)
 
-                    VStack(alignment: .leading, spacing: 12) {
-                        CompetitionScoreboardPanel(
-                            competition: competition,
-                            todayDay: todayDay,
-                            isProvisional: scoresAreProvisional,
-                            isMuted: muteButton?.isMuted == true
-                        )
-                        leadStatement
-                        freshnessLine
-                        liveNudge
-                        if cancelMatch?.failed == true {
-                            Text("Couldn’t cancel the match. It may have already started.")
-                                .font(.callout)
-                                .foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("competition.cancel.error")
-                                .transition(Motion.appear)
-                        }
-                    }
+                    stage
+
+                    underStage
 
                     latestReaction(proxy: scrollProxy)
 
                     tallyPanel
 
                     if competitionShouldShowScores(competition.lifecycle) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            CompetitionDetailWeekStrip(
-                                days: competition.days,
-                                metrics: competition.metrics,
-                                selectedOrdinal: resolvedSelectedOrdinal,
-                                currentDayOrdinal: competition.currentDayOrdinal,
-                                opponentName: competition.opponentDisplayName,
-                                now: competition.evaluatedAt,
-                                select: { selectedDayOrdinal = $0 }
-                            )
-                            .id(Self.stripAnchorID)
-
-                            selectedDaySection
+                        Group {
+                            if let takes = shownTakes {
+                                CompetitionWhatItTakesPanel(takes: takes)
+                            }
+                            dayCard
+                                .id(Self.dayCardID)
+                            if let ordinal = resolvedSelectedOrdinal, let reactions {
+                                dayReactions(ordinal, control: reactions)
+                            }
+                            weekCard(proxy: scrollProxy)
+                            leadCard
                         }
                         .transition(Motion.appear)
-
-                        weekSection(proxy: scrollProxy)
+                    } else {
+                        rulesCard
                             .transition(Motion.appear)
                     }
                 }
                 .moving(Motion.settle, value: layoutKey)
                 .padding(.horizontal, 16)
-                .padding(.top, 12)
+                .padding(.top, 4)
                 .padding(.bottom, 24)
             }
+            .pageEdge()
             .refreshable(refresh)
             .onAppear {
                 if let initial = initialSelectedDayOrdinal,
                    competition.days.contains(where: { $0.ordinal == initial && $0.ownerLatestAvailability != .notYetOccurred }) {
-                    scrollToStrip(proxy: scrollProxy)
+                    scrollToDay(proxy: scrollProxy)
                 }
             }
             .onChange(of: initialSelectedDayOrdinal) { _, newValue in
@@ -197,7 +190,7 @@ struct CompetitionDetailView: View {
                     }
                     if let replayIntro {
                         Button(action: replayIntro) {
-                            Label("Replay intro", systemImage: "arrow.counterclockwise")
+                            Label("Replay Intro", systemImage: "arrow.counterclockwise")
                         }
                         .accessibilityIdentifier("competition.versus.replay")
                     }
@@ -209,14 +202,14 @@ struct CompetitionDetailView: View {
                         drawer = .activitySync
                     } label: {
                         Label(
-                            "Sync status",
+                            "Sync Status",
                             systemImage: "arrow.triangle.2.circlepath"
                         )
                     }
                     Button {
                         drawer = .rules
                     } label: {
-                        Label("How scoring works", systemImage: "list.bullet")
+                        Label("How Scoring Works", systemImage: "list.bullet")
                     }
                     if let cancelMatch, case .scheduled = competition.lifecycle {
                         Button(role: .destructive) {
@@ -228,7 +221,7 @@ struct CompetitionDetailView: View {
                         .accessibilityIdentifier("competition.match.cancel")
                     }
 #if DEBUG
-                    if let practiceLabAdvanceDay, competition.isPractice, isLivePractice {
+                    if let practiceLabAdvanceDay, competition.isPractice, isLive {
                         Button {
                             practiceLabAdvanceDay()
                         } label: {
@@ -292,24 +285,23 @@ struct CompetitionDetailView: View {
             switch item {
             case .activitySync:
                 activitySyncDrawer
+            case let .activity(ordinal):
+                if let day = competition.days.first(where: { $0.ordinal == ordinal }),
+                   let panel = competitionRingPanel(day, locale: locale) {
+                    CompetitionDrawer(
+                        title: "Your activity",
+                        subtitle: competitionDayText(day.day, now: competition.evaluatedAt, locale: locale)
+                    ) {
+                        CompetitionActivityDetail(panel: panel, hourlyPace: hourlyPace)
+                    }
+                }
             case let .night(ordinal):
                 CompetitionNightDrawer(
                     competition: competition,
                     ordinal: ordinal
                 )
             case .rules:
-                CompetitionDrawer(title: "How scoring works") {
-                    CompetitionRulesCard(
-                        source: source,
-                        opponentName: competition.opponentDisplayName,
-                        weekText: competition.acceptedConfiguration.flatMap {
-                            competitionScheduleDateRangeText(
-                                $0.schedule, now: competition.evaluatedAt, locale: locale
-                            )
-                        },
-                        metrics: competition.metrics
-                    )
-                }
+                CompetitionDrawer(title: "How scoring works") { rules }
             }
         }
     }
@@ -362,8 +354,7 @@ struct CompetitionDetailView: View {
             isProvisional: scoresAreProvisional,
             nudge: nudgeDisplay,
             tally: tallyCopy?.headline,
-            takes: selectedDay?.ordinal == competition.currentDayOrdinal
-                ? competitionWhatItTakes(competition, locale: locale)?.headline : nil,
+            takes: shownTakes?.headline,
             reaction: competitionUnseenReaction(competition, seen: reactionsSeen)?.updatedAt,
             hasRings: selectedDay.map { competitionRingPanel($0, locale: locale) != nil },
             availability: selectedDay?.ownerLatestAvailability,
@@ -371,62 +362,116 @@ struct CompetitionDetailView: View {
         )
     }
 
-    @ViewBuilder
-    private var leadStatement: some View {
-        if competitionShouldShowScores(competition.lifecycle) {
-            let side = competitionLeadSide(
-                userPoints: competition.userPoints,
-                opponentPoints: competition.opponentPoints
-            )
-            let margin = competitionDisplayedMargin(
-                userPoints: competition.userPoints,
-                opponentPoints: competition.opponentPoints
-            )
-            ZStack(alignment: .leading) {
-                leadText
-                    .scoreRoll(abs(margin), id: side)
-            }
-            .animation(Motion.late, value: side)
-            .font(.body)
-            .foregroundStyle(Theme.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .sensoryFeedback(.impact(weight: .medium), trigger: side) { old, new in
-                new == .you && old != .you
-            }
-            .onChange(of: side) { old, new in
-                if new == .you && old != .you { Sounds.play(.ahead) }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var freshnessLine: some View {
-        if competitionShouldShowScores(competition.lifecycle),
-           let text = competitionFreshnessText(competition, locale: locale, timeZone: timeZone) {
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("competition.updated")
-        }
-    }
-
-    private var leadText: Text {
-        let lead = competitionLeadText(
-            userPoints: competition.userPoints,
-            opponentPoints: competition.opponentPoints,
-            opponentDisplayName: competition.opponentDisplayName,
-            locale: locale
+    private var leadSide: CompetitionLeadSide? {
+        guard competitionShouldShowScores(competition.lifecycle) else { return nil }
+        return competitionLeadSide(
+            userPoints: competition.userPoints, opponentPoints: competition.opponentPoints
         )
-        return scoresAreProvisional ? Text("\(lead) Not final yet.") : lead
+    }
+
+    private var stage: some View {
+        CompetitionScoreStage(
+            competition: competition,
+            belt: belt,
+            reaction: reactions == nil
+                ? nil : competitionUnseenReaction(competition, seen: reactionsSeen),
+            isMuted: muteButton?.isMuted == true,
+            isProvisional: scoresAreProvisional,
+            showsBeltLine: true,
+            opensProfiles: true,
+            daySelection: CompetitionDaySelection(
+                ordinal: resolvedSelectedOrdinal,
+                label: {
+                    competitionDayAccessibilityLabel(
+                        $0,
+                        currentDayOrdinal: competition.currentDayOrdinal,
+                        opponentName: competition.opponentDisplayName,
+                        now: competition.evaluatedAt,
+                        locale: locale
+                    )
+                },
+                select: { selectedDayOrdinal = $0 }
+            )
+        )
+        .sensoryFeedback(.impact(weight: .medium), trigger: leadSide) { old, new in
+            old != nil && new == .you && old != .you
+        }
+        .onChange(of: leadSide) { old, new in
+            if old != nil, new == .you, old != .you { Sounds.play(.ahead) }
+        }
+    }
+
+    @ViewBuilder
+    private var underStage: some View {
+        let freshness = competitionShouldShowScores(competition.lifecycle)
+            ? competitionFreshnessText(competition, locale: locale, timeZone: timeZone) : nil
+        let showsNudge = isLive && !areRingsPausedToday && nudgeDisplay != nil
+        if freshness != nil || showsNudge || cancelMatch?.failed == true {
+            VStack(spacing: 10) {
+                if let freshness {
+                    Text(freshness)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("competition.updated")
+                }
+                if showsNudge { nudgeControl(alignment: .center) }
+                if cancelMatch?.failed == true {
+                    Text("Couldn’t cancel the match. It may have already started.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("competition.cancel.error")
+                        .transition(Motion.appear)
+                }
+            }
+            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .center)
+            .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .transition(Motion.appear)
+        }
+    }
+
+    private var isLive: Bool {
+        switch competition.lifecycle {
+        case .active, .endsToday: true
+        default: false
+        }
+    }
+
+    private var shownTakes: CompetitionWhatItTakes? {
+        resolvedSelectedOrdinal == competition.currentDayOrdinal
+            ? competitionWhatItTakes(competition, locale: locale) : nil
+    }
+
+    private var rules: some View {
+        CompetitionRulesCard(
+            source: source,
+            opponentName: competition.opponentDisplayName,
+            weekText: competition.acceptedConfiguration.flatMap {
+                competitionScheduleDateRangeText(
+                    $0.schedule, now: competition.evaluatedAt, locale: locale
+                )
+            },
+            metrics: competition.metrics
+        )
+    }
+
+    private var rulesCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionLabel("How scoring works")
+                .padding(.horizontal, 4)
+            rules
+        }
+        .padding(.top, 16)
     }
 
     @ViewBuilder
     private func latestReaction(proxy: ScrollViewProxy) -> some View {
         if reactions != nil,
            let unseen = competitionUnseenReaction(competition, seen: reactionsSeen),
-           let day = unseen.target.dayOrdinal {
+           let day = unseen.target.dayOrdinal, day != resolvedSelectedOrdinal {
             Button { selectAndScroll(to: day, proxy: proxy) } label: {
                 HStack(spacing: 8) {
                     CompetitionReactionLine(
@@ -434,15 +479,15 @@ struct CompetitionDetailView: View {
                         opponentName: competition.opponentDisplayName
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.tertiary)
-                        .accessibilityHidden(true)
+                    DisclosureChevron()
                 }
-                .frame(minHeight: 44)
+                .padding(.horizontal, Theme.cardInset)
+                .padding(.vertical, 12)
+                .frame(minHeight: 56)
+                .themePanel()
                 .contentShape(Rectangle())
             }
-            .buttonStyle(CompetitionRowButtonStyle())
+            .buttonStyle(CompetitionPressButtonStyle())
             .accessibilityLabel(
                 competitionReactionAccessibilityText(
                     unseen,
@@ -460,15 +505,15 @@ struct CompetitionDetailView: View {
             $0.ordinal == ordinal && $0.ownerLatestAvailability != .notYetOccurred
         }) else { return }
         selectedDayOrdinal = ordinal
-        scrollToStrip(proxy: proxy)
+        scrollToDay(proxy: proxy)
     }
 
-    private func scrollToStrip(proxy: ScrollViewProxy) {
+    private func scrollToDay(proxy: ScrollViewProxy) {
         if reduceMotion {
-            proxy.scrollTo(Self.stripAnchorID, anchor: .top)
+            proxy.scrollTo(Self.dayCardID, anchor: .top)
         } else {
-            withAnimation(Motion.fade) {
-                proxy.scrollTo(Self.stripAnchorID, anchor: .top)
+            withAnimation(Motion.scroll) {
+                proxy.scrollTo(Self.dayCardID, anchor: .top)
             }
         }
     }
@@ -486,7 +531,7 @@ struct CompetitionDetailView: View {
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--multi-user-competition-test-lab"),
            let points = day.ownerAcceptedPoints, points > 0 {
-            hourlyPace = CompetitionHourlyPaceView.testLabCurve(for: day.day)
+            hourlyPace = CompetitionHourlyMove.testLabCurve(for: day.day)
             return
         }
 #endif
@@ -496,10 +541,10 @@ struct CompetitionDetailView: View {
     @ViewBuilder
     private var tallyPanel: some View {
         if let copy = tallyCopy {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(copy.headline)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(copy.body)
@@ -510,10 +555,10 @@ struct CompetitionDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("competition.tally")
-                nudgeControl
+                nudgeControl(alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(20)
             .themePanel()
             .transition(Motion.appear)
         }
@@ -531,15 +576,6 @@ struct CompetitionDetailView: View {
         }
     }
 
-#if DEBUG
-    private var isLivePractice: Bool {
-        switch competition.lifecycle {
-        case .active, .endsToday: true
-        default: false
-        }
-    }
-#endif
-
     private var areRingsPausedToday: Bool {
         guard let day = activityDay, let panel = competitionRingPanel(day, locale: locale) else {
             return false
@@ -548,20 +584,12 @@ struct CompetitionDetailView: View {
     }
 
     @ViewBuilder
-    private var liveNudge: some View {
-        switch competition.lifecycle {
-        case .active, .endsToday:
-            if !areRingsPausedToday { nudgeControl }
-        default: EmptyView()
-        }
-    }
-
-    @ViewBuilder
-    private var nudgeControl: some View {
+    private func nudgeControl(alignment: HorizontalAlignment) -> some View {
         if let nudge, let display = nudgeDisplay {
             CompetitionNudgeControl(
                 display: display,
                 name: competition.opponentDisplayName,
+                alignment: alignment,
                 send: nudge.send
             )
             .transition(Motion.appear)
@@ -576,213 +604,126 @@ struct CompetitionDetailView: View {
         }
     }
 
+    private var leadGrows: Bool {
+        !leadShown && !reduceMotion && !voiceOver && (leadWaits || motionSeen.weekGained(competition))
+    }
+
     private var weekGrows: Bool {
         !weekShown && !reduceMotion && !voiceOver && motionSeen.weekGained(competition)
     }
 
-    private func weekSection(proxy: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let lead = competitionLeadLine(
-                competition.days, currentDayOrdinal: competition.currentDayOrdinal
-            ) {
+    @ViewBuilder
+    private var dayCard: some View {
+        if let day = selectedDay {
+            CompetitionDayCard(
+                competition: competition,
+                day: day,
+                openNight: competition.isSleepMatch ? { drawer = .night(day.ordinal) } : nil,
+                openActivity: { drawer = .activity(day.ordinal) }
+            )
+        } else {
+            CompetitionNotice(symbol: "clock.fill", title: "Activity appears when Day 1 begins.")
+                .padding(4)
+                .themePanel()
+        }
+    }
+
+    private var finishedDays: [LocalCompetitionDayPresentation] {
+        competition.days.filter {
+            $0.ownerLatestAvailability != .notYetOccurred
+                && $0.ordinal < competition.currentDayOrdinal ?? .max
+        }
+    }
+
+    @ViewBuilder
+    private func weekCard(proxy: ScrollViewProxy) -> some View {
+        let days = finishedDays
+        if !days.isEmpty {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionLabel("This week", detail: daysWonText(days))
+                CompetitionWeekList(
+                    days: days,
+                    currentDayOrdinal: competition.currentDayOrdinal,
+                    now: competition.evaluatedAt,
+                    opponentName: competition.opponentDisplayName,
+                    isGrown: !weekGrows,
+                    selectDay: { selectAndScroll(to: $0.ordinal, proxy: proxy) },
+                    reactions: weekReactions
+                )
+                if weekReactionFailed {
+                    CompetitionReactionError(identifier: "competition.week.react.error")
+                        .transition(Motion.appear)
+                }
+            }
+            .moving(Motion.settle, value: weekReactionFailed)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .themePanel()
+            .onReachingView {
+                if weekGrows {
+                    leadWaits = true
+                    motionSeen = motionSeen.drawingWeek(competition)
+                }
+                weekShown = true
+            }
+        }
+    }
+
+    private func daysWonText(_ days: [LocalCompetitionDayPresentation]) -> String {
+        let won = days.filter {
+            competitionDayOutcome($0, currentDayOrdinal: competition.currentDayOrdinal) == .won
+        }.count
+        return "You won \(won) of \(days.count)"
+    }
+
+    @ViewBuilder
+    private var leadCard: some View {
+        if let lead = competitionLeadLine(
+            competition.days, currentDayOrdinal: competition.currentDayOrdinal
+        ), lead.margins.count > 2 {
+            VStack(alignment: .leading, spacing: 14) {
+                SectionLabel("Lead after each day", detail: competitionLeadChangesText(lead))
                 CompetitionLeadLineView(
                     line: lead,
                     days: competition.days,
                     currentDayOrdinal: competition.currentDayOrdinal,
                     opponentName: competition.opponentDisplayName,
-                    isDrawn: !weekGrows,
-                    surface: Theme.panel
+                    you: PersonAvatar(name: competition.ownerDisplayName, size: 26, isYou: true),
+                    them: PersonAvatar(
+                        name: competition.opponentDisplayName,
+                        photo: competition.opponentProfileID,
+                        size: 26,
+                        isBot: competition.isPractice
+                    ),
+                    isDrawn: !leadGrows
                 )
-                Rectangle()
-                    .fill(Theme.hairline)
-                    .frame(height: 1)
-                    .padding(.vertical, 4)
             }
-            SectionLabel("THE WEEK")
-            CompetitionWeekChart(
-                days: competition.days,
-                currentDayOrdinal: competition.currentDayOrdinal,
-                now: competition.evaluatedAt,
-                opponentName: competition.opponentDisplayName,
-                showsDates: true,
-                isGrown: !weekGrows,
-                highlightBackground: Theme.control,
-                rowBackground: Theme.ground,
-                selectDay: { selectAndScroll(to: $0.ordinal, proxy: proxy) },
-                clap: weekClap
-            )
-            weekClapNote
-            CompetitionRingLegend(
-                days: competition.days,
-                opponentName: competition.opponentDisplayName
-            )
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .themePanel()
-        .onAppear {
-            if weekGrows { motionSeen = motionSeen.drawingWeek(competition) }
-            weekShown = true
-        }
-    }
-
-    @ViewBuilder
-    private var selectedDaySection: some View {
-        if let day = selectedDay {
-            let headline = competitionDayHeadline(
-                day,
-                currentDayOrdinal: competition.currentDayOrdinal,
-                now: competition.evaluatedAt,
-                opponentName: competition.opponentDisplayName,
-                locale: locale,
-                timeZone: timeZone
-            )
-            VStack(alignment: .leading, spacing: 12) {
-                let headerLayout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-                headerLayout {
-                    Text(headline.title)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(Theme.ink)
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        Spacer(minLength: 8)
-                    }
-                    Text(headline.subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                }
-                .padding(.horizontal, 2)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Day \(day.ordinal), \(headline.title), \(headline.subtitle)")
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("competition.selectedDay.header")
-
-                CompetitionDayRingPairPanel(
-                    day: day,
-                    metrics: competition.metrics,
-                    opponentName: competition.opponentDisplayName
-                )
-
-                if day.ordinal == competition.currentDayOrdinal,
-                   let takes = competitionWhatItTakes(competition, locale: locale) {
-                    CompetitionWhatItTakesPanel(takes: takes)
-                        .transition(Motion.appear)
-                }
-
-                dayPanel(day, showsPullHint: day.ordinal == competition.currentDayOrdinal)
-
-                if let reactions {
-                    dayReactions(day.ordinal, control: reactions)
-                }
-            }
-        } else {
-            Label("Activity appears when Day 1 begins.", systemImage: "clock")
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(16)
-                .themePanel()
-        }
-    }
-
-    @ViewBuilder
-    private func dayPanel(
-        _ day: LocalCompetitionDayPresentation,
-        showsPullHint: Bool
-    ) -> some View {
-        if let panel = competitionRingPanel(day, locale: locale) {
-            ActivityRingsView(
-                panel: panel,
-                hourlyPace: hourlyPace,
-                isToday: day.ordinal == competition.currentDayOrdinal,
-                openNight: competition.isSleepMatch ? { drawer = .night(day.ordinal) } : nil
-            )
-        } else if day.ownerLatestAvailability == .notSyncedYet {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(
-                    competitionOwnerAvailabilityText(.notSyncedYet, ordinal: day.ordinal),
-                    systemImage: availabilitySymbol(.notSyncedYet)
-                )
-                .font(.headline)
-                .foregroundStyle(Theme.ink)
-                if showsPullHint {
-                    Text("Your rings update as you move. Pull down to check now.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(16)
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .themePanel()
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("competition.notSynced")
-        } else {
-            Label(
-                competitionOwnerAvailabilityText(
-                    day.ownerLatestAvailability,
-                    ordinal: day.ordinal
-                ),
-                systemImage: availabilitySymbol(day.ownerLatestAvailability)
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(availabilityTint(day.ownerLatestAvailability))
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(16)
-            .themePanel()
+            .onReachingView { leadShown = true }
         }
     }
 
-    private var weekClap: CompetitionDayClap? {
+    private var weekReactions: CompetitionDayReactions? {
         guard let reactions, allowsDayReactions else { return nil }
-        return CompetitionDayClap(
+        return CompetitionDayReactions(
             sent: { reactions.selection(.day($0), in: competition) },
-            isPending: { reactions.pending[.day($0)] != nil },
-            send: { ordinal in
-                clappedDay = ordinal
-                reactions.react(.day(ordinal), .clap)
-                if let text = clapNoteText(ordinal) {
-                    AccessibilityNotification.Announcement(text).post()
+            react: { ordinal, kind in
+                reactedDay = ordinal
+                reactions.react(.day(ordinal), kind)
+                if let day = competition.days.first(where: { $0.ordinal == ordinal }) {
+                    AccessibilityNotification.Announcement(
+                        "\(kind.spokenName). You reacted to \(competition.opponentDisplayName)’s \(weekdayName(day.day, locale: locale))"
+                    ).post()
                 }
             }
         )
     }
 
-    private func clapNoteText(_ ordinal: Int) -> String? {
-        competition.days.first { $0.ordinal == ordinal }.map {
-            "You clapped \(competition.opponentDisplayName)’s \(weekdayName($0.day, locale: locale))"
-        }
-    }
-
-    @ViewBuilder
-    private var weekClapNote: some View {
-        if let ordinal = clappedDay, let reactions, allowsDayReactions,
-           let text = clapNoteText(ordinal) {
-            if reactions.failed.contains(.day(ordinal)) {
-                Label("Couldn’t send your reaction. Try again.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("competition.week.clap.error")
-                    .transition(Motion.appear)
-            } else if reactions.selection(.day(ordinal), in: competition) == .clap {
-                HStack(spacing: 10) {
-                    CompetitionReactionEmoji(kind: .clap)
-                    Text(text)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .themePanel(cornerRadius: 14)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("competition.week.clap.sent")
-                .transition(Motion.appear)
-            }
-        }
+    private var weekReactionFailed: Bool {
+        guard let reactedDay, reactedDay != resolvedSelectedOrdinal else { return false }
+        return reactions?.failed.contains(.day(reactedDay)) == true
     }
 
     private var allowsDayReactions: Bool {
@@ -801,7 +742,11 @@ struct CompetitionDetailView: View {
         let received = competition.receivedReaction(.day(ordinal))
         let canReact = allowsDayReactions
         if received != nil || canReact {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 16) {
+                if canReact {
+                    SectionLabel("React to \(name)’s day")
+                    control.picker(.day(ordinal), in: competition)
+                }
                 if let received {
                     CompetitionReactionLine(
                         reaction: received,
@@ -809,13 +754,9 @@ struct CompetitionDetailView: View {
                         id: "competition.reaction.received"
                     )
                 }
-                if canReact {
-                    CompetitionReactionLabel("REACT TO \(name.uppercased(with: locale))’S DAY")
-                    control.picker(.day(ordinal), in: competition)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(20)
             .themePanel()
         }
     }
@@ -850,8 +791,15 @@ struct CompetitionDetailView: View {
                                 : "competition.lastSync.\(offset)"
                         )
                 }
+                if let updated = competition.opponentUpdatedAt {
+                    Text("\(competition.opponentDisplayName)’s scores: updated \(competitionUpdatedText(updated, now: competition.evaluatedAt, locale: locale, timeZone: timeZone)).")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("competition.lastSync.opponent")
+                }
             }
-            .padding(16)
+            .padding(Theme.cardInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .themePanel()
         }
@@ -901,82 +849,6 @@ struct CompetitionDetailView: View {
     private var scoresAreProvisional: Bool {
         if case .tallying = competition.lifecycle { return true }
         return false
-    }
-}
-
-private struct CompetitionDetailWeekStrip: View {
-    let days: [LocalCompetitionDayPresentation]
-    let metrics: CompetitionMetrics
-    let selectedOrdinal: Int?
-    let currentDayOrdinal: Int?
-    let opponentName: String
-    let now: Date
-    let select: (Int) -> Void
-
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(days, id: \.ordinal) { day in
-                daySlot(day)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("competition.weekStrip")
-    }
-
-    @ViewBuilder
-    private func daySlot(_ day: LocalCompetitionDayPresentation) -> some View {
-        let isSelected = day.ordinal == selectedOrdinal
-        let isFuture = day.ownerLatestAvailability == .notYetOccurred
-        let label = competitionDayAccessibilityLabel(
-            day,
-            currentDayOrdinal: currentDayOrdinal,
-            opponentName: opponentName,
-            now: now,
-            locale: locale
-        )
-        if isFuture {
-            slotContent(day, isSelected: false)
-                .accessibilityElement(children: .ignore)
-                .accessibilityIdentifier("competition.strip.day.\(day.ordinal)")
-                .accessibilityLabel(label)
-        } else {
-            Button {
-                select(day.ordinal)
-            } label: {
-                slotContent(day, isSelected: isSelected)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("competition.strip.day.\(day.ordinal)")
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityHint(isSelected ? "" : "Shows this day’s breakdown")
-        }
-    }
-
-    private func slotContent(
-        _ day: LocalCompetitionDayPresentation,
-        isSelected: Bool
-    ) -> some View {
-        let rings = competitionDayRings(day, metrics: metrics).owner
-        let outcome = competitionDayOutcome(day, currentDayOrdinal: currentDayOrdinal)
-        let dotColor = competitionDayWinnerDotColor(outcome)
-        return VStack(spacing: 4) {
-            CompetitionRingStack(rings: rings)
-                .frame(width: 34, height: 34)
-                .padding(4)
-                .overlay {
-                    Circle().stroke(isSelected ? Theme.ink : .clear, lineWidth: 2)
-                }
-                .animation(Motion.fade, value: isSelected)
-            Circle()
-                .fill(dotColor ?? .clear)
-                .frame(width: 5, height: 5)
-        }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
     }
 }
 
@@ -1053,11 +925,18 @@ struct CompetitionReportPhoto {
 
 struct CompetitionMoreLabel: View {
     var body: some View {
+        if #available(iOS 26, *) {
+            icon
+        } else {
+            icon
+                .frame(width: 44, height: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private var icon: some View {
         Image(systemName: "ellipsis")
-            .font(.subheadline.weight(.bold))
             .foregroundStyle(Theme.ink)
-            .frame(width: 34, height: 34)
-            .background(Theme.control, in: Circle())
             .accessibilityLabel("More")
     }
 }
@@ -1066,37 +945,44 @@ struct CompetitionDrawer<Content: View>: View {
     let title: String
     var subtitle: String?
     var detents: Set<PresentationDetent> = [.medium, .large]
+    var fitsContent = false
     @ViewBuilder let content: Content
 
     @Environment(\.dismiss) private var dismiss
+    @State private var headerHeight: CGFloat = 80
+    @State private var contentHeight: CGFloat = 160
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title2.bold())
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            CompetitionDrawerCloseButton { dismiss() }
+        }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.title2.weight(.heavy).width(.condensed))
-                            .foregroundStyle(Theme.ink)
-                            .accessibilityAddTraits(.isHeader)
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    CompetitionDrawerCloseButton { dismiss() }
-                }
-                content
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 20)
+            VStack(alignment: .leading, spacing: 18) { content }
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
+        .pinnedHeader(height: $headerHeight) { header }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.ground)
-        .presentationDetents(detents)
+        .presentationDetents(fitsContent ? [.height(headerHeight + contentHeight)] : detents)
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.ground)
     }
@@ -1117,6 +1003,7 @@ struct CompetitionDrawerBackButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(-7)
         .accessibilityLabel("Back")
     }
 }
@@ -1136,6 +1023,7 @@ struct CompetitionDrawerCloseButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(-7)
         .accessibilityLabel("Close")
     }
 }
@@ -1165,10 +1053,10 @@ struct CompetitionDrawerHeader<Trailing: View>: View {
                 .accessibilityIdentifier("competition.create.back")
             if let title {
                 Text(title)
-                    .font(.title3.weight(.heavy).width(.condensed))
+                    .font(.title3.bold())
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
             } else {
                 Spacer(minLength: 0)
@@ -1177,7 +1065,7 @@ struct CompetitionDrawerHeader<Trailing: View>: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
-        .padding(.bottom, 4)
+        .padding(.bottom, 14)
     }
 }
 
@@ -1192,295 +1080,6 @@ func competitionMuteIdentity(
         return nil
     }
     return competition.opponentIdentity
-}
-
-struct CompetitionColorHint: View {
-    static let storageKey = "healthcomp.colorHintSeen"
-
-    @AppStorage(Self.storageKey) private var isSeen = false
-
-    var body: some View {
-        if !isSeen {
-            HStack(spacing: 8) {
-                SlantedBar().fill(Theme.youFill).frame(width: 18, height: 6)
-                Text("Amber is always you.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityHidden(true)
-            .onDisappear { isSeen = true }
-        }
-    }
-}
-
-private struct CompetitionScoreboardPanel: View {
-    let competition: LocalCompetitionPresentation
-    let todayDay: LocalCompetitionDayPresentation?
-    let isProvisional: Bool
-    let isMuted: Bool
-
-    @ScaledMetric(relativeTo: .largeTitle) private var scoreSize: CGFloat = 56
-    @ScaledMetric(relativeTo: .headline) private var avatarSize: CGFloat = 28
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.locale) private var locale
-    @Environment(\.timeZone) private var timeZone
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            statusRow
-            ZStack(alignment: .topLeading) {
-                if competitionShouldShowScores(competition.lifecycle) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        scoreboard
-                        ZStack {
-                            if isProvisional {
-                                CompetitionProvisionalTag()
-                                    .frame(maxWidth: .infinity)
-                                    .accessibilityHidden(true)
-                                    .transition(Motion.appear)
-                            } else {
-                                VStack(alignment: .leading, spacing: 16) {
-                                    Rectangle()
-                                        .fill(Theme.hairline)
-                                        .frame(height: 1)
-                                        .accessibilityHidden(true)
-                                    periodRow
-                                }
-                                .transition(Motion.appear)
-                            }
-                        }
-                        CompetitionColorHint()
-                    }
-                    .transition(Motion.appear)
-                } else {
-                    CompetitionScheduledSummary(competition: competition)
-                        .transition(Motion.appear)
-                }
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .themePanel()
-    }
-
-    private var statusRow: some View {
-        let status = competitionStatusText(
-            competition, style: .card, locale: locale, timeZone: timeZone
-        )
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-        return layout {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if isLive {
-                    Circle()
-                        .fill(Theme.ink)
-                        .frame(width: 8, height: 8)
-                }
-                let title = Text(status.title).foregroundStyle(Theme.ink)
-                let muted = Text(isMuted ? " · Muted" : "").foregroundStyle(Theme.secondary)
-                Text("\(title)\(muted)")
-                CompetitionMetricBadge(metrics: competition.metrics)
-            }
-            .contentTransition(.opacity)
-            .animation(Motion.fade, value: isMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let timing = status.timing {
-                Text(timing)
-                    .foregroundStyle(Theme.secondary)
-                    .tracking(0)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .themeLabel()
-        .textCase(.uppercase)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(status.line + (isMuted ? ". Muted" : ""))
-        .accessibilityIdentifier("competition.status")
-    }
-
-    private var scoreboard: some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
-        return layout {
-            ownerBlock
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if !stacked {
-                SlantedBar()
-                    .fill(Theme.outline)
-                    .frame(width: 3, height: scoreSize)
-                    .accessibilityHidden(true)
-            }
-            opponentBlock(alignment: stacked ? .leading : .trailing)
-                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
-        }
-    }
-
-    private var ownerBlock: some View {
-        scoreBlock(
-            name: "You",
-            avatar: PersonAvatar(name: competition.ownerDisplayName, size: avatarSize, isYou: true),
-            today: todayDay?.ownerAcceptedPoints,
-            total: competition.userPoints,
-            color: Theme.you,
-            alignment: .leading,
-            identifier: "competition.scoreHeader.naren",
-            profile: competitionOwnProfileRoute(for: competition),
-            profileName: competition.ownerDisplayName
-        )
-    }
-
-    private func opponentBlock(alignment: HorizontalAlignment) -> some View {
-        scoreBlock(
-            name: competition.opponentDisplayName,
-            avatar: PersonAvatar(
-                name: competition.opponentDisplayName,
-                photo: competition.opponentProfileID,
-                size: avatarSize
-            ),
-            today: todayDay?.opponentRevealedPoints,
-            total: competition.opponentPoints,
-            color: Theme.ink,
-            alignment: alignment,
-            identifier: "competition.scoreHeader.alex",
-            profile: competitionProfileRoute(for: competition),
-            profileName: competition.opponentDisplayName
-        )
-    }
-
-    private func scoreBlock(
-        name: String,
-        avatar: PersonAvatar,
-        today: Double?,
-        total: Double,
-        color: Color,
-        alignment: HorizontalAlignment,
-        identifier: String,
-        profile: CompetitionHomeRoute?,
-        profileName: String
-    ) -> some View {
-        VStack(alignment: alignment, spacing: 4) {
-            HStack(spacing: 8) {
-                avatar
-                Text(name.uppercased())
-                    .themeLabel(tracking: 1.4)
-                    .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
-            }
-            .modifier(CompetitionProfileTap(route: profile))
-            Text(competitionPointsText(total))
-                .font(.score(size: scoreSize).monospacedDigit())
-                .fixedSize()
-                .scoreRoll(total, id: competition.id)
-        }
-        .foregroundStyle(color)
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier(identifier)
-        .accessibilityLabel(
-            "\(name), \(periodLabel) \(competitionPointsAccessibilityText(today)), \(competitionScoreTotalLabel(isProvisional: isProvisional).lowercased()) \(competitionPointsAccessibilityText(total))"
-        )
-        .modifier(CompetitionProfileAction(route: profile, name: profileName))
-    }
-
-    private var periodRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                ownerPeriodPoints
-                Spacer(minLength: 8)
-                periodTitle
-                Spacer(minLength: 8)
-                opponentPeriodPoints
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                periodTitle
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    ownerPeriodPoints
-                    opponentPeriodPoints
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var ownerPeriodPoints: some View {
-        Text(competitionPointsText(todayDay?.ownerAcceptedPoints))
-            .font(.title.weight(.heavy).width(.condensed).monospacedDigit())
-            .foregroundStyle(Theme.you)
-            .fixedSize()
-            .scoreRoll(todayDay?.ownerAcceptedPoints, id: periodID)
-    }
-
-    private var opponentPeriodPoints: some View {
-        Text(competitionPointsText(todayDay?.opponentRevealedPoints))
-            .font(.title.weight(.heavy).width(.condensed).monospacedDigit())
-            .foregroundStyle(Theme.ink)
-            .fixedSize()
-            .scoreRoll(todayDay?.opponentRevealedPoints, id: periodID)
-    }
-
-    private var periodID: String {
-        "\(competition.id.rawValue)-\(todayDay?.ordinal ?? 0)"
-    }
-
-    private var periodTitle: some View {
-        Text(periodLabel.uppercased())
-            .themeLabel()
-            .foregroundStyle(Theme.secondary)
-            .fixedSize()
-    }
-
-    private var periodLabel: String {
-        competitionScorePeriodLabel(competition.lifecycle)
-    }
-
-    private var isLive: Bool {
-        switch competition.lifecycle {
-        case .active, .endsToday: true
-        default: false
-        }
-    }
-}
-
-struct CompetitionScheduledSummary: View {
-    let competition: LocalCompetitionPresentation
-
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            let you = Text("YOU").foregroundStyle(Theme.you)
-            let vs = Text("  VS  ")
-                .font(.title3.weight(.heavy).width(.condensed))
-                .foregroundStyle(Theme.tertiary)
-            let opponent = Text(competition.opponentDisplayName.uppercased(with: locale))
-                .foregroundStyle(Theme.ink)
-            Text("\(you)\(vs)\(opponent)")
-                .font(.title.weight(.heavy).width(.condensed))
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("You versus \(competition.opponentDisplayName)")
-            Text(dayOneText)
-                .font(.body)
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("competition.schedule.dates")
-            if !competition.days.isEmpty {
-                CompetitionWeekStrip(days: competition.days, currentDayOrdinal: nil)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var dayOneText: String {
-        guard let first = competition.days.first?.day
-            ?? competition.acceptedConfiguration?.schedule.startDay
-        else {
-            return "Day 1 starts on the next match day."
-        }
-        return "Day 1 is \(weekdayName(first, locale: locale)). Points start counting at midnight."
-    }
 }
 
 func competitionDayAccessibilityLabel(
@@ -1581,18 +1180,6 @@ func competitionOwnerAvailabilityText(
         case .invalidSourceData:
             "Activity data could not be used."
         }
-    }
-}
-
-struct CompetitionProvisionalTag: View {
-    var body: some View {
-        Text("PROVISIONAL")
-            .themeLabel()
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .overlay { Capsule().stroke(Theme.outline) }
-            .fixedSize()
     }
 }
 
@@ -1719,16 +1306,11 @@ func competitionFreshnessText(
     func time(_ date: Date) -> String {
         competitionUpdatedText(date, now: competition.evaluatedAt, locale: locale, timeZone: timeZone)
     }
-    let you = competition.lastSuccessfulFullWindowRefreshAt.map(time)
-    let them = competition.opponentUpdatedAt.map(time)
-    let name = competition.opponentDisplayName
-    if competition.hasPendingRingUpload {
-        return "Your points are waiting to sync" + (them.map { " · \(name): updated \($0)" } ?? "")
-    }
-    switch (you, them) {
-    case let (you?, them?): return "You: updated \(you) · \(name): updated \(them)"
-    case let (you?, nil): return "Updated \(you)"
-    case let (nil, them?): return "\(name): updated \(them)"
+    if competition.hasPendingRingUpload { return "Your points are waiting to sync" }
+    switch (competition.lastSuccessfulFullWindowRefreshAt, competition.opponentUpdatedAt) {
+    case let (you?, them?): return "Updated \(time(min(you, them)))"
+    case let (you?, nil): return "Updated \(time(you))"
+    case let (nil, them?): return "\(competition.opponentDisplayName): updated \(time(them))"
     case (nil, nil): return nil
     }
 }
@@ -1771,27 +1353,6 @@ func competitionOwnerChartState(
         ) ?? .unavailable
     case .observed:
         day.ownerAcceptedPoints.map(CompetitionChartState.score) ?? .unscored
-    }
-}
-
-private func availabilitySymbol(
-    _ availability: LocalCompetitionOwnerAvailability
-) -> String {
-    switch availability {
-    case .notYetOccurred: "clock"
-    case .notSyncedYet: "arrow.triangle.2.circlepath"
-    case .observed: "checkmark.circle.fill"
-    case .missing: "questionmark.circle"
-    case .unavailable: "exclamationmark.triangle.fill"
-    }
-}
-
-private func availabilityTint(
-    _ availability: LocalCompetitionOwnerAvailability
-) -> Color {
-    switch availability {
-    case .observed, .unavailable: Theme.ink
-    case .notYetOccurred, .notSyncedYet, .missing: Theme.secondary
     }
 }
 
@@ -1868,14 +1429,16 @@ func competitionNudgeDisplay(
 private struct CompetitionNudgeControl: View {
     let display: CompetitionNudgeDisplay
     let name: String
+    let alignment: HorizontalAlignment
     let send: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        let edge = Alignment(horizontal: alignment, vertical: .top)
+        ZStack(alignment: edge) {
             content
                 .transition(Motion.appear)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: edge)
         .onChange(of: display) { old, new in
             guard case .button(_, isSending: true) = old else { return }
             switch new {
@@ -1902,9 +1465,9 @@ private struct CompetitionNudgeControl: View {
     private var content: some View {
         switch display {
         case let .button(error, isSending):
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: alignment, spacing: 8) {
                 Button("Nudge \(name)", action: send)
-                    .buttonStyle(CompetitionNudgeButtonStyle())
+                    .buttonStyle(CompactButtonStyle())
                     .disabled(isSending)
                     .accessibilityHint("Sends \(name) a notification to open HealthComp.")
                     .accessibilityIdentifier("competition.nudge")
@@ -1931,31 +1494,5 @@ private struct CompetitionNudgeControl: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("competition.nudge.error")
         }
-    }
-}
-
-private struct CompetitionNudgeButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        ViewThatFits(in: .horizontal) {
-            pill(configuration.label.lineLimit(1), in: Capsule())
-            pill(configuration.label, in: RoundedRectangle(cornerRadius: 16))
-        }
-        .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
-        .animation(Motion.press, value: configuration.isPressed)
-        .animation(Motion.press, value: isEnabled)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
-    private func pill(_ label: some View, in shape: some Shape) -> some View {
-        label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.onInk)
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Theme.ink, in: shape)
     }
 }

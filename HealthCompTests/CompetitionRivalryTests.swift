@@ -213,7 +213,7 @@ final class CompetitionRivalryTests: XCTestCase {
         let unseen = competitionUnseenResult(weeks, now: onHome, seen: seen)
         XCTAssertEqual(unseen, weeks[9].id)
         XCTAssertNil(competitionPersonButtonTitle(weeks, opponentName: "Sam", now: onHome, unseenResult: unseen))
-        XCTAssertEqual(competitionPersonNow(weeks, now: onHome, unseenResult: unseen)?.section, "JUST FINISHED")
+        XCTAssertEqual(competitionPersonNow(weeks, now: onHome, unseenResult: unseen)?.section, "Just finished")
 
         let marked = seen.marking(.verdict, weeks[9].id)
         XCTAssertNil(competitionUnseenResult(weeks, now: onHome, seen: marked))
@@ -247,11 +247,11 @@ final class CompetitionRivalryTests: XCTestCase {
         )
         let declined = match(id: 0x23, lifecycle: .declined(at: now, direction: .outgoing), now: now)
 
-        XCTAssertEqual(competitionPersonNow(ten + [live], now: now, unseenResult: nil)?.section, "THIS WEEK")
-        XCTAssertEqual(competitionPersonNow(ten + [live, challenge], now: now, unseenResult: nil)?.section, "NEEDS YOU")
+        XCTAssertEqual(competitionPersonNow(ten + [live], now: now, unseenResult: nil)?.section, "This week")
+        XCTAssertEqual(competitionPersonNow(ten + [live, challenge], now: now, unseenResult: nil)?.section, "Needs you")
         XCTAssertNil(competitionPersonButtonTitle(ten + [live], opponentName: "Sam", now: now, unseenResult: nil))
         XCTAssertNil(competitionPersonButtonTitle(ten + [challenge], opponentName: "Sam", now: now, unseenResult: nil))
-        XCTAssertEqual(competitionPersonNow(ten + [declined], now: now, unseenResult: nil)?.section, "UP NEXT")
+        XCTAssertEqual(competitionPersonNow(ten + [declined], now: now, unseenResult: nil)?.section, "Up next")
         XCTAssertEqual(
             competitionPersonButtonTitle(ten + [declined], opponentName: "Sam", now: now, unseenResult: nil),
             "Challenge Sam Again"

@@ -18,6 +18,7 @@ struct ProfilePhoto: Equatable, @unchecked Sendable {
 struct ProfilePhotoImages: Equatable, Sendable {
     var ownID: UUID?
     var photos: [UUID: ProfilePhoto] = [:]
+    var withoutPhoto: Set<UUID> = []
 
     func photo(_ owner: UUID?) -> ProfilePhoto? {
         owner.flatMap { photos[$0] }
@@ -42,41 +43,154 @@ struct PersonAvatar: View {
     let size: CGFloat
     var isYou = false
     var isBot = false
-    var initialFont: Font = .headline.weight(.heavy).width(.condensed)
+    var holdsBelt = false
+    var says: CompetitionReactionKind? = nil
 
     @Environment(\.profilePhotos) private var photos
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let inset = isYou ? Self.ringInset(size) : 0
+        let picture = size - inset * 2
         let shown = photos.photo(isYou ? photos.ownID : photo)
         ZStack {
-            Text(name.first.map { String($0).uppercased() } ?? "")
-                .font(initialFont)
-                .lineLimit(1)
-                .minimumScaleFactor(0.1)
-                .padding(size * 0.15)
-                .foregroundStyle(isBot ? Theme.onInk : isYou ? Theme.you : Theme.ink)
+            fallback(picture)
+                .opacity(shown == nil ? 1 : 0)
             if let shown {
                 Image(uiImage: shown.image)
                     .renderingMode(.original)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: size, height: size)
-                    .overlay {
-                        Circle().strokeBorder(
-                            isYou ? Theme.youFill : Theme.ink.opacity(0.1),
-                            lineWidth: isYou ? 2 : 1
-                        )
-                    }
+                    .frame(width: picture, height: picture)
                     .id(shown.version)
                     .transition(.opacity)
             }
         }
-        .frame(width: size, height: size)
-        .background(isBot ? Theme.ink : Theme.control)
-        .clipShape(isBot ? AnyShape(RoundedRectangle(cornerRadius: size * 0.28)) : AnyShape(Circle()))
+        .frame(width: picture, height: picture)
+        .clipShape(shape)
+        .overlay { shape.stroke(Theme.ink.opacity(0.08), lineWidth: 1) }
+        .padding(inset)
+        .overlay {
+            if isYou {
+                Circle().strokeBorder(Theme.youFill, lineWidth: Self.ringWidth(size))
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if holdsBelt {
+                BeltPlate()
+                    .frame(width: picture * 0.42)
+                    .offset(y: picture * 0.09 - inset)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: isYou ? .topLeading : .topTrailing) {
+            if let says {
+                CompetitionSpeechBubble(kind: says, size: size * 0.42)
+                    .offset(x: size * (isYou ? -0.10 : 0.12), y: -size * 0.06)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.2, anchor: isYou ? .bottomTrailing : .bottomLeading).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? Motion.fade : Motion.pop, value: holdsBelt)
+        .animation(reduceMotion ? Motion.fade : Motion.pop, value: says)
         .animation(reduceMotion ? nil : Motion.fade, value: shown)
         .accessibilityHidden(true)
+    }
+
+    static func ringWidth(_ size: CGFloat) -> CGFloat {
+        max(1.5, size * 0.034)
+    }
+
+    static func ringInset(_ size: CGFloat) -> CGFloat {
+        ringWidth(size) * 1.95
+    }
+
+    static func size(aroundPicture picture: CGFloat) -> CGFloat {
+        picture / (1 - 2 * 0.034 * 1.95)
+    }
+
+    private var shape: AnyShape {
+        isBot ? AnyShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)) : AnyShape(Circle())
+    }
+
+    @ViewBuilder
+    private func fallback(_ picture: CGFloat) -> some View {
+        Theme.control
+        if name.isEmpty {
+            Image(systemName: "person.fill")
+                .font(.system(size: picture * 0.46))
+                .foregroundStyle(Theme.tertiary)
+        } else if isBot {
+            Image(systemName: Self.botSymbol(name))
+                .font(.system(size: picture * 0.44, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+        } else {
+            Canvas { context, size in
+                context.draw(
+                    Text(name.first.map { String($0).uppercased() } ?? "")
+                        .font(.system(size: size.width * 0.42, weight: .bold))
+                        .foregroundStyle(isYou ? Theme.you : Theme.ink),
+                    at: CGPoint(x: size.width / 2, y: size.height / 2)
+                )
+            }
+        }
+    }
+
+    static func botSymbol(_ name: String) -> String {
+        switch name.lowercased() {
+        case let bot where bot.contains("pacer"): "speedometer"
+        case let bot where bot.contains("chill"): "leaf.fill"
+        case let bot where bot.contains("erratic"): "dice.fill"
+        case let bot where bot.contains("beast"): "bolt.fill"
+        case let bot where bot.contains("shadow"): "figure.run"
+        default: "cpu.fill"
+        }
+    }
+}
+
+extension View {
+    func cutsOut(_ gap: CGFloat? = 3, isBot: Bool = false) -> some View {
+        background {
+            if let gap {
+                GeometryReader { proxy in
+                    let radius = isBot ? proxy.size.width * 0.28 : proxy.size.width / 2
+                    RoundedRectangle(cornerRadius: radius + gap, style: isBot ? .continuous : .circular)
+                        .fill(.black)
+                        .padding(-gap)
+                        .blendMode(.destinationOut)
+                }
+            }
+        }
+    }
+}
+
+struct PicturePair<Front: View, Back: View>: View {
+    let size: CGFloat
+    var isBot = false
+    @ViewBuilder let front: (CGFloat) -> Front
+    @ViewBuilder let back: (CGFloat) -> Back
+
+    var body: some View {
+        ZStack {
+            back(size * 0.7)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            front(size * 0.7)
+                .cutsOut(2, isBot: isBot)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .compositingGroup()
+        .frame(width: size, height: size)
+    }
+}
+
+private struct CompetitionSpeechBubble: View {
+    let kind: CompetitionReactionKind
+    let size: CGFloat
+
+    var body: some View {
+        CompetitionReactionEmoji(kind: kind, size: size * 0.68)
+            .frame(width: size, height: size)
+            .background(.white, in: Circle())
+            .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
     }
 }
 

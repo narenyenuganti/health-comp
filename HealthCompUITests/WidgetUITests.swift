@@ -85,8 +85,8 @@ final class WidgetUITests: XCTestCase {
         addWidget(sizeSwipes: 1)
         addWidget(sizeSwipes: 0)
         XCTAssertTrue(ourWidgets().firstMatch.waitForExistence(timeout: 15), springboard.debugDescription)
-        let ffa = "Four-Way, Day 4 of 7. You're 2nd. 48 behind Sam."
-        let doubles = "Doubles, Day 4 of 7. Your team 3,162 points. Sam + Leo 2,915 points. Your team up 247."
+        let ffa = "Four-Way, Day 4 of 7. You’re 2nd. 48 behind Sam."
+        let doubles = "Doubles, Day 4 of 7. Your team 3,162 points. Sam + Leo 2,915 points. Your team leads by 247."
         for largest in [false, true] {
             setLargestText(largest)
             for (state, medium) in [
@@ -212,7 +212,6 @@ final class WidgetUITests: XCTestCase {
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "sharing",
             "--widget-scenario", scenario,
-            "-healthcomp.colorHintSeen", "YES",
         ] + arguments
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
@@ -411,7 +410,6 @@ final class WidgetUITests: XCTestCase {
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "sharing",
             "--widget-sample",
-            "-healthcomp.colorHintSeen", "YES",
         ]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))

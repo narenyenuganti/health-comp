@@ -11,22 +11,22 @@ struct MatchLiveActivityWidget: Widget {
                     MatchActivityFamilyView(attributes: context.attributes, state: state)
                 } else {
                     MatchActivityLockScreenView(attributes: context.attributes, state: state)
-                        .activityBackgroundTint(Theme.ground)
+                        .activityBackgroundTint(.black)
                 }
             }
-            .activitySystemActionForegroundColor(Theme.ink)
+            .activitySystemActionForegroundColor(.white)
             .widgetURL(context.attributes.url)
         } dynamicIsland: { context in
             let state = context.state.resolved(isStale: context.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    MatchActivityScoreColumn(side: .you, attributes: context.attributes, state: state, size: matchActivityIslandScoreSize)
+                    MatchActivityScoreColumn(side: .you, attributes: context.attributes, state: state, size: matchActivityIslandScoreSize, face: 40)
                         .dynamicIsland(verticalPlacement: .belowIfTooWide)
                         .padding(.horizontal, 8)
                         .matchActivityIsland()
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    MatchActivityScoreColumn(side: .them, attributes: context.attributes, state: state, size: matchActivityIslandScoreSize)
+                    MatchActivityScoreColumn(side: .them, attributes: context.attributes, state: state, size: matchActivityIslandScoreSize, face: 40)
                         .dynamicIsland(verticalPlacement: .belowIfTooWide)
                         .padding(.horizontal, 8)
                         .matchActivityIsland()
@@ -70,7 +70,7 @@ private struct MatchActivityFamilyView: View {
                 .activityBackgroundTint(.black)
         } else {
             MatchActivityLockScreenView(attributes: attributes, state: state)
-                .activityBackgroundTint(Theme.ground)
+                .activityBackgroundTint(.black)
         }
     }
 }

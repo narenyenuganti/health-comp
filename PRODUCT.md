@@ -71,10 +71,10 @@ Binding rules (confirmed by the owner, 2026-11-12):
   The watch is a scoreboard to read, not a place to create or manage matches.
 - **One job per screen.** Minimal copy; detail goes into pushed screens, sheets
   and ••• menus.
-- **Colour means you.** Ring colours and amber are only ever the viewer's own;
-  the opponent and all structure stay neutral. The existing Theme tokens are
-  kept and no new colours are added, except indigo `sleep` for the Sleep beta
-  (owner, 2026-11-15).
+- **Colour means you.** Amber is only ever the viewer's own; the opponent and all
+  structure stay neutral. Ring colours mark a ring, for either person, and
+  indigo `sleep` marks a night. No other colours are added. (Refined look
+  approved by the owner, 2026-12-23.)
 
 Earlier owner decisions that still stand:
 
@@ -115,7 +115,8 @@ rule above; a public launch date.
 - The shipped app and watch app in this repository are the visual truth:
   `HealthComp/`, `HealthCompWatch/`, `HealthCompWidgets/`, with the palette in
   `HealthComp/App/Theme.swift`.
-- Original belt art in `HealthComp/Resources/Belt`, sounds in
+- Original belt films in `HealthComp/Resources/Belt`, belt and medal art in
+  `HealthComp/Resources/Shared.xcassets`, sounds in
   `HealthComp/Resources/Sounds`, app and launch marks in
   `HealthComp/Resources/Assets.xcassets`.
 - Website pages in `web/`, including `web/og.png`.
@@ -139,6 +140,6 @@ pricing, an App Store listing, screenshots approved for marketing.
 ## Accessibility & Inclusion
 
 No product-specific standard has been set by the owner. Existing practice in
-the code, to be preserved until one is: text on amber is darkened in light mode
-to hold 4.5:1 contrast, and layouts are tested at the largest accessibility
-text size.
+the code, to be preserved until one is: amber text appears only on black, where it
+holds 4.5:1 contrast, and layouts are tested at the largest accessibility text
+size.

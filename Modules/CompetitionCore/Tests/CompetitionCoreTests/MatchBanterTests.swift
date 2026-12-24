@@ -132,9 +132,9 @@ final class MatchBanterTests: XCTestCase {
     func testSameLineForEveryViewerExceptYou() throws {
         let sides = try doubles([.human(ids[0]), .human(ids[1]), .human(ids[2]), .human(ids[3])])
         let line = try XCTUnwrap(evaluate(sides, day: 3, days: points(3, [6_600, 3_400, 5_000, 5_000])))
-        let third = "Sam has 66% of the team's points. Priya brought a camera."
-        let second = "You have 66% of your team's points. Priya brought a camera."
-        let partner = "Sam has 66% of the team's points. You brought a camera."
+        let third = "Sam has 66% of the team’s points. Priya brought a camera."
+        let second = "You have 66% of your team’s points. Priya brought a camera."
+        let partner = "Sam has 66% of the team’s points. You brought a camera."
         XCTAssertEqual(MatchBanter.render(line, names: names, viewerSeatID: ids[0]), second)
         XCTAssertEqual(MatchBanter.render(line, names: names, viewerSeatID: ids[1]), partner)
         for viewer in [ids[2], ids[3], UUID(uuidString: "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")!] {
@@ -160,7 +160,7 @@ final class MatchBanterTests: XCTestCase {
         ]
         let templates = kinds.flatMap { MatchBanter.templates(for: $0) }
         XCTAssertEqual(templates.count, 41)
-        XCTAssertEqual(MatchBanter.templates(for: .botAhead("chill"))[0].secondPerson, "You're losing to Chill. Chill.")
+        XCTAssertEqual(MatchBanter.templates(for: .botAhead("chill"))[0].secondPerson, "You’re losing to Chill. Chill.")
         XCTAssertEqual(MatchBanter.templates(for: .farOffLead)[0].thirdPerson,
                        "{subject} is {points} off the lead. Pack a lunch.")
         let viewers = [ids[0], ids[1], ids[2], ids[3]]

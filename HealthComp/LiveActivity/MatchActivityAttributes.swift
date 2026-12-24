@@ -26,6 +26,7 @@ struct MatchActivityAttributes: ActivityAttributes, Hashable {
     var matchID: String
     var endsAt: Date
     var url: URL
+    var opponentPhotoID: String? = nil
 }
 
 enum MatchActivityCopy {

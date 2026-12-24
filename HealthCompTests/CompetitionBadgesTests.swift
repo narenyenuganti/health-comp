@@ -18,14 +18,21 @@ final class CompetitionBadgesTests: XCTestCase {
             CompetitionBadgeKind.allCases.filter { $0.medalFamily == .reign },
             [.defender, .hotStreak, .collector, .rival]
         )
-        XCTAssertEqual(CompetitionMedalArt.rival(initial: competitionMedalInitial("sam")), .rival(initial: "S"))
-        XCTAssertEqual(CompetitionMedalArt.rival(initial: "S").family, .rival)
-        XCTAssertEqual(competitionMedalInitial(""), "?")
+        XCTAssertEqual(CompetitionMedalArt.rival(name: "Sam", photo: nil).family, .rival)
+    }
+
+    func testEveryMedalHasItsArt() {
+        let names = CompetitionBadgeKind.allCases.flatMap { [$0.rawValue, "\($0.rawValue)-locked"] }
+            + ["back-weekly", "back-reign", "back-rival", "bezel"]
+            + ["outline-weekly", "outline-reign", "outline-rival", "outline-bezel"]
+        for name in names {
+            XCTAssertNotNil(UIImage(named: "Medal/\(name)"), name)
+        }
     }
 
     @MainActor
     func testEveryMedalDrawsInEachState() {
-        let arts = CompetitionBadgeKind.allCases.map(CompetitionMedalArt.badge) + [.rival(initial: "S")]
+        let arts = CompetitionBadgeKind.allCases.map(CompetitionMedalArt.badge) + [.rival(name: "Sam", photo: nil)]
         for art in arts {
             for isEarned in [true, false] {
                 let renderer = ImageRenderer(content: CompetitionMedal(art: art, isEarned: isEarned, size: 80))
@@ -53,7 +60,7 @@ final class CompetitionBadgesTests: XCTestCase {
             .defender, .hotStreak, .collector, .rival,
         ])
         XCTAssertEqual(book.badges.map(\.count), [1, 1, 1, 4, 4, 0, 0, 0, 0])
-        XCTAssertEqual(book.badges.map(\.countText), ["×1", "×1", "×1", "×4", "×4", "2 OF 3", "BEST 3", "1 OF 3", "5 OF 10"])
+        XCTAssertEqual(book.badges.map(\.countText), ["×1", "×1", "×1", "×4", "×4", "2 of 3", "Best 3", "1 of 3", "5 of 10"])
         XCTAssertEqual(book.badges[3].latest, weeks[4].id)
         XCTAssertEqual(book.byWeek[weeks[0].id], [.sweep, .tripleCrown])
         XCTAssertEqual(book.byWeek[weeks[1].id], [.comeback, .tripleCrown])
@@ -81,7 +88,7 @@ final class CompetitionBadgesTests: XCTestCase {
         XCTAssertEqual(badge(.hotStreak).latest, weeks[4].id)
         XCTAssertEqual(badge(.rival).count, 1)
         XCTAssertEqual(badge(.rival).latest, weeks[9].id)
-        XCTAssertEqual(badge(.collector).countText, "1 OF 3")
+        XCTAssertEqual(badge(.collector).countText, "1 of 3")
         XCTAssertEqual(book.byWeek[weeks[9].id], [.sweep, .tripleCrown, .rival])
 
         weeks += [
@@ -114,7 +121,7 @@ final class CompetitionBadgesTests: XCTestCase {
                 + [week(4, you: tie, them: tie), week(5, you: win.you, them: win.them)]
         )
         XCTAssertEqual(badge(.hotStreak, streak).count, 0)
-        XCTAssertEqual(badge(.hotStreak, streak).countText, "BEST 4")
+        XCTAssertEqual(badge(.hotStreak, streak).countText, "Best 4")
 
         let belts = competitionBadgeBook([
             week(0, you: win.you, them: win.them),
@@ -124,8 +131,8 @@ final class CompetitionBadgesTests: XCTestCase {
             week(4, "Alex", you: win.you, them: win.them),
             week(5, competitionFormerCompetitorName, you: win.you, them: win.them),
         ])
-        XCTAssertEqual(badge(.defender, belts).countText, "2 OF 3")
-        XCTAssertEqual(badge(.collector, belts).countText, "2 OF 3")
+        XCTAssertEqual(badge(.defender, belts).countText, "2 of 3")
+        XCTAssertEqual(badge(.collector, belts).countText, "2 of 3")
     }
 
     func testOwnStreakFoldsSameDayWeeksInTheServersOrder() {
@@ -154,7 +161,7 @@ final class CompetitionBadgesTests: XCTestCase {
     func testYourRecordsAcrossOctober() throws {
         let weeks = CompetitionMonthFixture.weeks()
         let sections = competitionOwnRecordSections(weeks, now: CompetitionMonthFixture.now, locale: locale)
-        XCTAssertEqual(sections.map(\.title), ["SCORING", "STREAKS", "EACH RING · BEST DAY"])
+        XCTAssertEqual(sections.map(\.title), ["Scoring", "Streaks", "Best day by ring"])
 
         let scoring = sections[0].rows
         XCTAssertEqual(scoring.map(\.label), ["Best week", "Best day", "Biggest win", "Closest win"])
@@ -165,11 +172,11 @@ final class CompetitionBadgesTests: XCTestCase {
         XCTAssertEqual(scoring[1].detail, "Wed, Oct 28")
 
         let streaks = sections[1].rows
-        XCTAssertEqual(streaks.map(\.label), ["Weeks won in a row", "Days won in a row", "Longest belt run"])
+        XCTAssertEqual(streaks.map(\.label), ["Win streak", "Days won in a row", "Longest reign"])
         XCTAssertEqual(streaks.map(\.value), ["2", "6", "3"])
         XCTAssertTrue(streaks[0].detail.hasPrefix("Ended Oct 11"), streaks[0].detail)
         XCTAssertEqual(streaks[1].detail, "Ended Sat, Oct 17")
-        XCTAssertEqual(streaks[2].detail, "Weeks holding it against Sam")
+        XCTAssertEqual(streaks[2].detail, "Weeks, against Sam")
         XCTAssertNil(streaks[2].weekID)
 
         let rings = sections[2].rows

@@ -68,15 +68,12 @@ final class CompetitionSleepTests: XCTestCase {
         XCTAssertEqual(merged.terminalResult?.outcome, .tie)
     }
 
-    func testAMissingNightAddsNothingAndRingsSegmentsKeepTheirShare() {
+    func testAMissingNightAddsNothing() {
         let rings = finished(user: 500, opponent: 450)
         let merged = rings.addingSleep(nights(own: 9_125, theirs: nil, id: rings.id), viewer: me)
         XCTAssertEqual(merged.days[0].ownerAcceptedPoints, 591.25)
         XCTAssertNil(merged.days[0].opponentSleepPoints)
         XCTAssertEqual(merged.opponentPoints, 450)
-        let segments = ringSegments(merged.days[0])
-        XCTAssertEqual(segments.last?.points, 91.25)
-        XCTAssertEqual(segments.map(\.points).reduce(0, +), 591.25, accuracy: 0.001)
     }
 
     func testSleepRowReadsTimeAsleepAndTheNightsScore() {
@@ -193,7 +190,7 @@ final class CompetitionSleepTests: XCTestCase {
         XCTAssertEqual(own.bestDay, 2_400)
 
         let sections = competitionOwnRecordSections([classic, fourMetric], now: Date())
-        let scoring = sections.first { $0.title == "SCORING" }?.rows ?? []
+        let scoring = sections.first { $0.title == "Scoring" }?.rows ?? []
         XCTAssertEqual(scoring.first { $0.label == "Best week" }?.value, "2,400")
         XCTAssertEqual(scoring.first { $0.label == "Best day" }?.value, "2,400")
     }

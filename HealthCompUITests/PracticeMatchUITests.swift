@@ -1,7 +1,7 @@
 import XCTest
 
 final class PracticeMatchUITests: PracticeLabUITestCase {
-    private static let emptyLine = "Challenge someone to a 7-day match, or warm up against a pacer."
+    private static let emptyLine = "Challenge someone to a 7-day match, or practice against a bot."
     private static let sheetLine = "Seven days against a bot, scaled to your last two weeks. It doesn’t count toward your record."
     private static let startError = "Couldn’t start the practice match. Try again."
     private static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -27,7 +27,7 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
         open.tap()
         let sheet = element("competition.practice.sheet")
         XCTAssertTrue(sheet.waitForExistence(timeout: 3))
-        XCTAssertTrue(text("PRACTICE MATCH").exists)
+        XCTAssertTrue(text("Practice match").exists)
         XCTAssertTrue(text(Self.sheetLine).exists)
         let pacer = app.buttons["competition.practice.pace.pacer"]
         let chill = app.buttons["competition.practice.pace.chill"]
@@ -133,7 +133,6 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
             card.label,
             "Pacer. Practice · Day 2 of 7 · Ends Fri night. You 486 points. Pacer 452 points"
         )
-        XCTAssertFalse(element("competition.home.live").exists)
 
         card.tap()
         XCTAssertTrue(app.navigationBars["Pacer"].waitForExistence(timeout: 3))
@@ -141,10 +140,10 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
         XCTAssertFalse(app.buttons["competition.result.share"].exists)
 
         openMenu()
-        XCTAssertTrue(app.buttons["Sync status"].exists)
+        XCTAssertTrue(app.buttons["Sync Status"].exists)
         XCTAssertFalse(muteMenuItem.exists)
         XCTAssertFalse(app.buttons["competition.match.cancel"].exists)
-        app.buttons["How scoring works"].tap()
+        app.buttons["How Scoring Works"].tap()
         XCTAssertTrue(text("Nothing leaves this iPhone").waitForExistence(timeout: 3))
         XCTAssertTrue(text("Pacer is simulated.").exists)
         app.swipeDown(velocity: .fast)
@@ -156,7 +155,7 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
         XCTAssertTrue(dialog.waitForExistence(timeout: 3))
         XCTAssertTrue(dialog.staticTexts["It’s removed from this iPhone."].exists)
         XCTAssertTrue(dialog.buttons["End Practice"].exists)
-        dialogCancel(dialog, "Keep Going")
+        app.dismissDialog(cancel: "Keep Going")
         XCTAssertTrue(dialog.waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.navigationBars["Pacer"].exists)
 
@@ -274,7 +273,9 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
         XCTAssertTrue(practice.exists)
         let live = element("competition.home.live")
         XCTAssertTrue(live.exists)
-        XCTAssertTrue(live.label.contains("LIVE · 1") || anyText(containing: "LIVE · 1").exists, live.label)
+        XCTAssertEqual(live.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "competition.sharing.active."
+        )).count, 1)
         XCTAssertLessThan(priya.frame.minY, practice.frame.minY)
         XCTAssertTrue(practice.label.contains("Practice · Day 2 of 7"), practice.label)
         XCTAssertFalse(priya.label.contains("Practice"), priya.label)
@@ -288,7 +289,9 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
         )).firstMatch
         XCTAssertTrue(jordan.waitForExistence(timeout: 8))
         XCTAssertTrue(sharingCard(state: "active").exists)
-        XCTAssertTrue(anyText(containing: "LIVE · 2").exists)
+        XCTAssertEqual(element("competition.home.live").buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "competition.sharing.active."
+        )).count, 2)
         XCTAssertFalse(app.buttons["competition.practice.challenge"].exists)
         XCTAssertFalse(jordan.label.contains("Practice"), jordan.label)
 
@@ -396,18 +399,13 @@ final class PracticeMatchUITests: PracticeLabUITestCase {
         let more = element("competition.more")
         XCTAssertTrue(more.waitForExistence(timeout: 3))
         more.tap()
-        XCTAssertTrue(app.buttons["How scoring works"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["How Scoring Works"].waitForExistence(timeout: 3))
     }
 
     private func confirmEnd() {
         let dialog = app.sheets["End this practice match?"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 3))
         dialog.buttons["End Practice"].tap()
-    }
-
-    private func dialogCancel(_ dialog: XCUIElement, _ label: String) {
-        let inside = dialog.buttons[label]
-        if inside.exists { inside.tap() } else { app.buttons[label].firstMatch.tap() }
     }
 
     private var muteMenuItem: XCUIElement {
@@ -470,7 +468,6 @@ class PracticeLabUITestCase: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "practice",
-            "-healthcomp.colorHintSeen", "YES",
             "-practiceLab", setup,
             "-UIAccessibilityReduceMotionEnabled", "YES",
         ] + arguments

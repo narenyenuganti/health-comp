@@ -12,6 +12,10 @@ final class HealthCompWatchUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    private func spoken(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
     private let matches: [(scenario: String, label: String)] = [
         ("live", "Sam, Day 5 of 7. You 1,204 points. Sam 1,150 points. You lead by 54."),
         ("trailing", "Sam, Day 3 of 7. You 610 points. Sam 664 points. Sam leads by 54."),
@@ -47,7 +51,7 @@ final class HealthCompWatchUITests: XCTestCase {
     ]
 
     private let nothing: [(scenario: String, label: String)] = [
-        ("empty", "Nothing live right now"),
+        ("empty", "Nothing live right now. Start a match on iPhone."),
         ("challenge", "Nothing live right now. A challenge is waiting."),
         ("none", "HealthComp. Open HealthComp on iPhone."),
     ]
@@ -62,9 +66,9 @@ final class HealthCompWatchUITests: XCTestCase {
 
     func testGroupMatchesAndGroupWeek() {
         for (scenario, label) in [
-            ("groupFFA", "Four-Way, Day 4 of 7. You're 2nd. 48 behind Sam. 1st, Sam, 1,712 points. "
+            ("groupFFA", "Four-Way, Day 4 of 7. You’re 2nd. 48 behind Sam. 1st, Sam, 1,712 points. "
                 + "2nd, You, 1,664 points. 3rd, Priya, 1,498 points. 4th, Leo, 1,203 points."),
-            ("groupDoubles", "Doubles, Day 4 of 7. Your team 3,162 points. Sam + Leo 2,915 points. Your team up 247."),
+            ("groupDoubles", "Doubles, Day 4 of 7. Your team 3,162 points. Sam + Leo 2,915 points. Your team leads by 247."),
         ] {
             let app = launch(scenario)
             let match = element(app, "watch.match")
@@ -139,7 +143,7 @@ final class HealthCompWatchUITests: XCTestCase {
         XCTAssertTrue(element(app, "watch.card").waitForExistence(timeout: 5))
         XCTAssertEqual(rows(app), [
             "You lead Sam by 54 points. Day 5.",
-            "Four-Way, Day 4 of 7. You're 2nd. 48 behind Sam.",
+            "Four-Way, Day 4 of 7. You’re 2nd. 48 behind Sam.",
             "Robin leads by 371 points. 372 points to take the lead. 31 of 403 today.",
             "Riley leads by 19 points. Pending.",
             "Jo, Final.",
@@ -167,7 +171,7 @@ final class HealthCompWatchUITests: XCTestCase {
         let todayApp = launch("trailing", "--watch-page", "today")
         let today = element(todayApp, "watch.today")
         XCTAssertTrue(today.waitForExistence(timeout: 15))
-        XCTAssertTrue(today.label.contains("165 kcal"), today.label)
+        XCTAssertTrue(spoken(todayApp, "165 kcal").exists)
         shoot(todayApp, "watch-today-chase")
 
         let weekApp = launch("trailing", "--watch-page", "week")
@@ -192,15 +196,10 @@ final class HealthCompWatchUITests: XCTestCase {
         let app = launch("beltLive")
         XCTAssertTrue(element(app, "watch.match").waitForExistence(timeout: 15))
 
-        app.swipeUp()
-        XCTAssertTrue(element(app, "watch.today").waitForExistence(timeout: 5))
-
-        app.swipeUp()
-        XCTAssertTrue(element(app, "watch.week").waitForExistence(timeout: 5))
-
-        app.swipeUp()
-        app.swipeUp()
-        XCTAssertTrue(element(app, "watch.rivalry").waitForExistence(timeout: 5))
+        for page in ["watch.today", "watch.week", "watch.rivalry"] {
+            for _ in 0..<4 where !element(app, page).exists { app.swipeUp() }
+            XCTAssertTrue(element(app, page).waitForExistence(timeout: 5), page)
+        }
     }
 
     func testSleepCustomMetricsAreSpokenAndRendered() {
@@ -213,14 +212,13 @@ final class HealthCompWatchUITests: XCTestCase {
         let todayApp = launch("sleepMatch", "--watch-page", "today")
         let today = element(todayApp, "watch.today")
         XCTAssertTrue(today.waitForExistence(timeout: 15))
-        XCTAssertTrue(today.label.contains("7h 48m"), today.label)
+        XCTAssertTrue(spoken(todayApp, "Sleep, 7h 48m").exists)
         shoot(todayApp, "watch-sleep-today")
 
         let sleepOnlyApp = launch("sleepOnly", "--watch-page", "today")
         let sleepOnly = element(sleepOnlyApp, "watch.today")
         XCTAssertTrue(sleepOnly.waitForExistence(timeout: 15))
-        XCTAssertTrue(sleepOnly.label.contains("7h 48m"), sleepOnly.label)
-        XCTAssertTrue(sleepOnly.label.contains("Sam 78 points"), sleepOnly.label)
+        XCTAssertTrue(spoken(sleepOnlyApp, "Sleep, 7h 48m").label.contains("Sam 78 points"))
         shoot(sleepOnlyApp, "watch-sleep-only-today")
     }
 
@@ -243,7 +241,7 @@ final class HealthCompWatchUITests: XCTestCase {
         trophiesButton.tap()
         let trophies = element(trophyApp, "watch.trophies")
         XCTAssertTrue(trophies.waitForExistence(timeout: 5))
-        XCTAssertTrue(trophies.label.contains("Title Belt"), trophies.label)
+        XCTAssertTrue(trophies.label.contains("Title belt"), trophies.label)
 
         let cardApp = launch("card")
         XCTAssertTrue(element(cardApp, "watch.match").waitForExistence(timeout: 15))
@@ -279,7 +277,7 @@ final class HealthCompWatchUITests: XCTestCase {
         let trophyApp = launch("beltLive", "--watch-sheet", "trophies")
         let trophies = element(trophyApp, "watch.trophies")
         XCTAssertTrue(trophies.waitForExistence(timeout: 15))
-        XCTAssertTrue(trophies.label.contains("Title Belt"), trophies.label)
+        XCTAssertTrue(trophies.label.contains("Title belt"), trophies.label)
         shoot(trophyApp, "watch-trophies")
 
         let emptyTrophiesApp = launch("live", "--watch-sheet", "trophies")

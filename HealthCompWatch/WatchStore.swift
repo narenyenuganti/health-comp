@@ -13,6 +13,7 @@ final class WatchSnapshotModel: NSObject, WCSessionDelegate, UNUserNotificationC
 
     private(set) var snapshot: CompetitionWidgetSnapshot?
     private(set) var seen = CompetitionWatchSeen()
+    private(set) var faces = 0
     var tappedAlert: UUID?
 
     @ObservationIgnored private let fileURL = CompetitionWidgetSnapshot.fileURL()
@@ -90,6 +91,10 @@ final class WatchSnapshotModel: NSObject, WCSessionDelegate, UNUserNotificationC
             seen.sentAt = payload.sentAt
             seen.prune(keeping: next)
             saveSeen()
+            pruneFaces(
+                keeping: payload.faces
+                    ?? next.photoIDs.union([CompetitionFaceFiles.you]).map(CompetitionFaceFiles.name)
+            )
             if material { WidgetCenter.shared.reloadAllTimelines() }
         }
     }
@@ -109,6 +114,16 @@ final class WatchSnapshotModel: NSObject, WCSessionDelegate, UNUserNotificationC
 
     private func removeFile() {
         if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+        if let faces = CompetitionFaceFiles.directory() { try? FileManager.default.removeItem(at: faces) }
+    }
+
+    private func pruneFaces(keeping names: [String]) {
+        guard let directory = CompetitionFaceFiles.directory() else { return }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        where !names.contains(name) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            faces += 1
+        }
     }
 
     private func saveSeen() {
@@ -150,6 +165,22 @@ final class WatchSnapshotModel: NSObject, WCSessionDelegate, UNUserNotificationC
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         deliver(CompetitionWatchPayload(userInfo))
+    }
+
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        guard let name = file.metadata?[CompetitionFaceFiles.transferKey] as? String,
+              CompetitionFaceFiles.isName(name),
+              let directory = CompetitionFaceFiles.directory()
+        else { return }
+        let files = FileManager.default
+        var url = directory.appendingPathComponent(name)
+        try? files.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? files.removeItem(at: url)
+        guard (try? files.moveItem(at: file.fileURL, to: url)) != nil else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        Task { @MainActor in self.faces += 1 }
     }
 
     private nonisolated func deliver(_ payload: CompetitionWatchPayload?) {

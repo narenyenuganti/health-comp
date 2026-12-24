@@ -10,6 +10,9 @@ enum Motion {
         grow.delay(0.3 * Double(index) / Double(max(count - 1, 1)))
     }
     static let settle = Animation.smooth(duration: 0.3)
+    static let sweep = Animation.smooth(duration: 0.8)
+    static let scroll = Animation.smooth(duration: 0.45)
+    static let pop = Animation.spring(duration: 0.46, bounce: 0.34)
     static let fade = Animation.easeOut(duration: 0.2)
     static let press = Animation.easeOut(duration: 0.14)
     static let late = Animation.easeOut(duration: 0.15).delay(0.2)

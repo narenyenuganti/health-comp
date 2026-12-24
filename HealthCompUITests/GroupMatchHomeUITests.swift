@@ -15,15 +15,19 @@ final class GroupMatchHomeUITests: XCTestCase {
         XCTAssertTrue(live.waitForExistence(timeout: 8))
         XCTAssertEqual(
             live.label,
-            "Four-Way, Live. Day 4 of 7. You're 2nd. 48 behind Sam. 1st, Sam, 1,712 points. "
+            "Four-Way, Live. Day 4 of 7. You’re 2nd. 48 behind Sam. 1st, Sam, 1,712 points. "
                 + "2nd, You, 1,664 points. 3rd, Priya, 1,498 points. 4th, Leo, 1,203 points."
         )
         XCTAssertEqual(
             app.groupElement(card("active", 5)).label,
             "Doubles, Live. Day 4 of 7. Your team leads by 247. You + Priya, 3,162 points. Sam + Leo, 2,915 points."
         )
-        XCTAssertEqual(app.groupElement(card("pending", 3)).label, "Four-Way, Invite. Sam invited you.")
-        XCTAssertEqual(app.groupElement(card("pending", 1)).label, "Four-Way, Waiting. Waiting on Priya and Leo.")
+        let invite = app.groupElement(card("pending", 3)).label
+        XCTAssertTrue(invite.hasPrefix("Four-Way, Invite. Expires "), invite)
+        XCTAssertTrue(invite.hasSuffix("Sam challenged you."), invite)
+        let waiting = app.groupElement(card("pending", 1)).label
+        XCTAssertTrue(waiting.hasPrefix("Four-Way, Waiting."), waiting)
+        XCTAssertTrue(waiting.hasSuffix("Waiting for Priya and Leo."), waiting)
         XCTAssertTrue(app.groupElement(card("completed", 8)).label.hasPrefix("Four-Way, Final."))
         XCTAssertTrue(app.groupElement(card("completed", 8)).label.contains("You finished 1st."))
         XCTAssertTrue(app.groupElement(card("completed", 10)).label.contains("Your team won."))

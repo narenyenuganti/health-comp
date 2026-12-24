@@ -195,6 +195,7 @@ struct HealthCompApp: App {
         switch launchDecision {
         case let .configured(configuration):
             MultiUserCompetitionTestLabRootView(configuration: configuration)
+                .tint(Theme.ink)
                 .preferredColorScheme(testLabColorScheme)
         case let .invalid(message):
             MultiUserCompetitionTestLabConfigurationErrorView(message: message)
@@ -458,43 +459,31 @@ enum LaunchWait {
 }
 
 struct LaunchMarkFrame: Equatable {
-    enum Landing: Equatable { case score, slot }
-
     static let period = 1.25
-    static let reveal = 0.28
-    static let duration = 0.47
+    static let reveal = 0.38
+    static let duration = 0.57
 
     var growth: [CGFloat] = [1, 1, 1]
     var travel: CGFloat = 0
-    var barsLeave: CGFloat = 0
-    var blockLeave: CGFloat = 0
-    var barsOpacity = 1.0
-    var blockOpacity = 1.0
-    var slotOpacity = 0.0
+    var leave: CGFloat = 0
+    var white = 0.0
+    var opacity = 1.0
 
-    init(at time: Double, handoff: Double? = nil, landing: Landing? = nil) {
+    init(at time: Double, handoff: Double? = nil, lands: Bool = false) {
         let elapsed = handoff.map { time - $0 } ?? 0
         for bar in 0..<3 {
             let pulse = Self.pulse(bar, at: min(time, handoff ?? time))
             growth[bar] = handoff == nil ? pulse : min(pulse + max(elapsed, 0) / 0.15, 1)
         }
         guard handoff != nil, elapsed > 0 else { return }
-        switch landing {
-        case .score:
-            travel = Self.settle.value(at: Self.unit(elapsed, over: 0.35))
-            barsLeave = UnitCurve.easeIn.value(at: Self.unit(elapsed - 0.12, over: 0.33))
-            blockLeave = barsLeave
-            barsOpacity = 1 - Self.unit(elapsed - 0.22, over: 0.23)
-            blockOpacity = barsOpacity
-        case .slot:
-            travel = Self.settle.value(at: Self.unit(elapsed, over: 0.4))
-            blockLeave = UnitCurve.easeIn.value(at: Self.unit(elapsed - 0.15, over: 0.3))
-            blockOpacity = 1 - Self.unit(elapsed - 0.22, over: 0.23)
-            slotOpacity = UnitCurve.easeOut.value(at: Self.unit(elapsed - 0.2, over: 0.25))
-        case nil:
-            barsOpacity = 1 - Self.unit(elapsed, over: 0.2)
-            blockOpacity = barsOpacity
+        guard lands else {
+            opacity = 1 - Self.unit(elapsed, over: 0.2)
+            return
         }
+        travel = Self.path.value(at: Self.unit(elapsed, over: 0.42))
+        leave = UnitCurve.easeIn.value(at: Self.unit(elapsed - 0.22, over: 0.33))
+        white = Self.unit(elapsed - 0.15, over: 0.2)
+        opacity = 1 - Self.unit(elapsed - 0.32, over: 0.23)
     }
 
     static func pulse(_ bar: Int, at time: Double) -> Double {
@@ -505,9 +494,9 @@ struct LaunchMarkFrame: Equatable {
         return 1 - UnitCurve.easeIn.value(at: unit(cycle - 0.08 * Double(bar), over: 0.2))
     }
 
-    private static let settle = UnitCurve.bezier(
-        startControlPoint: UnitPoint(x: 0.2, y: 0.9),
-        endControlPoint: UnitPoint(x: 0.3, y: 1)
+    private static let path = UnitCurve.bezier(
+        startControlPoint: UnitPoint(x: 0.4, y: 0),
+        endControlPoint: UnitPoint(x: 0.1, y: 1)
     )
 
     private static func unit(_ time: Double, over duration: Double) -> Double {
@@ -521,28 +510,25 @@ struct LaunchMark: View {
     let moment: LaunchMarkFrame
 
     var body: some View {
+        let block = MarkPolygon(
+            MarkPolygon.block, shift: 120 * moment.leave, stretch: 1 + 0.5 * moment.leave
+        )
         ZStack {
             ForEach(0..<3, id: \.self) { bar in
                 MarkPolygon(
                     MarkPolygon.bars[bar],
                     growth: moment.growth[bar],
-                    shift: -120 * moment.barsLeave,
-                    stretch: 1 + 0.5 * moment.barsLeave
+                    shift: -120 * moment.leave,
+                    stretch: 1 + 0.5 * moment.leave
                 )
                 .fill(MarkPolygon.barColors[bar])
             }
-            .opacity(moment.barsOpacity)
-            MarkPolygon(
-                MarkPolygon.block,
-                shift: 120 * moment.blockLeave,
-                stretch: 1 + 0.5 * moment.blockLeave
-            )
-            .fill(Theme.ink)
-            .opacity(moment.blockOpacity)
-            MarkPolygon(MarkPolygon.block)
-                .stroke(Theme.tertiary, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                .opacity(moment.slotOpacity)
+            block
+                .fill(Theme.ink)
+                .overlay { block.fill(.white).opacity(moment.white) }
         }
+        .compositingGroup()
+        .opacity(moment.opacity)
         .aspectRatio(1.25, contentMode: .fit)
     }
 }
@@ -550,7 +536,7 @@ struct LaunchMark: View {
 private struct LaunchMarkLayer: View {
     let title: String
     var handoff: Date? = nil
-    var landing: LaunchLanding? = nil
+    var landing: Anchor<CGRect>? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -592,20 +578,13 @@ private struct LaunchMarkLayer: View {
         let moment = LaunchMarkFrame(
             at: reduceMotion ? 0 : time,
             handoff: handoff.map { $0.timeIntervalSince(began) },
-            landing: landing?.kind
+            lands: landing != nil
         )
         let start = CGPoint(x: proxy.size.width / 2, y: proxy.size.height / 2)
         var end = start
-        var endWidth = LaunchMark.width
         if let landing {
-            let bounds = proxy[landing.bounds]
-            switch landing.kind {
-            case .score:
-                end = CGPoint(x: bounds.midX - 0.04 * LaunchMark.width, y: bounds.midY)
-            case .slot:
-                end = CGPoint(x: bounds.midX, y: bounds.midY)
-                endWidth = bounds.width
-            }
+            let bounds = proxy[landing]
+            end = CGPoint(x: bounds.midX - 0.04 * LaunchMark.width, y: bounds.midY)
         }
         return Placement(
             moment: moment,
@@ -613,7 +592,7 @@ private struct LaunchMarkLayer: View {
                 x: start.x + (end.x - start.x) * moment.travel,
                 y: start.y + (end.y - start.y) * moment.travel
             ),
-            width: LaunchMark.width + (endWidth - LaunchMark.width) * moment.travel,
+            width: LaunchMark.width,
             titleOpacity: handoff == nil ? min(max((time - 2) / 0.2, 0), 1) : 0
         )
     }
@@ -629,24 +608,17 @@ extension EnvironmentValues {
     @Entry var launchStage = LaunchStage.done
 }
 
-struct LaunchLanding: Equatable {
-    let kind: LaunchMarkFrame.Landing
-    let bounds: Anchor<CGRect>
-}
-
 private struct LaunchLandingKey: PreferenceKey {
-    static let defaultValue: LaunchLanding? = nil
+    static let defaultValue: Anchor<CGRect>? = nil
 
-    static func reduce(value: inout LaunchLanding?, nextValue: () -> LaunchLanding?) {
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
         value = value ?? nextValue()
     }
 }
 
 extension View {
-    func launchLanding(_ kind: LaunchMarkFrame.Landing) -> some View {
-        anchorPreference(key: LaunchLandingKey.self, value: .bounds) {
-            LaunchLanding(kind: kind, bounds: $0)
-        }
+    func launchLanding() -> some View {
+        anchorPreference(key: LaunchLandingKey.self, value: .bounds) { $0 }
     }
 }
 
@@ -680,11 +652,9 @@ struct LaunchHandoff<Content: View>: View {
             Theme.ground.ignoresSafeArea()
             content
                 .environment(\.launchStage, stage)
-                .opacity(loader == .waiting ? Motion.pendingOpacity : 1)
-                .animation(
-                    reduceMotion ? Motion.fade : Motion.fade.delay(0.15),
-                    value: loader == .waiting
-                )
+                .animation(reduceMotion ? Motion.fade : Motion.fade.delay(0.15)) {
+                    $0.opacity(loader == .waiting ? Motion.pendingOpacity : 1)
+                }
         }
         .overlayPreferenceValue(LaunchLandingKey.self) { landing in
             if let loader {
@@ -694,16 +664,20 @@ struct LaunchHandoff<Content: View>: View {
                     .transition(.opacity)
             }
         }
+        .onAppear { if !isLoading { loader = nil } }
+        .onDisappear { loader = nil }
         .onChange(of: isLoading) { _, isLoading in
-            if isLoading {
-                loader = .waiting
-            } else if loader == .waiting {
-                if reduceMotion {
-                    withAnimation(Motion.fade) { loader = nil }
-                } else {
-                    loader = .handing(Date.now)
-                }
+            if isLoading { loader = .waiting }
+        }
+        .task(id: isLoading) {
+            guard !isLoading, loader == .waiting else { return }
+            if reduceMotion {
+                withAnimation(Motion.fade) { loader = nil }
+                return
             }
+            try? await Task.sleep(for: .seconds(0.05))
+            guard !Task.isCancelled, loader == .waiting else { return }
+            loader = .handing(Date.now)
         }
         .task(id: loader) {
             hasLanded = false

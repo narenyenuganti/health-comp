@@ -95,8 +95,9 @@ final class CompetitionRecapTests: XCTestCase {
 
     func testRecapHeadlineAndLabelsFollowOutcomeAndHiddenName() throws {
         let win = recap(try match(days()))
-        XCTAssertEqual(win.headline, "Match won")
+        XCTAssertEqual(win.headline, "Beat Sam")
         XCTAssertEqual(win.opponentLabel, "Sam")
+        XCTAssertEqual(recap(try match(days()), hidesName: true).headline, "Match won")
 
         let loss = try match(days(), user: 2_268, opponent: 2_412)
         XCTAssertEqual(recap(loss).headline, "Sam won")
@@ -134,7 +135,7 @@ final class CompetitionRecapTests: XCTestCase {
         XCTAssertEqual(shown.opponentPointsText, "2,268")
         XCTAssertEqual(shown.marginText, "Won by 144 points")
         XCTAssertTrue(shown.marginIsYours)
-        XCTAssertEqual(shown.daysText, "won 4 days, lost 3")
+        XCTAssertEqual(shown.daysText, "4 days won, 3 lost")
 
         let close = recap(try match(days(), user: 2_104.30, opponent: 2_104.00))
         XCTAssertEqual(close.userPointsText, "2,104.30")
@@ -235,7 +236,7 @@ final class CompetitionRecapTests: XCTestCase {
     func testRecapAccessibilityTextReadsTheCard() throws {
         XCTAssertEqual(
             recap(try match(days()), belt: .youTook).accessibilityText,
-            "Match won. Nov 2 to 8, 2026. You 2,412 points. Sam 2,268 points. Won by 144 points, won 4 days, lost 3. Comeback: down 86 points after Wednesday. Best day: Thursday, 512 points. Took the belt."
+            "Beat Sam. Nov 2 to 8, 2026. You 2,412 points. Sam 2,268 points. Won by 144 points, 4 days won, 3 lost. Comeback: down 86 points after Wednesday. Best day: Thursday, 512 points. Took the belt."
         )
         XCTAssertTrue(
             recap(try match(days()), belt: .youDefended(defenses: 3)).accessibilityText
@@ -244,11 +245,27 @@ final class CompetitionRecapTests: XCTestCase {
     }
 
     @MainActor
-    func testRecapImageIs1080By1350AndAlwaysLight() throws {
-        let shown = recap(try match(days()), belt: .youTook)
+    private func card(
+        _ competition: LocalCompetitionPresentation,
+        belt: CompetitionRecapBelt? = nil,
+        hidesName: Bool = false
+    ) -> UIImage? {
+        competitionShareImage(
+            CompetitionRecapCard(
+                recap: recap(competition, belt: belt, hidesName: hidesName),
+                people: CompetitionRecapPeople(competition, hidesName: hidesName),
+                outcome: competitionResultOutcome(competition)
+            ),
+            photos: ProfilePhotoImages()
+        )
+    }
+
+    @MainActor
+    func testRecapImageIs1080By1350OnTheDarkStage() throws {
+        let won = try match(days())
         var rendered: UIImage?
         UITraitCollection(userInterfaceStyle: .dark).performAsCurrent {
-            rendered = competitionRecapImage(shown)
+            rendered = card(won, belt: .youTook)
         }
         let image = try XCTUnwrap(rendered)
         XCTAssertEqual(image.size, CGSize(width: 360, height: 450))
@@ -265,34 +282,32 @@ final class CompetitionRecapTests: XCTestCase {
             x: -3, y: -CGFloat(cgImage.height - 4),
             width: CGFloat(cgImage.width), height: CGFloat(cgImage.height)
         ))
-        for (channel, expected) in zip(pixel.prefix(3), [0xFA, 0xFA, 0xF7]) {
-            XCTAssertLessThanOrEqual(abs(Int(channel) - expected), 2, "\(pixel)")
-        }
+        XCTAssertTrue(pixel.prefix(3).allSatisfy { $0 < 0x30 }, "\(pixel)")
 
         let png = try XCTUnwrap(UIImage(data: try XCTUnwrap(image.pngData())))
         XCTAssertEqual(png.size, CGSize(width: 1080, height: 1350))
         XCTAssertEqual(png.scale, 1)
 
         #if DEBUG
-        let cards: [(String, CompetitionRecap)] = [
-            ("recap-card-win-took-belt", shown),
-            ("recap-card-loss-hidden", recap(
+        let cards: [(String, UIImage?)] = [
+            ("recap-card-win-took-belt", image),
+            ("recap-card-loss-hidden", card(
                 try match(days(), user: 2_268, opponent: 2_412), belt: .theyTook, hidesName: true
             )),
-            ("recap-card-photo-finish", recap(
+            ("recap-card-photo-finish", card(
                 try match(days([7: (200, 314)]), user: 2_104.30, opponent: 2_104.00), hidesName: true
             )),
-            ("recap-card-tie-no-days", recap(try match([], user: 3_000, opponent: 3_000))),
-            ("recap-card-tie-7-days", recap(
+            ("recap-card-tie-no-days", card(try match([], user: 3_000, opponent: 3_000))),
+            ("recap-card-tie-7-days", card(
                 try match(days(Dictionary(uniqueKeysWithValues: (1...7).map { ($0, (300.0, 300.0)) })))
             )),
-            ("recap-card-former-no-days", recap(
+            ("recap-card-former-no-days", card(
                 try match([], user: 3_110, opponent: 3_000, name: competitionFormerCompetitorName)
             )),
-            ("recap-card-defended-belt", recap(try match(days()), belt: .youDefended(defenses: 3))),
-            ("recap-card-perfect-day", recap(try match(days([4: (600, 300)])))),
-            ("recap-card-two-perfect-days", recap(try match(days([4: (600, 300), 6: (600, 344)])))),
-            ("recap-card-long-name-loss", recap(
+            ("recap-card-defended-belt", card(try match(days()), belt: .youDefended(defenses: 3))),
+            ("recap-card-perfect-day", card(try match(days([4: (600, 300)])))),
+            ("recap-card-two-perfect-days", card(try match(days([4: (600, 300), 6: (600, 344)])))),
+            ("recap-card-long-name-loss", card(
                 try match(
                     days(), user: 2_268, opponent: 2_412,
                     name: "Maximiliana Alexandrovna Featherstonehaugh-Montgomery Wellington"
@@ -300,8 +315,8 @@ final class CompetitionRecapTests: XCTestCase {
                 belt: .theyDefended(defenses: 3)
             )),
         ]
-        for (name, card) in cards {
-            guard let image = competitionRecapImage(card) else { continue }
+        for (name, image) in cards {
+            guard let image else { continue }
             let attachment = XCTAttachment(image: image)
             attachment.name = name
             attachment.lifetime = .keepAlways
@@ -336,9 +351,15 @@ final class CompetitionRecapTests: XCTestCase {
 
     @MainActor
     func testStickerImageIs1080By1350OnAClearGround() throws {
-        let shown = recap(try match(days()), belt: .youDefended(defenses: 2))
+        let won = try match(days())
+        let sticker = CompetitionRecapSticker(
+            recap: recap(won, belt: .youDefended(defenses: 2)),
+            people: CompetitionRecapPeople(won, hidesName: false)
+        )
         for lightInk in [false, true] {
-            let image = try XCTUnwrap(competitionRecapStickerImage(shown, lightInk: lightInk))
+            let image = try XCTUnwrap(competitionRecapStickerImage(
+                sticker, lightInk: lightInk, photos: ProfilePhotoImages()
+            ))
             XCTAssertEqual(image.size, CGSize(width: 360, height: 450))
             XCTAssertEqual(image.scale, 3)
 
@@ -367,10 +388,10 @@ final class CompetitionRecapTests: XCTestCase {
 
     @MainActor
     func testShareItemHandsOverThePNGTitledWithTheHeadline() throws {
-        let card = recap(try match(days()), belt: .youTook)
-        let image = try XCTUnwrap(competitionRecapImage(card))
+        let won = try match(days())
+        let image = try XCTUnwrap(card(won, belt: .youTook))
         let png = try XCTUnwrap(image.pngData())
-        let item = CompetitionRecapShareItem(png: png, image: image, title: card.headline)
+        let item = CompetitionRecapShareItem(png: png, image: image, title: recap(won, belt: .youTook).headline)
         let controller = UIActivityViewController(activityItems: [item], applicationActivities: nil)
         XCTAssertEqual(
             item.activityViewController(controller, itemForActivityType: .saveToCameraRoll) as? Data,
@@ -380,7 +401,7 @@ final class CompetitionRecapTests: XCTestCase {
             item.activityViewController(controller, dataTypeIdentifierForActivityType: .message),
             "public.png"
         )
-        XCTAssertEqual(item.activityViewControllerLinkMetadata(controller)?.title, "Match won")
+        XCTAssertEqual(item.activityViewControllerLinkMetadata(controller)?.title, "Beat Sam")
     }
 
     func testResultOutcomeUsesTerminalThenShownTotals() throws {
@@ -489,7 +510,7 @@ final class CompetitionMonthRecapTests: XCTestCase {
             [2_130]
         )
         XCTAssertEqual(competitionRecapWeeks(weeks, in: CompetitionRecapPeriod(year: 2026)).count, 5)
-        XCTAssertEqual(competitionRecapSummaryLine(weeks, period: october), "4 weeks · won 3, lost 1")
+        XCTAssertEqual(competitionRecapSummaryLine(weeks, period: october), "4 weeks · 3 won, 1 lost")
         XCTAssertEqual(october.title(locale: en), "October 2026")
         XCTAssertEqual(october.headline(locale: en), "Your October")
         XCTAssertEqual(CompetitionRecapPeriod(year: 2026).headline(locale: en), "Your 2026")
@@ -531,22 +552,22 @@ final class CompetitionMonthRecapTests: XCTestCase {
         XCTAssertEqual(deck.map(\.value), [
             .text("4", side: nil),
             .record(won: 3, lost: 1, tied: 0),
-            .text("3", side: .you),
+            .text("4", side: .you),
             .text("434", side: .you),
             .text("69", side: .you),
             .text("Alex", side: nil),
         ])
         XCTAssertEqual(deck.map(\.detail), [
             "Against Sam and Alex",
-            "Won 3, lost 1 across 4 weeks, 2 rivals",
-            "Took 1, defended 2",
+            "Across 4 weeks, 2 rivals",
+            "3 won, 1 lost",
             "Wed, Oct 28",
             "Move 28, Exercise 13, Stand 28",
-            "Lost 1 · 112 points apart on average",
+            "1 lost · 112 points apart on average",
         ])
         XCTAssertEqual(
             deck[1].accessibilityText,
-            "Your record: won 3, lost 1 across 4 weeks, 2 rivals"
+            "Your record: 3 won, 1 lost. Across 4 weeks, 2 rivals"
         )
     }
 
@@ -562,7 +583,7 @@ final class CompetitionMonthRecapTests: XCTestCase {
         XCTAssertEqual(deck[1].rows.map(\.side), [.you, .you, .them, .you])
         XCTAssertEqual(deck[1].rows.map(\.link), ids.map { .week($0) })
         XCTAssertEqual(deck[2].rows.map(\.detail), [
-            "Took the belt", "1st title defense", "Alex took the belt", "2nd title defense",
+            "Took the belt", "Kept the belt", "Alex took the belt", "Kept the belt",
         ])
         XCTAssertEqual(deck[3].rows.map(\.link), [.week(ids[3])])
         XCTAssertTrue(deck[4].rows.isEmpty)
@@ -588,7 +609,7 @@ final class CompetitionMonthRecapTests: XCTestCase {
         let september = cards(CompetitionRecapPeriod(year: 2026, month: 9))
         XCTAssertEqual(september.map(\.kind), [.weeks, .record, .bestDay, .rings])
         XCTAssertEqual(september[0].detail, "Against Sam")
-        XCTAssertEqual(september[1].detail, "Lost 1 across 1 week")
+        XCTAssertEqual(september[1].detail, "Across 1 week")
         XCTAssertEqual(september[3].detail, "Move 7, Exercise 0, Stand 5")
         XCTAssertEqual(cards(CompetitionRecapPeriod(year: 2026, month: 8)), [])
 

@@ -8,36 +8,37 @@ import XCTest
 final class GroupMatchResultTests: XCTestCase {
     func testJudgesRevealReadsEveryFormatFromTheServersPlaces() throws {
         let won = try XCTUnwrap(CompetitionJudgesBout(GroupMatchFixtures.routed(.resultFFAWon)!))
-        XCTAssertEqual(won.sides.map(\.label), ["YOU", "SAM", "PRIYA", "LEO"])
+        XCTAssertEqual(won.sides.map(\.label), ["You", "Sam", "Priya", "Leo"])
         XCTAssertEqual(won.sides.map(\.place), [1, 2, 3, 4])
         XCTAssertEqual(won.sides[0].cardTotal(0) ?? 0, 1176.4, accuracy: 0.001)
-        XCTAssertEqual(won.label, "UNANIMOUS DECISION")
-        XCTAssertEqual(won.title, "YOUR WINNER")
-        XCTAssertEqual(won.heading, "YOU VS SAM VS PRIYA VS LEO · FINAL BELL")
-        XCTAssertEqual(won.ring.clock.cuts, [4: 0.8, 3: 1.5])
-        XCTAssertEqual(won.ring.clock.walk, 2.2)
-        XCTAssertEqual(won.ring.clock.raise, 3.4, accuracy: 0.001)
-        XCTAssertEqual(won.ring.stances.map(\.isOut), [false, false, true, true])
-        XCTAssertEqual(won.ring.stances.prefix(2).map(\.x), [72, 288])
+        XCTAssertEqual(won.label, "Unanimous decision")
+        XCTAssertEqual(won.title, "You won")
+        XCTAssertEqual(won.clock.cuts.keys.sorted(), [2, 3, 4])
+        XCTAssertEqual(won.clock.cuts[4] ?? 0, 0.4, accuracy: 0.001)
+        XCTAssertEqual(won.clock.cuts[2] ?? 0, 1.6, accuracy: 0.001)
+        XCTAssertEqual(won.clock.raise, 2.5, accuracy: 0.001)
+        XCTAssertEqual(won.runningTotal(0, after: 0), 0)
+        XCTAssertEqual(won.runningTotal(0, after: 1), 1176.4, accuracy: 0.001)
+        XCTAssertEqual(won.runningTotal(0, after: 3), won.sides[0].total, accuracy: 0.001)
+        XCTAssertEqual(won.ranking(after: 3), [0, 1, 2, 3])
 
         let tied = try XCTUnwrap(CompetitionJudgesBout(GroupMatchFixtures.routed(.resultFFATied)!))
-        XCTAssertEqual(tied.label, "DRAW")
-        XCTAssertEqual(tied.title, "IT’S A DRAW")
-        XCTAssertEqual(tied.ring.stances.map(\.won), [true, true, false, false])
+        XCTAssertEqual(tied.label, "Draw")
+        XCTAssertEqual(tied.title, "It’s a draw")
+        XCTAssertEqual(tied.winners, [0, 1])
 
         let third = try XCTUnwrap(CompetitionJudgesBout(GroupMatchFixtures.routed(.resultFFATiedThird)!))
-        XCTAssertEqual(third.title, "THE WINNER, LEO")
-        XCTAssertEqual(third.ring.clock.cuts, [3: 0.8])
-        XCTAssertEqual(third.ring.stances.map(\.isOut), [true, false, true, false])
+        XCTAssertEqual(third.title, "Leo won")
+        XCTAssertEqual(third.clock.cuts, [3: 0.4, 2: 1])
+        XCTAssertEqual(third.ranking(after: 3), [3, 1, 0, 2])
 
         let doubles = try XCTUnwrap(CompetitionJudgesBout(GroupMatchFixtures.routed(.resultDoubles)!))
-        XCTAssertEqual(doubles.sides.map(\.label), ["YOU + PRIYA", "SAM + LEO"])
+        XCTAssertEqual(doubles.sides.map(\.label), ["You + Priya", "Sam + Leo"])
         XCTAssertEqual(doubles.fighters.map(\.name), ["You", "Priya", "Sam", "Leo"])
-        XCTAssertEqual(doubles.title, "YOUR WINNERS")
-        XCTAssertEqual(doubles.ring.clock.raise, 1)
-        XCTAssertEqual(doubles.ring.stances.map(\.isHeld), [true, false, true, false])
+        XCTAssertEqual(doubles.title, "Your team won")
+        XCTAssertEqual(doubles.clock, CompetitionJudgesClock())
         XCTAssertEqual(
-            try XCTUnwrap(CompetitionJudgesBout(GroupMatchFixtures.routed(.resultDoublesTied)!)).title, "IT’S A DRAW"
+            try XCTUnwrap(CompetitionJudgesBout(GroupMatchFixtures.routed(.resultDoublesTied)!)).title, "It’s a draw"
         )
         XCTAssertTrue(competitionJudgesAnnouncement(won).hasPrefix("You win, unanimous decision, you "))
         XCTAssertTrue(competitionJudgesAnnouncement(tied).hasPrefix("It is a draw, you "))
@@ -55,31 +56,28 @@ final class GroupMatchResultTests: XCTestCase {
                 sides: places.enumerated().map { index, place in
                     .init(label: "P\(index)", isYours: index == 0, place: place, total: Double(700 - place), cards: cards)
                 },
-                dayLabels: (1...7).map(String.init),
                 label: ""
             )
         }
-        let second = bout([1, 2, 2, 4], cards: []).ring
-        XCTAssertFalse(second.clock.hasReferee)
-        XCTAssertNil(second.clock.walk)
-        XCTAssertEqual(second.clock.cuts, [4: 0.8, 2: 1.5])
-        XCTAssertEqual(second.clock.raise, 2.5, accuracy: 0.001)
-        XCTAssertEqual(second.stances.map(\.isOut), [false, true, true, true])
-        let shared = bout([1, 1, 1, 4], cards: []).ring
-        XCTAssertEqual(shared.clock.cuts, [4: 0.8])
-        XCTAssertEqual(shared.clock.raise, 1.8, accuracy: 0.001)
-        XCTAssertEqual(shared.stances.map(\.isOut), [false, false, false, true])
+        let second = bout([1, 2, 2, 4], cards: [])
+        XCTAssertEqual(second.clock.cuts, [4: 0.4, 2: 1])
+        XCTAssertEqual(second.clock.raise, 1.9, accuracy: 0.001)
+        XCTAssertFalse(second.isJudged)
+        XCTAssertEqual(second.runningTotal(0, after: 1), second.sides[0].total)
+        let shared = bout([1, 1, 1, 4], cards: [])
+        XCTAssertEqual(shared.clock.cuts, [4: 0.4])
+        XCTAssertEqual(shared.clock.raise, 1.3, accuracy: 0.001)
         let even = CompetitionJudgesBout.Side(
             label: "", isYours: true, place: 1, total: 0,
             cards: [[1.11, 2.22, 3.33, 4.44, 0, 0, 0], [5.55, 5.55, 0, 0, 0, 0, 0], []]
         )
         XCTAssertEqual(even.cardTotal(0), even.cardTotal(1))
         XCTAssertNil(even.cardTotal(2))
-        XCTAssertEqual(competitionJudgesVerdict(winner: [3, 2, 1.0000000001], rest: [[2, 1, 1]]), "MAJORITY DECISION")
+        XCTAssertEqual(competitionJudgesVerdict(winner: [3, 2, 1.0000000001], rest: [[2, 1, 1]]), "Majority decision")
         let empty = Array(repeating: [Double?](repeating: nil, count: 7), count: 3)
-        XCTAssertEqual(CompetitionJudgesBout.label(bout([1, 2, 3], cards: empty).sides), "BY TOTAL POINTS")
-        XCTAssertEqual(competitionJudgesVerdict(winner: [3, 2, 1], rest: [[2, 2, 0], [1, 1, 5]]), "BY TOTAL POINTS")
-        XCTAssertEqual(competitionJudgesVerdict(winner: [3, 2, 6], rest: [[2, 2, 0], [1, 1, 5]]), "MAJORITY DECISION")
+        XCTAssertEqual(CompetitionJudgesBout.label(bout([1, 2, 3], cards: empty).sides), "By total points")
+        XCTAssertEqual(competitionJudgesVerdict(winner: [3, 2, 1], rest: [[2, 2, 0], [1, 1, 5]]), "By total points")
+        XCTAssertEqual(competitionJudgesVerdict(winner: [3, 2, 6], rest: [[2, 2, 0], [1, 1, 5]]), "Majority decision")
     }
 
     func testDoublesCanTieOnTheServersPlaces() {

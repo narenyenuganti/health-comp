@@ -3,8 +3,6 @@ import ComposableArchitecture
 import SwiftUI
 
 struct AccountView: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     let store: StoreOf<AccountFeature>
     var hasPendingChallenge = false
 
@@ -24,7 +22,8 @@ struct AccountView: View {
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: 28) {
+                    Spacer(minLength: 0)
                     header
                     if state.mode == .settingUpProfile {
                         displayNameField
@@ -33,21 +32,29 @@ struct AccountView: View {
                     if state.mode == .signedOut || state.mode == .settingUpProfile,
                        let message = state.message {
                         Text(message.text)
-                            .font(.callout)
+                            .font(.subheadline)
                             .foregroundStyle(Theme.ink)
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("account.message")
                             .transition(Motion.appear)
                     }
+                    Spacer(minLength: 0)
                     actions
                 }
-                .padding(24)
+                .padding(.horizontal, 16)
+                .padding(.top, 24)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(Theme.ground)
+        .background {
+            StageBackground(
+                light: UnitPoint(x: 0.5, y: 0.34), strength: 0.36, radius: 330, base: .black
+            )
+            .ignoresSafeArea()
+        }
+        .environment(\.colorScheme, .dark)
         .task { store.send(.appeared) }
         .moving(Motion.settle, value: state.mode)
         .moving(Motion.settle, value: state.message)
@@ -69,12 +76,12 @@ struct AccountView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 30) {
             BrandMark(grows: true)
-                .frame(width: 120)
-            VStack(spacing: 8) {
+                .frame(width: 148)
+            VStack(spacing: 10) {
                 Text(title)
-                    .font(.largeTitle.weight(.heavy).width(.condensed))
+                    .font(.largeTitle.bold())
                     .foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
@@ -107,9 +114,9 @@ struct AccountView: View {
                 submitted: { store.send(.submitDisplayNameButtonTapped) }
             )
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 56)
-        .themePanel(cornerRadius: 14)
+        .padding(.horizontal, 20)
+        .frame(minHeight: 58)
+        .themePanel(cornerRadius: 29)
     }
 
     private var actions: some View {
@@ -137,8 +144,8 @@ struct AccountView: View {
             }
             Link(destination: URL(string: "https://healthcomp.app/privacy")!) {
                 Text("Privacy Policy")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Theme.ink)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.secondary)
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
             }
@@ -150,14 +157,11 @@ struct AccountView: View {
     private var primaryButton: some View {
         switch state.mode {
         case .signedOut:
-            SignInWithAppleButton(
-                style: AppleSignInAppearance.buttonStyle(for: colorScheme)
-            ) {
+            SignInWithAppleButton {
                 store.send(.signInButtonTapped)
             }
-            .id(colorScheme)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
+            .frame(height: 56)
             .accessibilityIdentifier("account.sign-in-with-apple")
 
         case .settingUpProfile:
@@ -226,19 +230,9 @@ struct AccountView: View {
     }
 }
 
-enum AppleSignInAppearance {
-    static func buttonStyle(
-        for colorScheme: ColorScheme
-    ) -> ASAuthorizationAppleIDButton.Style {
-        colorScheme == .dark ? .white : .black
-    }
-
-}
-
 private struct SignInWithAppleButton: UIViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
 
-    let style: ASAuthorizationAppleIDButton.Style
     let action: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -248,9 +242,9 @@ private struct SignInWithAppleButton: UIViewRepresentable {
     func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
         let button = ASAuthorizationAppleIDButton(
             authorizationButtonType: .signIn,
-            authorizationButtonStyle: style
+            authorizationButtonStyle: .white
         )
-        button.cornerRadius = 14
+        button.cornerRadius = 28
         button.addTarget(
             context.coordinator,
             action: #selector(Coordinator.invoke),

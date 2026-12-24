@@ -1327,7 +1327,10 @@ final class RemoteCompetitionFeatureTests: XCTestCase {
             $0.commandIDsInFlight = []
         }
         await store.receive(.profilePhotosNeeded([sam]))
-        await store.receive(\.profilePhotosListed) { $0.profilePhotos[sam] = nil }
+        await store.receive(\.profilePhotosListed) {
+            $0.profilePhotos[sam] = nil
+            $0.ownersWithoutPhoto = [sam]
+        }
         await store.finish()
     }
 

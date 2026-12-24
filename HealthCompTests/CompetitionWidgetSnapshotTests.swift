@@ -172,6 +172,11 @@ final class CompetitionWidgetSnapshotTests: XCTestCase {
             snapshot.timelineDates(after: nov1Noon),
             [at("2026-11-02T08:00:00Z"), at("2026-11-03T08:00:00Z"), at("2026-11-04T08:00:00Z")]
         )
+        let updated = Snapshot(matches: [match(1, updatedAt: at("2026-11-01T19:30:00Z"))], hasIncomingChallenge: false)
+        XCTAssertEqual(
+            updated.timelineDates(after: nov1Noon).first, at("2026-11-01T20:30:01Z"),
+            "An hour without an update shows the time of the last one"
+        )
         let many = Snapshot(
             matches: (0..<5).map { match($0, start: (11, 2 + $0)) },
             hasIncomingChallenge: false
@@ -229,16 +234,12 @@ final class CompetitionWidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(win.leadLine(at: resultDate, locale: en), "Won by 114 points")
         XCTAssertNil(match(7, user: 10, opponent: 10, final: final(.tie)).leadLine(at: resultDate, locale: en))
 
-        XCTAssertEqual(week.todayLines(at: nov1Noon, locale: en).user, "Today 212")
-        XCTAssertEqual(week.todayLines(at: nov1Noon, locale: en).opponent, "Today 188")
-        XCTAssertNil(week.todayLines(at: at("2026-11-02T20:00:00Z"), locale: en).user)
-        XCTAssertNil(week.todayLines(at: resultDate, locale: en).user)
 
-        XCTAssertEqual(week.circular(at: nov1Noon, locale: en).caption, "LEAD")
+        XCTAssertEqual(week.circular(at: nov1Noon, locale: en).caption, "Lead")
         XCTAssertEqual(week.circular(at: nov1Noon, locale: en).value, "+54")
-        XCTAssertEqual(week.circular(at: beforeDay1, locale: en).caption, "DAY 1")
+        XCTAssertEqual(week.circular(at: beforeDay1, locale: en).caption, "Day 1")
         XCTAssertEqual(week.circular(at: beforeDay1, locale: en).value, "Wed")
-        XCTAssertEqual(win.circular(at: resultDate, locale: en).caption, "WON")
+        XCTAssertEqual(win.circular(at: resultDate, locale: en).caption, "Won")
         XCTAssertEqual(match(8, user: 1_000, opponent: 1_020, final: final(.loss)).circular(at: resultDate, locale: en).value, "\u{2212}20")
 
         XCTAssertEqual(
@@ -287,7 +288,7 @@ final class CompetitionWidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(week.accessibilityLabel(at: at("2026-10-27T19:00:00Z"), redacted: false, locale: en), "Sam, Day 1 is Wednesday.")
         for date in [at("2026-10-27T19:00:00Z"), nov1Noon, at("2026-11-04T20:00:00Z"), resultDate] {
             for item in [week, match(5, final: final(.loss))] {
-                XCTAssertFalse(item.accessibilityLabel(at: date, redacted: false, locale: en).contains("--"))
+                XCTAssertFalse(item.accessibilityLabel(at: date, redacted: false, locale: en).contains("–"))
             }
         }
     }
