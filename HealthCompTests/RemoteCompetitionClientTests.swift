@@ -1,4 +1,5 @@
 import CompetitionCore
+import ComposableArchitecture
 import Foundation
 import XCTest
 
@@ -4241,80 +4242,58 @@ final class RemoteCompetitionClientTests: XCTestCase {
         XCTAssertLessThanOrEqual(lists, 3)
     }
 
-    func testOnlyAMatchChangeFromElsewhereStartsAnotherPassAfterAnUpload() async throws {
+    func testAWakeUpDuringAFailingPassLoadsEveryListAgain() async throws {
         let (profile, paths) = try widgetTestProfile()
-        let creatorID = UUID(uuidString: "82000000-0000-4000-8000-000000000002")!
-        let createdAt = Date(timeIntervalSince1970: 1_786_540_000)
-        let descriptor = try scheduledDescriptor(
-            competitionID: UUID(uuidString: "82000000-0000-4000-8000-000000000001")!,
-            creatorID: creatorID,
-            inviteeID: profile.id,
-            createdAt: createdAt
-        )
-        let page = try scheduledHistoryPage(
-            descriptor: descriptor,
-            creatorID: creatorID,
-            inviteeID: profile.id,
-            createdAt: createdAt
-        )
         let lists = ChallengeFetchCounter()
-        let uploads = ChallengeFetchCounter()
-        var api = remoteAPI(
-            listCompetitions: {
-                _ = lists.next()
-                return [descriptor]
-            },
-            fetchChanges: { _, _ in page }
-        )
-        api.appendScoreRevision = { request in
-            let sequence = Int64(8 + uploads.next())
-            return try CompetitionScoreRevisionResponse(
-                disposition: .appended,
-                rejectionCode: nil,
-                acceptedCentiPoints: nil,
-                wireContentSHA256: request.wireContentSHA256,
-                acceptedServerSequence: sequence,
-                competitionCursor: sequence
-            )
+        let reactions = ChallengeFetchCounter()
+        var api = remoteAPI(listCompetitions: {
+            if lists.next() <= 2 { throw CompetitionRemoteFailure.retryableTransport }
+            return []
+        })
+        api.listReactions = {
+            _ = reactions.next()
+            return []
         }
         let (wakeUps, continuation) = AsyncStream<CompetitionRealtimeWakeUp>.makeStream()
+        continuation.yield(CompetitionRealtimeWakeUp(reason: .broadcast, serverCursorHint: 9))
         let client = CompetitionClient.remote(
             remoteAPI: api,
             environment: try environment(),
-            realtimeClient: CompetitionRealtimeClient(wakeUps: { _ in wakeUps }, stop: {})
+            realtimeClient: CompetitionRealtimeClient(wakeUps: { _ in wakeUps }, stop: {}),
+            refreshTiming: CompetitionRefreshTiming(retryDelay: .milliseconds(20), foregroundInterval: 0)
         )
         try await client.mountAuthenticatedProfile(profile, paths)
         var iterator = client.start().makeAsyncIterator()
-        _ = await awaitNext(&iterator)
-        let sequences = (0..<uploads.count).map { UInt64(9 + $0) }
-        XCTAssertFalse(sequences.isEmpty)
-        XCTAssertEqual(lists.count, 1)
-
-        for sequence in sequences {
-            continuation.yield(
-                CompetitionRealtimeWakeUp(reason: .broadcast, serverCursorHint: sequence)
-            )
+        let first = await awaitNext(&iterator)
+        XCTAssertEqual(first?.dashboard.issues, [])
+        for _ in 0..<200 where reactions.count < 2 {
+            try await Task.sleep(for: .milliseconds(5))
         }
-        try await Task.sleep(for: .milliseconds(60))
-        XCTAssertEqual(lists.count, 1, "The phone's own uploads must not start another pass")
-
-        continuation.yield(CompetitionRealtimeWakeUp(reason: .broadcast, serverCursorHint: 9))
-        _ = await awaitNext(&iterator)
-        XCTAssertEqual(lists.count, 2, "One upload explains one wake-up only")
+        XCTAssertEqual(reactions.count, 2, "The lists of a running pass can be older than the wake-up")
         await client.stop()
     }
 
     func testReturningToTheAppSkipsAPassThatJustSucceeded() async throws {
         let (profile, paths) = try widgetTestProfile()
         let lists = ChallengeFetchCounter()
+        let failing = LockIsolated("")
         let environment = try environment()
-        let client = CompetitionClient.remote(
-            remoteAPI: remoteAPI(listCompetitions: {
-                if lists.next() == 3 { throw CompetitionRemoteFailure.serverContractMismatch }
-                return []
-            }),
-            environment: environment
-        )
+        var api = remoteAPI(listCompetitions: {
+            _ = lists.next()
+            if failing.value == "matches" { throw CompetitionRemoteFailure.serverContractMismatch }
+            return []
+        })
+        api.listChallenges = {
+            if failing.value == "challenges" { throw CompetitionRemoteFailure.retryableTransport }
+            return .empty
+        }
+        api.listReactions = { [] }
+        api.listSleepScoring = { [] }
+        api.listGroupMatches = {
+            if failing.value == "groups" { throw CompetitionRemoteFailure.retryableTransport }
+            return Data(#"{"version":1,"matches":[]}"#.utf8)
+        }
+        let client = CompetitionClient.remote(remoteAPI: api, environment: environment)
         try await client.mountAuthenticatedProfile(profile, paths)
         var iterator = client.start().makeAsyncIterator()
         let first = await awaitNext(&iterator)
@@ -4329,10 +4308,17 @@ final class RemoteCompetitionClientTests: XCTestCase {
         _ = await client.reconcileAll(.foreground)
         XCTAssertEqual(lists.count, 2)
 
-        _ = await client.reconcileAll(.pullToRefresh)
-        XCTAssertEqual(lists.count, 3)
-        _ = await client.reconcileAll(.foreground)
-        XCTAssertEqual(lists.count, 4, "A failed pass must not hide the next one")
+        for failure in ["matches", "challenges", "groups"] {
+            failing.setValue(failure)
+            _ = await client.reconcileAll(.pullToRefresh)
+            try await Task.sleep(for: .milliseconds(60))
+            failing.setValue("")
+            let before = lists.count
+            _ = await client.reconcileAll(.foreground)
+            XCTAssertEqual(lists.count, before + 1, "Failed \(failure) must not hide the next pass")
+            _ = await client.reconcileAll(.foreground)
+            XCTAssertEqual(lists.count, before + 1)
+        }
         await client.stop()
     }
 

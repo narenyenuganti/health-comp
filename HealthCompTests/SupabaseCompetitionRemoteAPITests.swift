@@ -1672,18 +1672,23 @@ final class SupabaseCompetitionRemoteAPITests: XCTestCase {
         let attempts = OSAllocatedUnfairLock(initialState: 0)
         var transport = CompetitionRemoteTransport { _ in
             attempts.withLock { $0 += 1 }
-            try await Task.sleep(for: .seconds(60))
+            await Task.detached { try? await Task.sleep(for: .seconds(5)) }.value
             throw CompetitionRemoteTransportFailure.network
         }
         transport.readDeadline = .milliseconds(20)
         transport.readRetryDelay = .zero
         let api = SupabaseCompetitionRemoteAPI.make(transport: transport)
+        let startedAt = ContinuousClock.now
         do {
             _ = try await api.listCompetitions()
             XCTFail("A read without an answer must fail")
         } catch {
             XCTAssertEqual(error as? CompetitionRemoteFailure, .retryableTransport)
         }
+        XCTAssertLessThan(
+            startedAt.duration(to: .now), .seconds(2),
+            "A request that does not stop must not hold the read"
+        )
         XCTAssertEqual(attempts.withLock { $0 }, 2)
     }
 

@@ -453,8 +453,6 @@ actor RemoteInviteRequestStore {
 }
 
 private actor RemoteCompetitionClientCoordinator {
-    private static let uploadEchoWindow: Duration = .seconds(30)
-
     private struct OperationWaiter {
         let id: UUID
         let continuation: CheckedContinuation<Bool, Never>
@@ -516,8 +514,6 @@ private actor RemoteCompetitionClientCoordinator {
     private var realtimeTask: Task<Void, Never>?
     private var reconcileDrainTask: Task<Void, Never>?
     private var reconcileRequested = false
-    private var queuedMatchHints: [UInt64] = []
-    private var ownUploads: [(sequence: UInt64, acceptedAt: ContinuousClock.Instant)] = []
     private var friendsRevision: UInt64 = 0
     private var lastCleanRefreshAt: Date?
     private var pendingExplicitReconciliations = 0
@@ -666,13 +662,6 @@ private actor RemoteCompetitionClientCoordinator {
                             service: appAttestServiceFactory()
                         )
                     try Self.validateMountLease(lease, lifecycle: lifecycle)
-                }
-                let appendScoreRevision = mountedRemoteAPI.appendScoreRevision
-                let generation = runtimeGeneration
-                mountedRemoteAPI.appendScoreRevision = { [weak self] request in
-                    let response = try await appendScoreRevision(request)
-                    await self?.recordOwnUpload(response, generation: generation)
-                    return response
                 }
                 let runtime = RemoteCompetitionRuntime(
                     profileID: profile.id,
@@ -984,21 +973,23 @@ private actor RemoteCompetitionClientCoordinator {
         }
         startGroupSync(runtime)
         var outcome = await synchronizeWithRetry(runtime)
-        if outcome.hasSyncFailure, !Task.isCancelled, takeQueuedRefresh() {
+        if outcome.hasSyncFailure, reconcileRequested, !Task.isCancelled {
             outcome = await synchronizeWithRetry(runtime)
         }
         await refreshPractice(.reconciliationProbe)
-        if let challenges = await fetchedChallenges {
-            latestChallenges = challenges
-        }
-        if let reactions = await fetchedReactions {
-            latestReactions = reactions
-        }
+        let challenges = await fetchedChallenges
+        let reactions = await fetchedReactions
+        let metrics = await fetchedMetrics
+        let sleep = await fetchedSleep
+        let hasEveryList = challenges != nil && reactions != nil
+            && metrics != nil && sleep != nil
+        latestChallenges = challenges ?? latestChallenges
+        latestReactions = reactions ?? latestReactions
         for failure in outcome.failures {
             failure.failure.recordRefreshDiagnostic()
         }
         let suppressesTransientIssues =
-            (pendingExplicitReconciliations > 0 || hasQueuedRefresh())
+            (pendingExplicitReconciliations > 0 || reconcileRequested)
             && latestPublication != nil
         if let issue = outcome.discoveryFailure?.competitionClientIssue {
             if !suppressesTransientIssues
@@ -1009,10 +1000,8 @@ private actor RemoteCompetitionClientCoordinator {
         }
         let reconciled = outcome.reconciled(previous: lastMaterializations)
         lastMaterializations = reconciled.lastGood
-        if let metrics = await fetchedMetrics {
-            latestMetrics = metrics
-        }
-        if let sleep = await fetchedSleep {
+        latestMetrics = metrics ?? latestMetrics
+        if let sleep {
             latestSleep = sleep
             await syncOwnSleep(materializations: reconciled.materializations, profile: profile)
         }
@@ -1049,7 +1038,8 @@ private actor RemoteCompetitionClientCoordinator {
                 CompetitionID($0.descriptor.competitionID)
             }).subtracting(failedIDs).subtracting(activityFailedIDs)
         )
-        if outcome.discoveryFailure == nil, failedIDs.isEmpty, activityFailedIDs.isEmpty {
+        if hasEveryList, outcome.discoveryFailure == nil,
+           failedIDs.isEmpty, activityFailedIDs.isEmpty {
             lastCleanRefreshAt = startedAt
         }
         await completePendingObserverDeliveries(using: publication)
@@ -1065,21 +1055,25 @@ private actor RemoteCompetitionClientCoordinator {
         groupSyncTask = Task { [weak self] in
             var again = true
             while again {
-                let matches = await runtime.synchronizeGroupMatches()
-                again = await self?.applyGroupMatches(matches, from: runtime) ?? false
+                let synced = await runtime.synchronizeGroupMatches()
+                again = await self?.applyGroupMatches(synced, from: runtime) ?? false
             }
         }
     }
 
-    private func applyGroupMatches(_ matches: [GroupMatchReadModel], from runtime: RemoteCompetitionRuntime) async -> Bool {
+    private func applyGroupMatches(
+        _ synced: (matches: [GroupMatchReadModel], isFresh: Bool),
+        from runtime: RemoteCompetitionRuntime
+    ) async -> Bool {
         await withOperationGate {
             guard self.runtime === runtime, let current = groupSync, current.runtime === runtime else { return false }
             guard terminalTeardown == nil, !isStopped else {
                 groupSync = nil
                 return false
             }
-            if matches != latestGroupMatches {
-                latestGroupMatches = matches
+            if !synced.isFresh { lastCleanRefreshAt = nil }
+            if synced.matches != latestGroupMatches {
+                latestGroupMatches = synced.matches
                 if lastPublishInputs != nil { _ = await republishLastInputs() }
             }
             groupSync = current.again ? (runtime, false) : nil
@@ -2130,8 +2124,6 @@ private actor RemoteCompetitionClientCoordinator {
         realtimeTask = nil
         reconcileDrainTask = nil
         reconcileRequested = false
-        queuedMatchHints = []
-        ownUploads = []
         lastCleanRefreshAt = nil
         groupSyncTask = nil
         groupSync = nil
@@ -2254,10 +2246,6 @@ private actor RemoteCompetitionClientCoordinator {
 
     private func requestReconciliation(generation: UInt64) {
         reconcileRequested = true
-        startReconcileDrain(generation: generation)
-    }
-
-    private func startReconcileDrain(generation: UInt64) {
         guard reconcileDrainTask == nil else { return }
         reconcileDrainTask = Task { [weak self] in
             await self?.drainReconciliation(generation: generation)
@@ -2265,46 +2253,20 @@ private actor RemoteCompetitionClientCoordinator {
     }
 
     private func drainReconciliation(generation: UInt64) async {
-        while generation == runtimeGeneration, hasQueuedRefresh(), !Task.isCancelled {
+        while generation == runtimeGeneration, reconcileRequested, !Task.isCancelled {
             await withOperationGate {
                 guard generation == runtimeGeneration else { return }
-                guard takeQueuedRefresh(),
+                guard reconcileRequested,
                       terminalTeardown == nil,
-                      !Task.isCancelled else { return }
+                      !Task.isCancelled else {
+                    reconcileRequested = false
+                    return
+                }
+                reconcileRequested = false
                 _ = await performReconciliation()
             }
         }
         if generation == runtimeGeneration { reconcileDrainTask = nil }
-    }
-
-    private func recordOwnUpload(
-        _ response: CompetitionScoreRevisionResponse,
-        generation: UInt64
-    ) {
-        guard generation == runtimeGeneration,
-              response.disposition == .appended,
-              let sequence = response.acceptedServerSequence
-        else { return }
-        ownUploads.append((UInt64(sequence), .now))
-    }
-
-    private func hasQueuedRefresh() -> Bool {
-        ownUploads.removeAll { $0.acceptedAt.duration(to: .now) > Self.uploadEchoWindow }
-        queuedMatchHints.removeAll { hint in
-            guard let index = ownUploads.firstIndex(where: { $0.sequence == hint }) else {
-                return false
-            }
-            ownUploads.remove(at: index)
-            return true
-        }
-        return reconcileRequested || !queuedMatchHints.isEmpty
-    }
-
-    private func takeQueuedRefresh() -> Bool {
-        guard hasQueuedRefresh() else { return false }
-        reconcileRequested = false
-        queuedMatchHints = []
-        return true
     }
 
     private func completePendingObserverDeliveries(
@@ -2380,13 +2342,8 @@ private actor RemoteCompetitionClientCoordinator {
               !Task.isCancelled else {
             return
         }
-        guard let hint = wakeUp.serverCursorHint, hint > 0 else {
-            friendsRevision &+= 1
-            requestReconciliation(generation: generation)
-            return
-        }
-        queuedMatchHints.append(hint)
-        startReconcileDrain(generation: generation)
+        if (wakeUp.serverCursorHint ?? 0) == 0 { friendsRevision &+= 1 }
+        requestReconciliation(generation: generation)
     }
 
     private func withOperationGate<Value>(

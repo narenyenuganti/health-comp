@@ -1695,7 +1695,9 @@ extension CompetitionFeatureTests {
             $0.publication = remoteEmpty
         }
         await store.receive(.friends(.requested))
-        await store.receive(.friends(.loaded(FriendsList(incoming: [requester]))))
+        await store.receive(.friends(.loaded(FriendsList(incoming: [requester])))) {
+            $0.loadedFriendsRevision = 1
+        }
         await store.finish()
         XCTAssertEqual(badges.value.last, 1)
     }

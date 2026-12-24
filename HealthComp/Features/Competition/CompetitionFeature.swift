@@ -135,6 +135,7 @@ struct CompetitionFeature {
         var ownPhoto = OwnPhotoState()
         var friendSettings = FriendSettingsFeature.State()
         var friends = FriendsFeature.State()
+        var loadedFriendsRevision: UInt64 = 0
         var group = GroupMatchFeature.State()
 
         init(
@@ -361,7 +362,13 @@ struct CompetitionFeature {
             case .friends(.blockFinished(_, .failure)):
                 return .send(.blockedPeopleRequested)
 
-            case .friends(.loaded), .friends(.changeFinished):
+            case let .friends(.loaded(list)):
+                if list != nil {
+                    state.loadedFriendsRevision = state.publication?.friendsRevision ?? 0
+                }
+                return syncAppIconBadge(state: state)
+
+            case .friends(.changeFinished):
                 return syncAppIconBadge(state: state)
 
             case let .group(.delegate(.published(publication))):
@@ -399,8 +406,6 @@ struct CompetitionFeature {
                 else {
                     return .none
                 }
-                let friendsChanged = publication.friendsRevision
-                    != state.publication?.friendsRevision
                 state.publication = publication
                 pruneInviteLinks(state: &state)
                 let acknowledgedIDs = state
@@ -415,9 +420,10 @@ struct CompetitionFeature {
                     state.commandExpectedPublicationRevisions[id] = nil
                 }
                 let badge = syncAppIconBadge(state: state)
-                let friendsInUse = state.friends.list != nil || state.friends.loadFailed
-                guard publication.source == .remoteParticipants,
-                      friendsInUse, friendsChanged
+                let friendsAreOutdated = state.friends.loadFailed
+                    || state.friends.list != nil
+                    && state.loadedFriendsRevision != publication.friendsRevision
+                guard publication.source == .remoteParticipants, friendsAreOutdated
                 else { return badge }
                 return .merge(badge, .send(.friends(.requested)))
 

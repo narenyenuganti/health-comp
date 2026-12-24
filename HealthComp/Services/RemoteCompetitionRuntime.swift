@@ -582,8 +582,8 @@ actor RemoteCompetitionRuntime {
         }
     }
 
-    func synchronizeGroupMatches() async -> [GroupMatchReadModel] {
-        guard !isStopped, let groupMatches else { return [] }
+    func synchronizeGroupMatches() async -> (matches: [GroupMatchReadModel], isFresh: Bool) {
+        guard !isStopped, let groupMatches else { return ([], true) }
         return await groupMatches.run()
     }
 
