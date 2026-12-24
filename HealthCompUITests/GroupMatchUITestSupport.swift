@@ -20,6 +20,14 @@ extension XCUIApplication {
         return app
     }
 
+    func tapCard(_ card: XCUIElement) {
+        let frame = card.frame
+        let hidden = (navigationBars.firstMatch.frame.maxY - frame.minY) / frame.height
+        card.coordinate(
+            withNormalizedOffset: CGVector(dx: 0.5, dy: hidden < 0.4 ? 0.45 : (hidden + 1) / 2)
+        ).tap()
+    }
+
     func groupElement(_ identifier: String) -> XCUIElement {
         descendants(matching: .any)[identifier].firstMatch
     }

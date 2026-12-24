@@ -171,7 +171,7 @@ final class VersusIntroUITests: XCTestCase {
 
     private func open(_ element: XCUIElement) {
         scrollToElement(element)
-        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        app.tapCard(element)
     }
 
     private func skip(file: StaticString = #filePath, line: UInt = #line) {
