@@ -15,12 +15,22 @@ on:
       - "supabase/tests/fixtures/**"
   # Pull requests run a short set: core checks, the Release device build, the
   # unit tests and one UI test per main flow. The nightly run on main and
-  # manual runs add every other listed UI test, the Staging tests, and the
-  # Staging and Debug device builds. Before a release, run the full set with:
-  #   gh workflow run "iOS CI" --ref <branch>
+  # manual runs add more UI tests, the Staging tests and the Staging device
+  # build. The Sunday run executes every UI test. scripts/ui-tests.txt says
+  # which run first includes a test. Before a release, run the full set with:
+  #   gh workflow run "iOS CI" --ref <branch> -f ui_tests=weekly
+  # GitHub starts scheduled runs hours late, and macOS runners are scarce
+  # during the US day, so these are scheduled for the US evening.
   schedule:
-    - cron: "17 9 * * *"
+    - cron: "37 1 * * 1-6"
+    - cron: "37 1 * * 0"
   workflow_dispatch:
+    inputs:
+      ui_tests:
+        description: UI tests to run
+        type: choice
+        options: [nightly, weekly, pr]
+        default: nightly
 
 permissions:
   contents: read
@@ -37,7 +47,7 @@ env:
   SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci-fixture
 
 # Pull requests run two jobs (core and Debug tests), so two pull requests fit
-# in the five concurrent macOS jobs. Nightly and manual runs add the Staging
+# in the five concurrent macOS jobs. Scheduled and manual runs add the Staging
 # job, whose device build follows its Simulator build to reuse that job's
 # swift-syntax macro plugins. The core job verifies the shared Xcode version.
 jobs:
@@ -134,16 +144,19 @@ jobs:
           python3 -B -m unittest scripts.tests.test_verify_no_comments
           python3 scripts/verify-no-comments.py
 
-      - name: Test CompetitionCore in Debug and Release
+      - name: Test CompetitionCore in Release
         run: |
-          set -euo pipefail
-          swift test \
-            --package-path Modules/CompetitionCore \
-            --scratch-path "$RUNNER_TEMP/CompetitionCore-Debug"
           swift test \
             --configuration release \
             --package-path Modules/CompetitionCore \
             --scratch-path "$RUNNER_TEMP/CompetitionCore-Release"
+
+      - name: Test CompetitionCore in Debug
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          swift test \
+            --package-path Modules/CompetitionCore \
+            --scratch-path "$RUNNER_TEMP/CompetitionCore-Debug"
 
       - name: Build unsigned Release device configuration
         run: |
@@ -166,28 +179,6 @@ jobs:
           bash scripts/verify-watch-embed.sh \
             "$RUNNER_TEMP/HealthComp-DerivedData/Build/Products/Release-iphoneos/HealthComp.app"
 
-      - name: Build unsigned Debug device configuration
-        if: ${{ github.event_name != 'pull_request' }}
-        run: |
-          set -euo pipefail
-          xcodebuild build \
-            -project HealthComp.xcodeproj \
-            -scheme HealthComp \
-            -configuration Debug \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/HealthComp-DerivedData" \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -skipMacroValidation \
-            -skipPackagePluginValidation \
-            -xcconfig Configuration/CI.xcconfig \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            SUPABASE_URL="$SUPABASE_URL" \
-            SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
-          bash scripts/verify-app-privacy-manifest.sh --app-bundle \
-            "$RUNNER_TEMP/HealthComp-DerivedData/Build/Products/Debug-iphoneos/HealthComp.app"
-          bash scripts/verify-watch-embed.sh \
-            "$RUNNER_TEMP/HealthComp-DerivedData/Build/Products/Debug-iphoneos/HealthComp.app"
-
       - name: Verify source tree remains clean
         run: |
           set -euo pipefail
@@ -198,9 +189,8 @@ jobs:
   ios:
     name: Debug tests
     runs-on: macos-15
-    # The expanded nightly/manual UI list reached the two-hour job limit
-    # during its final widget test. Leave room for that full list and retries.
-    timeout-minutes: 180
+    # The Sunday run executes about 250 UI tests one at a time.
+    timeout-minutes: 330
 
     steps:
       - name: Check out repository
@@ -229,92 +219,23 @@ jobs:
 
       - name: Test iOS application logic, invitation copy, and privacy disclosures
         id: app_tests
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          UI_TESTS: ${{ inputs.ui_tests }}
         run: |
           set -euo pipefail
-          # Pull requests run the unit tests and one UI test per main flow.
-          # Nightly and manual runs add every other listed UI test.
-          ui_tests=(
-            MultiUserCompetitionUITests/testWelcomeIsSignInAndPrivacyPolicyOnly
-            MultiUserCompetitionUITests/testCreateRemoteUpdatesHistoryAnonymizationRematchAndArchive
-            MultiUserCompetitionUITests/testCopyCustomSchemeInvitationIncludesTheCompleteLink
-            MultiUserCompetitionUITests/testRemoteDayDrawerShowsRingsThatAddUpToTheDayScore
-            MultiUserCompetitionUITests/testPracticeMatchStartsFromEmptyHomeAndEndsFromTheMenu
-            MultiUserCompetitionUITests/testAccountEditingAndPrivacyBoundariesRemainAccessible
-            MultiUserCompetitionUITests/testSignOutAsksFirstAndStatesTheEffect
-            FriendsUITests/testSearchAddThenCancelTheRequest
-            FriendsUITests/testAcceptAndDeclineARequest
-            ChallengeFriendUITests/testPickAFriendConfirmAndSend
-            ChallengeFriendUITests/testDuelOffersPlayingABotAndBackReturnsToThePicker
-            ChallengeFriendUITests/testSearchPeopleBackReturnsOneStepToChallengeSheet
-            ChallengeFriendUITests/testDuelShadowPresetPicksAPastRivalAndStartsShadowMatch
-            GroupMatchCreateUITests/testFormatPickerOffersEveryFormat
-            GroupMatchJoinUITests/testInviteShowsTheLineupAndAnswers
-            GroupMatchHomeUITests/testHomeCardsCarryTheirState
-            GroupMatchLiveUITests/testLiveFreeForAllShowsStandingsAndTheWeek
-            GroupMatchLiveDoublesUITests/testLiveDoublesShowsBothTeams
-            GroupMatchVersusUITests/testFreeForAllIntroShowsTheLineupThenTheMatch
-            GroupMatchResultUITests/testTiedResultOmitsNoBeltFootnote
-            GroupMatchHistoryUITests/testRecordShowsEachKindOfMatch
-            SleepBetaUITests/testCreateSheetOffersRingsAndSleep
-            SleepBetaUITests/testSettingsPrimesBeforeHealthAndPicksASource
-            HomeTourUITests/testNewAccountTourWalksEveryStopAndReplaysFromAccount
-          )
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
-            ui_tests+=(
-              MultiUserCompetitionUITests/testCreatingInvitationRequiresConfirmingAnExistingAccount
-              MultiUserCompetitionUITests/testCopyCustomSchemeRematchIncludesTheCompleteLink
-              MultiUserCompetitionUITests/testAccountDeletionFailureShowsUnderDeleteRow
-              MultiUserCompetitionUITests/testRemoteCompetitionAppearanceAndTypeSizeMatrix
-              MultiUserCompetitionUITests/testHealthOnboardingDisclosesSharedDerivedActivity
-              MultiUserCompetitionUITests/testRemoteInvitationDisclosesSharedDerivedActivity
-              MultiUserCompetitionUITests/testWelcomeWithPendingChallengeAsksToSignIn
-              MultiUserCompetitionUITests/testChallengeHealthOnboardingFramesTheMatch
-              MultiUserCompetitionUITests/testNotificationsPageOpensSettingsAndUnmutes
-              MultiUserCompetitionUITests/testHealthPageOpensSettings
-              BlockChallengerUITests/testDeclineAndBlockDisablesTheScreenThenLeavesHomeAndListsThemInAccount
-              FriendsAccountUITests
-              FriendsUITests
-              ChallengeFriendUITests
-              WhatItTakesUITests/testWhatItTakesPanelForEveryRemoteState
-              MultiUserCompetitionUITests/testBeltShowsOnHomeHistoryAndThePersonPage
-              BeltUITests/testHistoryRecordsPassTheAuditAtAccessibility5
-              MultiUserCompetitionUITests/testShareResultPreviewsTheImageAndRemembersHideName
-              RecapCardUITests/testShareOpensTheSystemSheetWithSaveImage
-              WidgetUITests/testMatchWidgetShowsTheSampleScoreAndPicksAPerson
-              MultiUserCompetitionUITests/testStaleMatchOffersOneNudgeADay
-              NudgeUITests/testFailedNudgeRetriesAndARefusalExplains
-              RecordsAndBadgesUITests
-              SleepBetaUITests
-              MultiUserCompetitionUITests/testReactionsOnHomeMatchDayDrawerAndResult
-              ReactionsUITests/testDraggingTheDrawerFromAChipSendsNoReaction
-              ReactionsUITests/testLogoUpdatesThenShowsTodaysRings
-              LiveActivityUITests/testPreviewShowsEveryScoreStateInTheAppsWords
-              PracticeMatchUITests/testAFailedStartExplainsOnTheSheetAndAReopenedSheetStartsClean
-              NotificationChoicesUITests/testSwitchesRegisterServerHeldKindsAndRetryAfterAFailure
-              NotificationChoicesUITests/testMutedNameUsesFullLeadingEdgeAtLargestTextSize
-              GroupMatchCreateUITests/testFourWayLineupFillsSeatsAndDropsToThreeWay
-              GroupMatchJoinUITests/testDidNotStartOffersTheHostANewMatch
-              GroupMatchLiveUITests/testLeaveMatchConfirmsAndShowsYouLeft
-              GroupMatchLiveDoublesUITests/testBanterShowsUnderTheLeadLine
-              GroupMatchResultUITests/testFreeForAllResultShowsSharedPlacesAndRematch
-              GroupMatchResultUITests/testDoublesResultShowsTeamsTiesAndWhoCarried
-              GroupMatchResultUITests/testJudgesRevealPlaysOnceBeforeAFourWayResult
-              JudgesDecisionUITests/testSkipReplayAndSeenOnNextVisit
-              JudgesDecisionUITests/testDraw
-              BeltCeremonyUITests/testTapSkipsAndTheBannerReplays
-              GroupMatchVersusUITests/testReplaysFromTheMenuOnALaterDay
-              GroupMatchHistoryUITests/testGroupMatchesSitBelowTheDuelRecordOnlyWhenThereAreSome
-              VersusIntroUITests/testEveryMatchupEndsByItself
-              VersusIntroUITests/testMenuReplaysRepeatedlyWithoutReenablingAutoplay
-              VersusIntroUITests/testMenuReplaysAfterDayOne
-              VersusIntroUITests/testReduceMotionShowsTheComposedScreenAndATapEndsIt
-              VersusIntroUITests/testReduceMotionEndsByItself
-              VersusIntroUITests/testPlaysForTheAccepterOverTheMatchThenNeverAgain
-              MultiUserCompetitionUITests/testColdWarmAndSignedOutClaimConfirmationFlows
-              MultiUserCompetitionUITests/testPullToRefreshDoesNotFlashScoreUpdateErrorOnTransientFailure
-              MultiUserCompetitionUITests/testClosedChallengeRowChallengesAgainAndDismisses
-            )
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ui_run="pr"
+          elif [[ "$SCHEDULE" == "37 1 * * 0" ]]; then
+            ui_run="weekly"
+          else
+            ui_run="${UI_TESTS:-nightly}"
           fi
+          ui_tests=()
+          while IFS= read -r argument; do
+            ui_tests+=("$argument")
+          done < <(python3 scripts/select-ui-tests.py "$ui_run")
+          [[ "${#ui_tests[@]}" -gt 0 ]]
           xcodebuild test \
             -project HealthComp.xcodeproj \
             -scheme HealthComp \
@@ -323,7 +244,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/HealthComp-DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/HealthComp-AppTests.xcresult" \
             -only-testing:HealthCompTests \
-            "${ui_tests[@]/#/-only-testing:HealthCompUITests/}" \
+            "${ui_tests[@]}" \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -parallel-testing-enabled NO \

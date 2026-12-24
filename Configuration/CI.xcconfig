@@ -22,3 +22,12 @@ CODE_SIGNING_ALLOWED[sdk=iphoneos*] = NO
 // The embedded watch app builds with every iOS build, so it needs the same rules.
 ARCHS[sdk=watchsimulator*] = arm64
 CODE_SIGNING_ALLOWED[sdk=watchos*] = NO
+
+// The Staging tests check configuration, not optimized code. Whole-module
+// optimization with testability made this Simulator build the slowest in CI.
+SWIFT_OPTIMIZATION_LEVEL[config=Staging][sdk=iphonesimulator*] = -Onone
+SWIFT_COMPILATION_MODE[config=Staging][sdk=iphonesimulator*] = singlefile
+SWIFT_OPTIMIZATION_LEVEL[config=Staging][sdk=watchsimulator*] = -Onone
+SWIFT_COMPILATION_MODE[config=Staging][sdk=watchsimulator*] = singlefile
+DEBUG_INFORMATION_FORMAT[config=Staging][sdk=iphonesimulator*] = dwarf
+DEBUG_INFORMATION_FORMAT[config=Staging][sdk=watchsimulator*] = dwarf

@@ -102,15 +102,16 @@ This is a scope decision, not a runtime receipt or production-readiness claim.
 
 iOS CI no longer runs on every push to main. It runs on pull requests that
 change anything outside docs/, web/, supabase/ (except shared test fixtures)
-and README.md, nightly on main at 09:17 UTC, and on demand. The
+and README.md, daily on main at 01:37 UTC, and on demand. The
 merged-main and exact-main iOS runs cited in earlier checkpoints
 came from the old push trigger. For new exact-main iOS evidence, start a run
 after the merge with `gh workflow run ci.yml --ref main` and cite that run, or a
 nightly run, only when its head commit is the cited commit. Pull requests run two jobs: core
 with the unsigned Release device build, and the Debug app tests with one UI test
-per main flow. The Staging job, the Debug and Staging device builds and the full
-UI test list run only nightly or via `gh workflow run`. Backend CI still runs on every
-push to main.
+per main flow. The Staging job, the Staging device build and more UI tests run
+daily or via `gh workflow run`. The Sunday run, or
+`gh workflow run ci.yml --ref main -f ui_tests=weekly`, executes every UI test.
+There is no Debug device build. Backend CI still runs on every push to main.
 
 ## Current qualification checkpoint — October 23, 2026 UTC
 

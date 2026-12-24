@@ -11,7 +11,7 @@ Non-obvious engineering, protocol, privacy, and UX decisions live here rather th
 | [0003](0003-scoring-bots-sleep-and-banter-determinism.md) | Scoring policies, deterministic bots, sleep, and banter | `Modules/CompetitionCore/` |
 | [0004](0004-backend-edge-functions-security-and-delivery.md) | Backend Edge Functions security, deletion, and push delivery | `supabase/functions/`, `functions/` |
 | [0005](0005-watch-widgets-and-live-activity-architecture.md) | Watch, WidgetKit, and Live Activity delivery and layout contracts | `HealthCompWatch/`, `HealthCompWatchWidgets/`, `HealthCompWidgets/` |
-| [0006](0006-ci-verification-and-release-scripts.md) | CI verification and release safety scripts | `scripts/` |
+| [0006](0006-ci-verification-and-release-scripts.md) | CI verification and release safety scripts | `scripts/`, `.github/workflows/` |
 | [0007](0007-app-lifecycle-auth-retirement-and-routing.md) | App lifecycle, authentication retirement, and routing | `HealthComp/App/`, `HealthComp/Services/*Auth*`, `HealthComp/Features/MainTab/` |
 | [0008](0008-remote-sync-healthkit-and-group-match-runtime.md) | Remote sync, HealthKit ownership, and group match runtime | `HealthComp/Services/`, `RemoteCompetitionClient.swift`, `LocalCompetitionClient.swift` |
 | [0009](0009-notifications-live-activities-and-push-capabilities.md) | Notifications, Live Activities, and Watch/Widget payloads | `HealthComp/Services/CompetitionNotification*.swift`, `HealthComp/LiveActivity/`, `HealthComp/Features/Widgets/` |
