@@ -417,9 +417,10 @@ final class RecapCardUITests: XCTestCase {
     }
 
     private func scrollToElement(_ element: XCUIElement, in container: XCUIElement? = nil) {
+        let aboveHomeIndicator = app.frame.divided(atDistance: 34, from: .maxYEdge).remainder
         for _ in 0..<24 {
             if element.exists, element.isHittable,
-               app.frame.contains(element.frame) { return }
+               aboveHomeIndicator.contains(element.frame) { return }
             let collectionView = app.collectionViews.firstMatch
             let scrollView = app.scrollViews.firstMatch
             let surface: XCUIElement = container
