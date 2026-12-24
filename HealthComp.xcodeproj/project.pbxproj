@@ -25,6 +25,7 @@
 		093DC7E7B8D1993E54AF5D8F /* CompetitionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6627DB76B896A69CA64FB159 /* CompetitionClient.swift */; };
 		0A793DFA27C0E50EE9277F4C /* RemoteGroupMatchClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DF85FB50AAF921837D345ED /* RemoteGroupMatchClient.swift */; };
 		0B50733A9DA68107D84F2BF8 /* LiveActivityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2BD1609D5C6054896B040D /* LiveActivityUITests.swift */; };
+		0B99E0181FF7040673BF290D /* MultiUserCompetitionTestLabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 198DC9C77E671FE7D43167DB /* MultiUserCompetitionTestLabTests.swift */; };
 		0BD7D8160ECD9E9F9DF4C5EC /* CompetitionNotificationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCFF8829F7432D248978C4F1 /* CompetitionNotificationClient.swift */; };
 		0BF4596D63CCDE7A8B41F7D7 /* CompetitionFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E8BC3205F9F874134CE71BC /* CompetitionFeature.swift */; };
 		0BF502B826975EC5D7689A03 /* CompetitionWatchBoardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 392CF800AE82C57458B8B9C0 /* CompetitionWatchBoardTests.swift */; };
@@ -63,7 +64,6 @@
 		2EB3987B5BE8B511447E8D7E /* CompetitionWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ABC029BB6B7504EA3CF39D9 /* CompetitionWidgetSnapshot.swift */; };
 		300C4CE08AC940B9AC0188AE /* HomeTourTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B025800BB1632950EE0BB8 /* HomeTourTests.swift */; };
 		303844E9F398E8FD157BF912 /* BlockChallengerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6710FBCACA682D0C66812B /* BlockChallengerUITests.swift */; };
-		306D88343452CE12051ED31D /* CompetitionTestLabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE3EF97EDDB31A7DA80B856 /* CompetitionTestLabView.swift */; };
 		326B43DCD5E31D60D7D8ECC5 /* JSONCompetitionEventStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD0C12E55F3C163C315598D5 /* JSONCompetitionEventStoreTests.swift */; };
 		33F07BA8BA4E500FFD3E62B7 /* HealthCompWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CB376F6C24D4D3EFD3ACE16B /* HealthCompWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		34375EA0795DBFCC09E7D120 /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = C19E50C9B46A4490A6CFAAEE /* ComposableArchitecture */; };
@@ -156,7 +156,6 @@
 		75D39A881B6BCE6ACD99671C /* CompetitionCore in Frameworks */ = {isa = PBXBuildFile; productRef = 94AE5B1EA8D73C40C59A519D /* CompetitionCore */; };
 		76E1858AE8B912ACF8C9B070 /* ChallengeFriendUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E33126E38DB95E0D418831B /* ChallengeFriendUITests.swift */; };
 		773AF0E3CFE0D3D0017B8620 /* MatchActivityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CD9ED5A800E944EC8B6E60B /* MatchActivityViews.swift */; };
-		7A3A884CEF7A982535C0BD1D /* CompetitionTestLabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A326EB5826710C985D17686 /* CompetitionTestLabTests.swift */; };
 		7AC8B015321B80E77EEEF3AF /* AccountDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 091448CE772C0EE35F3C5B74 /* AccountDeletionTests.swift */; };
 		7B85E7B2691C84D871A1689C /* CompetitionWatchBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AFF9B34947391868BB5CF7 /* CompetitionWatchBoard.swift */; };
 		7C25EC1CE03E50E68B736A88 /* SupabaseAuthenticationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F0B7A0111ADA222B439C9D9 /* SupabaseAuthenticationClient.swift */; };
@@ -179,7 +178,6 @@
 		8BDA88A7A57734D400C216A7 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E253E83C464C41456132789C /* Theme.swift */; };
 		8E1EF2CE29A12805F2158488 /* SoundsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A740BC7FB9A56641E155DA9D /* SoundsTests.swift */; };
 		8E2207BC6FF6EF24B94F19B3 /* AppleWebAuthenticationSessionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5065DD1FD5208553FB4EF03 /* AppleWebAuthenticationSessionClient.swift */; };
-		8E965F238EEB7338E422F5C5 /* LocalCompetitionLifecycleUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AAA11C718845811F2393C0 /* LocalCompetitionLifecycleUITests.swift */; };
 		90E8A42DD1BF66CE86BB1F5D /* StagingScoringResponseCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5807455BF69B3050795BB69B /* StagingScoringResponseCaptureTests.swift */; };
 		920766F1BFC24C97954AFD6A /* AppleFitnessFeaturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4847CCB4082A33874C8A03C3 /* AppleFitnessFeaturesTests.swift */; };
 		931F373EBCFB97A65A22477D /* GroupMatchInviteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9305AA0F83E558F448E2148B /* GroupMatchInviteView.swift */; };
@@ -394,7 +392,6 @@
 		08CA5D4B766F981C534F7B70 /* CompetitionSleepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionSleepTests.swift; sourceTree = "<group>"; };
 		08FD38E0DFA9C471D75A4322 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		091448CE772C0EE35F3C5B74 /* AccountDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionTests.swift; sourceTree = "<group>"; };
-		0A326EB5826710C985D17686 /* CompetitionTestLabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionTestLabTests.swift; sourceTree = "<group>"; };
 		0B62BF4147CD724EB04CECC6 /* late-watch-sync.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "late-watch-sync.json"; sourceTree = "<group>"; };
 		0C01C7894584DA0527D32431 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0CBE1B97F76173B8D4292DCA /* CompetitionLeadText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionLeadText.swift; sourceTree = "<group>"; };
@@ -409,6 +406,7 @@
 		17E6D1B345AF0A56843D8E90 /* GroupMatchVersusIntro.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupMatchVersusIntro.swift; sourceTree = "<group>"; };
 		185D226E47FB94EBF23B7B6F /* CompetitionNotificationPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionNotificationPreferencesTests.swift; sourceTree = "<group>"; };
 		1921895541916B918BFFA3E8 /* CompetitionNotificationPlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionNotificationPlannerTests.swift; sourceTree = "<group>"; };
+		198DC9C77E671FE7D43167DB /* MultiUserCompetitionTestLabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiUserCompetitionTestLabTests.swift; sourceTree = "<group>"; };
 		1C381C991A5E051955B3436C /* GroupMatchLobbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupMatchLobbyView.swift; sourceTree = "<group>"; };
 		1C5FBEBD506E31F3C5AA7F7A /* JudgesDecisionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JudgesDecisionUITests.swift; sourceTree = "<group>"; };
 		1CBDA7E681B297F960F3A6EA /* CompetitionMetricPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionMetricPicker.swift; sourceTree = "<group>"; };
@@ -451,7 +449,6 @@
 		3A1357F6B637C237208EE106 /* CompetitionRecapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionRecapTests.swift; sourceTree = "<group>"; };
 		3AB91D67DF671E84BB5BFFEB /* AppAttestClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAttestClient.swift; sourceTree = "<group>"; };
 		3B8AD06B40107213226257FA /* CreateCompetitionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateCompetitionView.swift; sourceTree = "<group>"; };
-		3BE3EF97EDDB31A7DA80B856 /* CompetitionTestLabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionTestLabView.swift; sourceTree = "<group>"; };
 		3C0488BFCA772093125605E2 /* CompetitionBeltCeremony.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionBeltCeremony.swift; sourceTree = "<group>"; };
 		3D3A86214F2EA7EB552733D5 /* CompetitionSyncModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionSyncModelsTests.swift; sourceTree = "<group>"; };
 		3D899D441D791785E0E73B72 /* WidgetUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetUITests.swift; sourceTree = "<group>"; };
@@ -560,7 +557,6 @@
 		A050B4C0326B86FA4332142F /* CompetitionSharingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionSharingView.swift; sourceTree = "<group>"; };
 		A05C42845DEFE298D475003E /* PracticeMatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeMatch.swift; sourceTree = "<group>"; };
 		A1330EF9B221036E2395D7B1 /* SupabaseAuthStorageLifetimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseAuthStorageLifetimeTests.swift; sourceTree = "<group>"; };
-		A1AAA11C718845811F2393C0 /* LocalCompetitionLifecycleUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalCompetitionLifecycleUITests.swift; sourceTree = "<group>"; };
 		A260A0BE8484CFDCCC19C011 /* RecapCardUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecapCardUITests.swift; sourceTree = "<group>"; };
 		A27031C9D6844A658A3C19CE /* AppFeatureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFeatureTests.swift; sourceTree = "<group>"; };
 		A3597821E9DCE3CE304DF558 /* GroupMatchRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupMatchRecord.swift; sourceTree = "<group>"; };
@@ -885,7 +881,6 @@
 				08CA5D4B766F981C534F7B70 /* CompetitionSleepTests.swift */,
 				B9DF77F4B53514428AD771C0 /* CompetitionSyncCoordinatorTests.swift */,
 				3D3A86214F2EA7EB552733D5 /* CompetitionSyncModelsTests.swift */,
-				0A326EB5826710C985D17686 /* CompetitionTestLabTests.swift */,
 				AB243F0BB966F7049D05D56C /* CompetitionTraceIntegrationTests.swift */,
 				392CF800AE82C57458B8B9C0 /* CompetitionWatchBoardTests.swift */,
 				8D318F86EDF71D4EBF0CCB74 /* CompetitionWidgetSnapshotTests.swift */,
@@ -904,6 +899,7 @@
 				E38A46C1086F6393DC0FA12A /* LocalCompetitionClientTests.swift */,
 				1D93500BA9AA5B7AF63C71F7 /* LocalCompetitionRuntimeTests.swift */,
 				C3DFF07C8F1DAF91F666CE2C /* MainTabFeatureTests.swift */,
+				198DC9C77E671FE7D43167DB /* MultiUserCompetitionTestLabTests.swift */,
 				EB0147B34BA06F96B26ABA03 /* PracticeMatchTests.swift */,
 				5657C5CE8E066F702E58C3D8 /* ProfilePhotoTests.swift */,
 				3FF5C908611B78276100C84F /* RemoteCompetitionClientTests.swift */,
@@ -1014,7 +1010,6 @@
 				3503AF4F43ED8CF1AA561E47 /* CompetitionRivalry.swift */,
 				A050B4C0326B86FA4332142F /* CompetitionSharingView.swift */,
 				37BD80279AB2EE75B539C1F2 /* CompetitionSleep.swift */,
-				3BE3EF97EDDB31A7DA80B856 /* CompetitionTestLabView.swift */,
 				29296464BFD3A13ABC948760 /* CompetitionVersusIntro.swift */,
 				017114B95D382E56A88C9F3A /* CompetitionWeekChart.swift */,
 				3B8AD06B40107213226257FA /* CreateCompetitionView.swift */,
@@ -1078,7 +1073,6 @@
 				775C41AF04C66A8D82C1370F /* HomeTourUITests.swift */,
 				1C5FBEBD506E31F3C5AA7F7A /* JudgesDecisionUITests.swift */,
 				FB2BD1609D5C6054896B040D /* LiveActivityUITests.swift */,
-				A1AAA11C718845811F2393C0 /* LocalCompetitionLifecycleUITests.swift */,
 				72D97B24F7398742C8358DD9 /* MultiUserCompetitionUITests.swift */,
 				64ABF7FD8ADDAE6821EDC24B /* NotificationChoicesUITests.swift */,
 				9A4C98DA12380EB04E5228ED /* NudgeUITests.swift */,
@@ -1466,7 +1460,6 @@
 				5CC08E57CBFD788106458B82 /* HomeTourUITests.swift in Sources */,
 				0FDB6D15E5EA9F15EBCC1780 /* JudgesDecisionUITests.swift in Sources */,
 				0B50733A9DA68107D84F2BF8 /* LiveActivityUITests.swift in Sources */,
-				8E965F238EEB7338E422F5C5 /* LocalCompetitionLifecycleUITests.swift in Sources */,
 				51EC8DDC48A29F9C45FDE1A3 /* MultiUserCompetitionUITests.swift in Sources */,
 				0705786CDE37ABA8956B3304 /* NotificationChoicesUITests.swift in Sources */,
 				420BDF83FD49D9E754C1DB0C /* NudgeUITests.swift in Sources */,
@@ -1582,7 +1575,6 @@
 				EDB6B541C162AE5BF625F794 /* CompetitionSleep.swift in Sources */,
 				C2B712658476B597C91211F5 /* CompetitionSyncCoordinator.swift in Sources */,
 				5DE7A5CF81E44A3B575C571A /* CompetitionSyncModels.swift in Sources */,
-				306D88343452CE12051ED31D /* CompetitionTestLabView.swift in Sources */,
 				AC95F2B0C689A6EFF222AAFF /* CompetitionVersusIntro.swift in Sources */,
 				7B85E7B2691C84D871A1689C /* CompetitionWatchBoard.swift in Sources */,
 				F6DCF5D86244BD45F9F31921 /* CompetitionWatchSync.swift in Sources */,
@@ -1687,7 +1679,6 @@
 				EDDCA289D4D3AB5C5650AB9B /* CompetitionSleepTests.swift in Sources */,
 				DC35549E42F6B1FA2A07BA25 /* CompetitionSyncCoordinatorTests.swift in Sources */,
 				6149987E19B2247AFDA3396D /* CompetitionSyncModelsTests.swift in Sources */,
-				7A3A884CEF7A982535C0BD1D /* CompetitionTestLabTests.swift in Sources */,
 				044015DA32180EF60CF5DC2A /* CompetitionTraceIntegrationTests.swift in Sources */,
 				0BF502B826975EC5D7689A03 /* CompetitionWatchBoardTests.swift in Sources */,
 				5B459C8DA60793D0B9D2EB8D /* CompetitionWidgetSnapshotTests.swift in Sources */,
@@ -1706,6 +1697,7 @@
 				5DDCDC3DA51E4EA5BD74374C /* LocalCompetitionClientTests.swift in Sources */,
 				6130C4E53FA5F34F75A83996 /* LocalCompetitionRuntimeTests.swift in Sources */,
 				73F853265BC75C365CD2BB2B /* MainTabFeatureTests.swift in Sources */,
+				0B99E0181FF7040673BF290D /* MultiUserCompetitionTestLabTests.swift in Sources */,
 				D51E41D69DA08B365998A558 /* PracticeMatchTests.swift in Sources */,
 				017160F3C466D76D3A48A7D1 /* ProfilePhotoTests.swift in Sources */,
 				4CBF0F250A7D5C9B2514334C /* RemoteCompetitionClientTests.swift in Sources */,

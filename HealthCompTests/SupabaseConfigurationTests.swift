@@ -1054,41 +1054,26 @@ final class SupabaseConfigurationTests: XCTestCase {
             return .testValue
         }
 
-        var labLaunchCount = 0
-        for fixture in CompetitionTestLabFixtureKind.allCases {
-            for direction in ["incoming", "outgoing"] {
-                for journalMode in ["unique", "persistent"] {
-                    var arguments = [
-                        "HealthComp",
-                        "--local-competition-test-lab",
-                        "--local-competition-fixture", fixture.rawValue,
-                        "--local-competition-direction", direction,
-                        "-AppleInterfaceStyle", "Dark",
-                    ]
-                    if journalMode == "persistent" {
-                        arguments += [
-                            "--local-competition-run-id",
-                            "supabase-poison-\(labLaunchCount)",
-                        ]
-                    }
-                    let lab = HealthCompApp(
-                        arguments: arguments,
-                        supabaseClientProvider: poisonedProvider,
-                        authenticationClientFactory:
-                            authenticationClientFactory,
-                        competitionClientFactory: competitionClientFactory
-                    )
-                    XCTAssertEqual(lab.testLabColorScheme, .dark)
-                    labLaunchCount += 1
-                }
-            }
+        for scenario in MultiUserCompetitionTestLabScenario.allCases {
+            let lab = HealthCompApp(
+                arguments: [
+                    "HealthComp",
+                    "--multi-user-competition-test-lab",
+                    "--multi-user-competition-scenario", scenario.rawValue,
+                    "-AppleInterfaceStyle", "Dark",
+                ],
+                supabaseClientProvider: poisonedProvider,
+                authenticationClientFactory: authenticationClientFactory,
+                competitionClientFactory: competitionClientFactory
+            )
+            XCTAssertEqual(lab.testLabColorScheme, .dark)
         }
         let invalidLab = HealthCompApp(
             arguments: [
                 "HealthComp",
-                "--local-competition-test-lab",
-                "--local-competition-fixture",
-                "not-a-fixture",
+                "--multi-user-competition-test-lab",
+                "--multi-user-competition-scenario",
+                "not-a-scenario",
             ],
             supabaseClientProvider: poisonedProvider,
             authenticationClientFactory: authenticationClientFactory,
@@ -1096,7 +1081,6 @@ final class SupabaseConfigurationTests: XCTestCase {
         )
         XCTAssertNil(invalidLab.testLabColorScheme)
 
-        XCTAssertEqual(labLaunchCount, 28)
         XCTAssertEqual(adapterCreationCount.value, 0)
         XCTAssertEqual(competitionAdapterCreationCount.value, 0)
         XCTAssertEqual(clientCreationCount.value, 0)

@@ -157,9 +157,6 @@ protocol CompetitionActivitySource: Sendable {
     func retireSignalOwnership(
         _ lease: EnvironmentSignalOwnershipLease
     ) async throws
-    func synchronizeSummarySubscriptions(
-        to desiredWindows: Set<CompetitionActivityWindow>
-    ) async
     func signals() async -> AsyncStream<EnvironmentSignal>
     func completeSignal(_ id: String) async -> Bool
     func requestSleepReadAuthorization() async throws
@@ -346,12 +343,6 @@ struct CompetitionEnvironmentClient: Sendable {
         _ lease: EnvironmentSignalOwnershipLease
     ) async throws {
         try await source.retireSignalOwnership(lease)
-    }
-
-    func synchronizeSummarySubscriptions(
-        to desiredWindows: Set<CompetitionActivityWindow>
-    ) async {
-        await source.synchronizeSummarySubscriptions(to: desiredWindows)
     }
 
     func signals() async -> AsyncStream<EnvironmentSignal> {

@@ -188,33 +188,11 @@ final class CompetitionTraceIntegrationTests: XCTestCase {
             decidedAt: endBoundary.addingTimeInterval(3_601),
             basisPublicationRevision: beforeNotification.journal.cursor.commitRevision
         )
-        _ = try await runtime.commitNotificationDecisions(
-            competitionID: competitionID
-        ) { _ in
-            [
-                .emission(
-                    CompetitionNotificationEmissionDecision(
-                        record: resultRecord,
-                        message: CompetitionNotificationMessage(
-                            family: .opportunistic(.result),
-                            competitionID: competitionID,
-                            opponentDisplayName: "Alex",
-                            ownerPoints: nil,
-                            opponentPoints: nil,
-                            outcome: nil
-                        ),
-                        request: CompetitionImmediateNotificationRequest(
-                            identifier: resultRecord.semanticEventID,
-                            content: CompetitionNotificationContent(
-                                title: "Result",
-                                body: "Fixture"
-                            ),
-                            route: .competition(competitionID)
-                        )
-                    )
-                ),
-            ]
-        }
+        _ = try await store.append(
+            [.notificationEmissionRecorded(resultRecord)],
+            to: competitionID,
+            expectedCursor: beforeNotification.journal.cursor
+        )
         let loaded = try await runtime.load(competitionID)
         return RuntimeTrace(
             semanticEventIDs: loaded.journal.envelopes.map(\.semanticEventID),

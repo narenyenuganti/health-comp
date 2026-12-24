@@ -221,33 +221,6 @@ final class RecapCardUITests: XCTestCase {
         pending.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["competition.result.share"].exists)
-
-        app.terminate()
-        app = XCUIApplication()
-        app.launchArguments = [
-            "--local-competition-test-lab",
-            "--local-competition-fixture", "loss",
-            "--local-competition-direction", "outgoing",
-            "--local-competition-seed", "424242",
-            "--local-competition-difficulty", "balanced",
-            "--local-competition-run-id", "ui-\(UUID().uuidString.lowercased())",
-            "-healthcomp.colorHintSeen", "YES",
-        ]
-        app.launch()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 8))
-        app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "competition.sharing.pending.")
-        ).firstMatch.tap()
-        app.buttons["Start with Alex"].tap()
-        for _ in 0..<9 {
-            let next = app.buttons["competition.testLab.nextCheckpoint"]
-            XCTAssertTrue(next.waitForExistence(timeout: 5))
-            wait(for: [expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: next)], timeout: 8)
-            next.tap()
-        }
-        XCTAssertTrue(app.staticTexts["Alex won"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["competition.rematch.create"].exists)
-        XCTAssertFalse(app.buttons["competition.result.share"].exists)
     }
 
     func testShareOpensTheSystemSheetWithSaveImage() {

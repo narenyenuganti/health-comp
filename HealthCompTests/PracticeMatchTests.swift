@@ -139,6 +139,38 @@ final class PracticeMatchTests: XCTestCase {
         XCTAssertEqual(practice.lifecycle, .scheduled)
     }
 
+    func testPresentationHidesFuturePacerScoresAndTellsUnsyncedFromMissing() async throws {
+        for observedMatchDays in [7, 0] {
+            let (runtime, environment, source) = try makeRuntime(
+                dailyPoints: 300,
+                observedMatchDays: observedMatchDays
+            )
+            _ = try await PracticeMatch.start(.pacer, runtime: runtime, environment: environment)
+            let started = await runtime.loadAll().successfulJournals
+            let competition = try XCTUnwrap(started.first?.projection.competition)
+            let schedule = try XCTUnwrap(competition.schedule)
+            let plan = try XCTUnwrap(competition.opponentPlan)
+            let dayTwo = try schedule.calendar.startOfDay(
+                schedule.calendar.day(after: schedule.startDay)
+            )
+            try await source.advance(to: dayTwo.addingTimeInterval(12 * 3_600))
+            _ = await runtime.refreshAll(trigger: .reconciliationProbe)
+
+            let shown = try await presentation(runtime, environment)
+            let wasRead = observedMatchDays > 0
+            XCTAssertEqual(shown.days.map(\.ordinal), Array(1...7))
+            XCTAssertEqual(shown.currentDayOrdinal, 2)
+            XCTAssertEqual(shown.days[0].opponentRevealedPoints, Double(plan.days[0].finalPoints))
+            XCTAssertNotNil(shown.days[1].opponentRevealedPoints)
+            XCTAssertEqual(shown.days[0].ownerLatestAvailability, wasRead ? .observed : .missing)
+            XCTAssertEqual(shown.days[1].ownerLatestAvailability, wasRead ? .observed : .notSyncedYet)
+            for day in shown.days[2...] {
+                XCTAssertNil(day.opponentRevealedPoints)
+                XCTAssertEqual(day.ownerLatestAvailability, .notYetOccurred)
+            }
+        }
+    }
+
     func testNextPacerRevealIsTheNextCheckpointAndAtLeastFiveMinutesOut() async throws {
         let (runtime, environment, source) = try makeRuntime(dailyPoints: 300)
         _ = try await PracticeMatch.start(.pacer, runtime: runtime, environment: environment)
@@ -362,7 +394,8 @@ final class PracticeMatchTests: XCTestCase {
     }
 
     private func makeRuntime(
-        dailyPoints: Double
+        dailyPoints: Double,
+        observedMatchDays: Int = 7
     ) throws -> (LocalCompetitionRuntime, CompetitionEnvironmentClient, FixtureActivitySource) {
         let today = try calendar.day(containing: startedAt)
         var days: [CompetitionDay] = []
@@ -371,6 +404,7 @@ final class PracticeMatchTests: XCTestCase {
             day = try dayBefore(day)
             days.append(day)
         }
+        let observedDays = days.count + observedMatchDays
         days += try calendar.sevenDayWindow(startingOn: calendar.day(after: today))
         let source = FixtureActivitySource(
             fixture: try ActivityFixture(
@@ -379,8 +413,10 @@ final class PracticeMatchTests: XCTestCase {
                     monotonic: MonotonicInstant(epochID: "practice-match", nanoseconds: 1)
                 ),
                 timeZoneIdentifier: "UTC",
-                initialDays: try days.map { day -> FixtureActivityValue in
-                    .snapshot(day: day, snapshot: try snapshot(dailyPoints))
+                initialDays: try days.enumerated().map { offset, day -> FixtureActivityValue in
+                    offset < observedDays
+                        ? .snapshot(day: day, snapshot: try snapshot(dailyPoints))
+                        : .missing(day: day)
                 },
                 changes: []
             )

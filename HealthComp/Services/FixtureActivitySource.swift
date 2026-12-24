@@ -35,11 +35,6 @@ enum FixtureHealthAuthorizationState: Equatable, Sendable {
     case failure(CompetitionActivitySourceError)
 }
 
-enum FixtureSummarySubscriptionSynchronization: Equatable, Sendable {
-    case changed(to: Set<CompetitionActivityWindow>)
-    case noOp(desired: Set<CompetitionActivityWindow>)
-}
-
 struct FixtureActivityChange: Equatable, Sendable {
     let at: Date
     let updates: [FixtureActivityValue]
@@ -195,17 +190,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
     private var readIsBlocked = false
     private var blockedReadContinuation: CheckedContinuation<Void, Never>?
     private var readBlockedWaiters: [CheckedContinuation<Void, Never>] = []
-    private var shouldBlockNextWaitRegistration = false
-    private var waitRegistrationIsBlocked = false
-    private var blockedWaitRegistrationContinuation:
-        CheckedContinuation<Void, Never>?
-    private var waitRegistrationBlockedWaiters: [
-        CheckedContinuation<Void, Never>
-    ] = []
-    private var desiredSummaryWindows = Set<CompetitionActivityWindow>()
-    private var summarySubscriptionSyncs: [
-        FixtureSummarySubscriptionSynchronization
-    ] = []
 
     init(
         fixture: ActivityFixture,
@@ -392,17 +376,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         )
     }
 
-    func synchronizeSummarySubscriptions(
-        to desiredWindows: Set<CompetitionActivityWindow>
-    ) {
-        guard desiredWindows != self.desiredSummaryWindows else {
-            summarySubscriptionSyncs.append(.noOp(desired: desiredWindows))
-            return
-        }
-        self.desiredSummaryWindows = desiredWindows
-        summarySubscriptionSyncs.append(.changed(to: desiredWindows))
-    }
-
     func activateSignalOwnership(
         for profileID: UUID
     ) throws -> EnvironmentSignalOwnershipActivation {
@@ -557,16 +530,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         activeSignalOwnershipLease = nil
     }
 
-    func desiredSummarySubscriptionWindows() -> Set<CompetitionActivityWindow> {
-        desiredSummaryWindows
-    }
-
-    func summarySubscriptionSynchronizations() -> [
-        FixtureSummarySubscriptionSynchronization
-    ] {
-        summarySubscriptionSyncs
-    }
-
     func signals() -> AsyncStream<EnvironmentSignal> {
         guard activeSignalOwnershipLease != nil,
               !signalProductionIsQuiesced
@@ -684,17 +647,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         }
         guard instantValue.wallDate < date else { return }
         try Task.checkCancellation()
-        if shouldBlockNextWaitRegistration {
-            shouldBlockNextWaitRegistration = false
-            waitRegistrationIsBlocked = true
-            for waiter in waitRegistrationBlockedWaiters { waiter.resume() }
-            waitRegistrationBlockedWaiters.removeAll()
-            await withCheckedContinuation { continuation in
-                blockedWaitRegistrationContinuation = continuation
-            }
-            waitRegistrationIsBlocked = false
-            try Task.checkCancellation()
-        }
         let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation {
@@ -772,10 +724,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
         resumeReadyWaiters()
     }
 
-    func didCompleteSignal(_ id: String) -> Bool {
-        signalCompletionCounts[id, default: 0] > 0
-    }
-
     func signalCompletionCount(_ id: String) -> Int {
         signalCompletionCounts[id, default: 0]
     }
@@ -809,26 +757,6 @@ actor FixtureActivitySource: CompetitionActivitySource {
 
     func pendingWaiterCount() -> Int {
         waiters.count
-    }
-
-    func pendingWaiterDates() -> [Date] {
-        waiters.values.map(\.date).sorted()
-    }
-
-    func blockNextWaitRegistration() {
-        shouldBlockNextWaitRegistration = true
-    }
-
-    func waitUntilWaitRegistrationIsBlocked() async {
-        guard !waitRegistrationIsBlocked else { return }
-        await withCheckedContinuation { continuation in
-            waitRegistrationBlockedWaiters.append(continuation)
-        }
-    }
-
-    func releaseBlockedWaitRegistration() {
-        blockedWaitRegistrationContinuation?.resume()
-        blockedWaitRegistrationContinuation = nil
     }
 
     private static func applyElapsedTime(

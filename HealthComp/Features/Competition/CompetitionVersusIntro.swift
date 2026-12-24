@@ -79,8 +79,7 @@ enum CompetitionVersusIntroGate {
     static let isEnabled: Bool = {
 #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("--local-competition-test-lab")
-            || arguments.contains("--multi-user-competition-test-lab") {
+        if arguments.contains("--multi-user-competition-test-lab") {
             UserDefaults.standard.removeObject(forKey: CompetitionMotionSeen.storageKey)
             return arguments.contains("--versus-intro")
         }

@@ -68,9 +68,7 @@ struct HealthCompApp: App {
     private let observerDeliveryLifecycle =
         HealthKitObserverDeliveryLifecycleBridge.production
 #if DEBUG
-    private let launchDecision: CompetitionTestLabLaunchDecision
-    private let multiUserLaunchDecision:
-        MultiUserCompetitionTestLabLaunchDecision
+    private let launchDecision: MultiUserCompetitionTestLabLaunchDecision
     private let liveStore: StoreOf<AppFeature>?
     let testLabColorScheme: ColorScheme?
 
@@ -90,27 +88,18 @@ struct HealthCompApp: App {
         competitionClientFactory: CompetitionClientFactory = .live
     ) {
         Theme.applyNavigationBarAppearance()
-        let multiUserDecision = MultiUserCompetitionTestLabLaunchParser
+        let decision = MultiUserCompetitionTestLabLaunchParser
             .decision(arguments: arguments)
-        let decision = CompetitionTestLabLaunchParser.decision(
-            arguments: arguments
-        )
-        self.multiUserLaunchDecision = multiUserDecision
         self.launchDecision = decision
-        switch multiUserDecision {
+        switch decision {
         case .configured, .invalid:
             self.liveStore = nil
         case .disabled:
-            switch decision {
-            case .disabled:
-                self.liveStore = HealthCompLiveComposition.store(
-                    supabaseClientProvider: supabaseClientProvider,
-                    authenticationClientFactory: authenticationClientFactory,
-                    competitionClientFactory: competitionClientFactory
-                )
-            case .configured, .invalid:
-                self.liveStore = nil
-            }
+            self.liveStore = HealthCompLiveComposition.store(
+                supabaseClientProvider: supabaseClientProvider,
+                authenticationClientFactory: authenticationClientFactory,
+                competitionClientFactory: competitionClientFactory
+            )
         }
         if self.liveStore == nil,
            let style = zip(arguments, arguments.dropFirst())
@@ -203,23 +192,15 @@ struct HealthCompApp: App {
 #if DEBUG
     @ViewBuilder
     private var debugRoot: some View {
-        switch multiUserLaunchDecision {
+        switch launchDecision {
         case let .configured(configuration):
             MultiUserCompetitionTestLabRootView(configuration: configuration)
                 .preferredColorScheme(testLabColorScheme)
         case let .invalid(message):
             MultiUserCompetitionTestLabConfigurationErrorView(message: message)
         case .disabled:
-            switch launchDecision {
-            case .disabled:
-                if let liveStore {
-                    AppRootView(store: liveStore)
-                }
-            case let .configured(configuration):
-                CompetitionTestLabRootView(configuration: configuration)
-                    .preferredColorScheme(testLabColorScheme)
-            case let .invalid(message):
-                CompetitionTestLabConfigurationErrorView(message: message)
+            if let liveStore {
+                AppRootView(store: liveStore)
             }
         }
     }
