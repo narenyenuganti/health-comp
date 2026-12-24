@@ -609,7 +609,7 @@ private struct PageEdge: ViewModifier {
                     isScrolled = scrolled
                 }
                 .overlay(alignment: .top) { ScrolledEdge(isScrolled: isScrolled) }
-                .hardSystemEdge()
+                .hardSystemEdge(isScrolled: isScrolled)
         } else {
             content
         }
@@ -618,9 +618,11 @@ private struct PageEdge: ViewModifier {
 
 private extension View {
     @ViewBuilder
-    func hardSystemEdge() -> some View {
+    func hardSystemEdge(isScrolled: Bool) -> some View {
 #if compiler(>=6.2)
-        if #available(iOS 26, watchOS 26, *) {
+        if #available(iOS 27, watchOS 27, *) {
+            scrollEdgeEffectStyle(isScrolled ? .hard : .automatic, for: .top)
+        } else if #available(iOS 26, watchOS 26, *) {
             scrollEdgeEffectStyle(.hard, for: .top)
         } else {
             self

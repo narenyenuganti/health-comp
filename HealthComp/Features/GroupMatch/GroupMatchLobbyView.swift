@@ -323,8 +323,9 @@ struct GroupMatchLineupPanels: View {
             ForEach(seats) { seat in
                 if seat.id != seats.first?.id { GroupMatchPanelDivider() }
                 let label = status(of: seat)
+                let name = seat.id == match.viewerSeatID ? "You" : seat.name
                 GroupMatchSeatRow(
-                    name: seat.id == match.viewerSeatID ? "You" : seat.name,
+                    name: name,
                     photo: seat.profileID,
                     kind: kind(of: seat)
                 ) {
@@ -334,6 +335,7 @@ struct GroupMatchLineupPanels: View {
                 }
                 .modifier(CompetitionProfileTap(route: match.profileRoute(seat)))
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(name), \(label)")
                 .modifier(CompetitionProfileAction(route: match.profileRoute(seat), name: seat.name))
                 .accessibilityIdentifier("\(identifier).\(seat.number)")
             }
