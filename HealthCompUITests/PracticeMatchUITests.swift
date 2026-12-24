@@ -462,7 +462,7 @@ class PracticeLabUITestCase: XCTestCase {
     func launchLab(
         setup: String = "",
         arguments: [String] = [],
-        environment: [String: String] = [:]
+        environment: [String: String] = ["TZ": "America/Los_Angeles"]
     ) {
         if app.state != .notRunning { app.terminate() }
         app = XCUIApplication()
