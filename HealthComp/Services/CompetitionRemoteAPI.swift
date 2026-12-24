@@ -331,6 +331,8 @@ enum CompetitionRemoteTransportFailure: Error, Equatable, Sendable {
 }
 
 struct CompetitionRemoteTransport: Sendable {
+    var readDeadline: Duration = .seconds(15)
+    var readRetryDelay: Duration = .seconds(1)
     var send: @Sendable (
         _ request: CompetitionRemoteTransportRequest
     ) async throws -> CompetitionRemoteTransportResponse

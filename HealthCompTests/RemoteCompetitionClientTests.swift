@@ -436,7 +436,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 }
             ),
             environment: try environment(),
-            widgetSnapshots: spy.client
+            widgetSnapshots: spy.client,
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -455,7 +456,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
         let client = CompetitionClient.remote(
             remoteAPI: remoteAPI(listCompetitions: { throw CompetitionRemoteFailure.operationFailed }),
             environment: try environment(),
-            widgetSnapshots: spy.client
+            widgetSnapshots: spy.client,
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -486,7 +488,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
         let client = CompetitionClient.remote(
             remoteAPI: remoteAPI(listCompetitions: { throw CompetitionRemoteFailure.operationFailed }),
             environment: try environment(),
-            liveActivities: CompetitionLiveActivities(client: probe.client)
+            liveActivities: CompetitionLiveActivities(client: probe.client),
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -514,7 +517,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
         let client = CompetitionClient.remote(
             remoteAPI: remoteAPI(listCompetitions: { throw CompetitionRemoteFailure.operationFailed }),
             environment: try environment(),
-            liveActivities: CompetitionLiveActivities(client: probe.client)
+            liveActivities: CompetitionLiveActivities(client: probe.client),
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -966,7 +970,7 @@ final class RemoteCompetitionClientTests: XCTestCase {
             guard calls.next() == 1 else { throw CompetitionRemoteFailure.retryableTransport }
             return [elsewhere, yours, theirs]
         }
-        let client = CompetitionClient.remote(remoteAPI: api, environment: try environment())
+        let client = CompetitionClient.remote(remoteAPI: api, environment: try environment(), refreshTiming: .immediate)
         try await client.mountAuthenticatedProfile(profile, match.paths)
         var iterator = client.start().makeAsyncIterator()
         let firstNext = await awaitNext(&iterator)
@@ -1852,7 +1856,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 HealthKitObserverDeliveryReceiptClient { receipt in
                     try await receiptProbe.commitFailingFirst(receipt)
                 }
-            }
+            },
+            refreshTiming: .immediate
         )
         try await client.mountAuthenticatedProfile(
             fixture.profile,
@@ -1956,7 +1961,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 HealthKitObserverDeliveryReceiptClient { receipt in
                     try await receiptProbe.commitFailingFirst(receipt)
                 }
-            }
+            },
+            refreshTiming: .immediate
         )
         try await client.mountAuthenticatedProfile(
             fixture.profile,
@@ -3731,7 +3737,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             remoteAPI: remoteAPI(listCompetitions: {
                 await probe.listCompetitions()
             }),
-            environment: try environment()
+            environment: try environment(),
+            refreshTiming: .immediate
         )
         try await client.mountAuthenticatedProfile(profile, paths)
 
@@ -3807,7 +3814,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 listCompetitions: { [descriptor] },
                 fetchChanges: { _, _ in page }
             ),
-            environment: try environment()
+            environment: try environment(),
+            refreshTiming: .immediate
         )
 
         try await online.mountAuthenticatedProfile(profile, paths)
@@ -3825,7 +3833,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             remoteAPI: remoteAPI(listCompetitions: {
                 throw CompetitionRemoteFailure.operationFailed
             }),
-            environment: try environment()
+            environment: try environment(),
+            refreshTiming: .immediate
         )
         try await offline.mountAuthenticatedProfile(profile, paths)
         var offlineIterator = offline.start().makeAsyncIterator()
@@ -4152,7 +4161,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             notificationClient: notifications.client,
             notificationPreferencesFactory: { _ in
                 .constant(mutedOpponentIdentities: [])
-            }
+            },
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -4231,6 +4241,131 @@ final class RemoteCompetitionClientTests: XCTestCase {
         XCTAssertLessThanOrEqual(lists, 3)
     }
 
+    func testOnlyAMatchChangeFromElsewhereStartsAnotherPassAfterAnUpload() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let creatorID = UUID(uuidString: "82000000-0000-4000-8000-000000000002")!
+        let createdAt = Date(timeIntervalSince1970: 1_786_540_000)
+        let descriptor = try scheduledDescriptor(
+            competitionID: UUID(uuidString: "82000000-0000-4000-8000-000000000001")!,
+            creatorID: creatorID,
+            inviteeID: profile.id,
+            createdAt: createdAt
+        )
+        let page = try scheduledHistoryPage(
+            descriptor: descriptor,
+            creatorID: creatorID,
+            inviteeID: profile.id,
+            createdAt: createdAt
+        )
+        let lists = ChallengeFetchCounter()
+        let uploads = ChallengeFetchCounter()
+        var api = remoteAPI(
+            listCompetitions: {
+                _ = lists.next()
+                return [descriptor]
+            },
+            fetchChanges: { _, _ in page }
+        )
+        api.appendScoreRevision = { request in
+            let sequence = Int64(8 + uploads.next())
+            return try CompetitionScoreRevisionResponse(
+                disposition: .appended,
+                rejectionCode: nil,
+                acceptedCentiPoints: nil,
+                wireContentSHA256: request.wireContentSHA256,
+                acceptedServerSequence: sequence,
+                competitionCursor: sequence
+            )
+        }
+        let (wakeUps, continuation) = AsyncStream<CompetitionRealtimeWakeUp>.makeStream()
+        let client = CompetitionClient.remote(
+            remoteAPI: api,
+            environment: try environment(),
+            realtimeClient: CompetitionRealtimeClient(wakeUps: { _ in wakeUps }, stop: {})
+        )
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+        let sequences = (0..<uploads.count).map { UInt64(9 + $0) }
+        XCTAssertFalse(sequences.isEmpty)
+        XCTAssertEqual(lists.count, 1)
+
+        for sequence in sequences {
+            continuation.yield(
+                CompetitionRealtimeWakeUp(reason: .broadcast, serverCursorHint: sequence)
+            )
+        }
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(lists.count, 1, "The phone's own uploads must not start another pass")
+
+        continuation.yield(CompetitionRealtimeWakeUp(reason: .broadcast, serverCursorHint: 9))
+        _ = await awaitNext(&iterator)
+        XCTAssertEqual(lists.count, 2, "One upload explains one wake-up only")
+        await client.stop()
+    }
+
+    func testReturningToTheAppSkipsAPassThatJustSucceeded() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let lists = ChallengeFetchCounter()
+        let environment = try environment()
+        let client = CompetitionClient.remote(
+            remoteAPI: remoteAPI(listCompetitions: {
+                if lists.next() == 3 { throw CompetitionRemoteFailure.serverContractMismatch }
+                return []
+            }),
+            environment: environment
+        )
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        let first = await awaitNext(&iterator)
+        XCTAssertEqual(lists.count, 1)
+
+        let recent = await client.reconcileAll(.foreground)
+        XCTAssertEqual(recent, first)
+        XCTAssertEqual(lists.count, 1)
+
+        let startedAt = await environment.context().instant.wallDate
+        try await environment.advanceFixture(to: startedAt.addingTimeInterval(31))
+        _ = await client.reconcileAll(.foreground)
+        XCTAssertEqual(lists.count, 2)
+
+        _ = await client.reconcileAll(.pullToRefresh)
+        XCTAssertEqual(lists.count, 3)
+        _ = await client.reconcileAll(.foreground)
+        XCTAssertEqual(lists.count, 4, "A failed pass must not hide the next one")
+        await client.stop()
+    }
+
+    func testReadingFriendsDoesNotWaitForAPassInFlight() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let probe = ReconcileBurstProbe()
+        var api = remoteAPI(listCompetitions: {
+            await probe.list()
+            return []
+        })
+        let friends = FriendsList(incoming: [])
+        api.listFriends = { friends }
+        let client = CompetitionClient.remote(remoteAPI: api, environment: try environment())
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+
+        let refresh = Task { await client.reconcileAll(.pullToRefresh) }
+        while await probe.listCount < 2 { await Task.yield() }
+        let read = expectation(description: "friends arrive while the pass is held")
+        let reader = Task {
+            let loaded = try await client.listFriends()
+            read.fulfill()
+            return loaded
+        }
+        await fulfillment(of: [read], timeout: 2)
+        await probe.release()
+        let loaded = try await reader.value
+        XCTAssertEqual(loaded, friends)
+        _ = await refresh.value
+        await client.stop()
+    }
+
     func testStopCancelsAndJoinsTheGroupPassInFlight() async throws {
         let (profile, paths) = try widgetTestProfile()
         let hold = GroupListHold()
@@ -4293,7 +4428,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             ),
             environment: try environment(),
             notificationClient: RemoteCompetitionNotificationProbe().client,
-            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) }
+            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) },
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -4346,7 +4482,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             ),
             environment: try environment(),
             notificationClient: RemoteCompetitionNotificationProbe().client,
-            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) }
+            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) },
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -4399,7 +4536,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             ),
             environment: try environment(),
             notificationClient: RemoteCompetitionNotificationProbe().client,
-            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) }
+            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) },
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -4479,7 +4617,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 stop: { wakeContinuation.finish() }
             ),
             notificationClient: RemoteCompetitionNotificationProbe().client,
-            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) }
+            notificationPreferencesFactory: { _ in .constant(mutedOpponentIdentities: []) },
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -4558,7 +4697,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
             notificationClient: RemoteCompetitionNotificationProbe().client,
             notificationPreferencesFactory: { _ in
                 .constant(mutedOpponentIdentities: [])
-            }
+            },
+            refreshTiming: .immediate
         )
 
         try await client.mountAuthenticatedProfile(profile, paths)
@@ -5180,6 +5320,13 @@ final class RemoteCompetitionClientTests: XCTestCase {
         waiter.cancel()
         await waiter.value
     }
+}
+
+private extension CompetitionRefreshTiming {
+    static let immediate = CompetitionRefreshTiming(
+        retryDelay: .zero,
+        foregroundInterval: 0
+    )
 }
 
 private actor RemoteCompetitionInstallationProbe {

@@ -60,6 +60,7 @@ extension CompetitionClient {
         widgetSnapshots: CompetitionWidgetSnapshotClient = .noop,
         liveActivities: CompetitionLiveActivities? = nil,
         switchedOffNotificationChoices: @escaping @Sendable () -> Set<CompetitionNotificationChoice> = { [] },
+        refreshTiming: CompetitionRefreshTiming = CompetitionRefreshTiming(),
         lifecycleInvalidationObserver: @escaping @Sendable () -> Void = {}
     ) -> Self {
         let router = RemoteCompetitionPublicationRouter()
@@ -78,7 +79,8 @@ extension CompetitionClient {
             observerDeliveryReceiptFactory: observerDeliveryReceiptFactory,
             router: router,
             widgetSnapshots: widgetSnapshots,
-            liveActivities: liveActivities
+            liveActivities: liveActivities,
+            refreshTiming: refreshTiming
         )
         var client = Self(
             start: {
@@ -158,7 +160,9 @@ extension CompetitionClient {
                 await coordinator.respond(id) { try await $0.cancelCompetition($1) }
             },
             block: { id in
-                await coordinator.respond(id) { try await $0.blockChallenger($1) }
+                await coordinator.respond(id, changesFriends: true) {
+                    try await $0.blockChallenger($1)
+                }
             },
             loadBlockedProfiles: {
                 try await coordinator.remote { try await $0.listBlockedProfiles() }
@@ -167,13 +171,13 @@ extension CompetitionClient {
                 try await coordinator.remote { try await $0.unblockProfile(profileID) }
             },
             getFriendSettings: {
-                try await coordinator.remote { try await $0.getFriendSettings() }
+                try await coordinator.read { try await $0.getFriendSettings() }
             },
             setUsername: { username in
                 try await coordinator.remote { try await $0.setUsername(username) }
             },
             usernameAvailable: { username in
-                try await coordinator.remote { try await $0.usernameAvailable(username) }
+                try await coordinator.read { try await $0.usernameAvailable(username) }
             },
             updateFriendSettings: { showInSearch, challengePolicy in
                 try await coordinator.remote {
@@ -181,19 +185,19 @@ extension CompetitionClient {
                 }
             },
             getCareerSummary: { profileID in
-                try await coordinator.remote { try await $0.getCareerSummary(profileID) }
+                try await coordinator.read { try await $0.getCareerSummary(profileID) }
             },
             getCareerSharing: {
-                try await coordinator.remote { try await $0.getCareerSharing() }
+                try await coordinator.read { try await $0.getCareerSharing() }
             },
             setCareerSharing: { enabled in
                 try await coordinator.remote { try await $0.setCareerSharing(enabled) }
             },
             listFriends: {
-                try await coordinator.remote { try await $0.listFriends() }
+                try await coordinator.read { try await $0.listFriends() }
             },
             searchPeople: { query in
-                try await coordinator.remote { try await $0.searchPeople(query) }
+                try await coordinator.read { try await $0.searchPeople(query) }
             },
             sendFriendRequest: { profileID in
                 try await coordinator.remote { try await $0.sendFriendRequest(profileID) }
@@ -216,13 +220,13 @@ extension CompetitionClient {
                 try await coordinator.previewInvite(request)
             },
             loadChallengeLinkCode: {
-                try await coordinator.remote { try await $0.loadChallengeLinkCode() }
+                try await coordinator.read { try await $0.loadChallengeLinkCode() }
             },
             resetChallengeLinkCode: {
                 try await coordinator.remote { try await $0.resetChallengeLinkCode() }
             },
             resolveChallengeLink: { code in
-                try await coordinator.remote { try await $0.resolveChallengeLink(code) }
+                try await coordinator.read { try await $0.resolveChallengeLink(code) }
             },
             nudge: { id in
                 try await coordinator.remote {
@@ -253,6 +257,11 @@ extension CompetitionClient {
         }
         return client
     }
+}
+
+struct CompetitionRefreshTiming: Sendable {
+    var retryDelay: Duration = .seconds(1)
+    var foregroundInterval: TimeInterval = 30
 }
 
 private struct RemoteCompetitionMountLease: Equatable, Sendable {
@@ -444,7 +453,7 @@ actor RemoteInviteRequestStore {
 }
 
 private actor RemoteCompetitionClientCoordinator {
-    static let refreshRetryDelay: Duration = .seconds(1)
+    private static let uploadEchoWindow: Duration = .seconds(30)
 
     private struct OperationWaiter {
         let id: UUID
@@ -496,6 +505,7 @@ private actor RemoteCompetitionClientCoordinator {
     private let router: RemoteCompetitionPublicationRouter
     private let widgetSnapshots: CompetitionWidgetSnapshotClient
     private let liveActivities: CompetitionLiveActivities?
+    private let refreshTiming: CompetitionRefreshTiming
 
     private var profile: AuthenticatedProfile?
     private var runtime: RemoteCompetitionRuntime?
@@ -506,6 +516,10 @@ private actor RemoteCompetitionClientCoordinator {
     private var realtimeTask: Task<Void, Never>?
     private var reconcileDrainTask: Task<Void, Never>?
     private var reconcileRequested = false
+    private var queuedMatchHints: [UInt64] = []
+    private var ownUploads: [(sequence: UInt64, acceptedAt: ContinuousClock.Instant)] = []
+    private var friendsRevision: UInt64 = 0
+    private var lastCleanRefreshAt: Date?
     private var pendingExplicitReconciliations = 0
     private var boundaryTask: Task<Void, Never>?
     private var lastPublishInputs: (
@@ -571,8 +585,10 @@ private actor RemoteCompetitionClientCoordinator {
         ) -> HealthKitObserverDeliveryReceiptClient,
         router: RemoteCompetitionPublicationRouter,
         widgetSnapshots: CompetitionWidgetSnapshotClient,
-        liveActivities: CompetitionLiveActivities?
+        liveActivities: CompetitionLiveActivities?,
+        refreshTiming: CompetitionRefreshTiming
     ) {
+        self.refreshTiming = refreshTiming
         self.widgetSnapshots = widgetSnapshots
         self.liveActivities = liveActivities
         self.remoteAPI = remoteAPI
@@ -620,6 +636,7 @@ private actor RemoteCompetitionClientCoordinator {
                 self.profile = profile
                 self.hub = replacement
                 self.publicationRevision = 0
+                self.friendsRevision = 0
                 self.latestPublication = nil
                 self.latestChallenges = .empty
                 self.latestReactions = []
@@ -649,6 +666,13 @@ private actor RemoteCompetitionClientCoordinator {
                             service: appAttestServiceFactory()
                         )
                     try Self.validateMountLease(lease, lifecycle: lifecycle)
+                }
+                let appendScoreRevision = mountedRemoteAPI.appendScoreRevision
+                let generation = runtimeGeneration
+                mountedRemoteAPI.appendScoreRevision = { [weak self] request in
+                    let response = try await appendScoreRevision(request)
+                    await self?.recordOwnUpload(response, generation: generation)
+                    return response
                 }
                 let runtime = RemoteCompetitionRuntime(
                     profileID: profile.id,
@@ -899,6 +923,11 @@ private actor RemoteCompetitionClientCoordinator {
             guard terminalTeardown == nil else {
                 return terminalBlockedPublication()
             }
+            if trigger == .foreground, let latestPublication,
+               await hasRefreshedRecently() {
+                return latestPublication
+            }
+            if trigger == .pullToRefresh { friendsRevision &+= 1 }
 #if HEALTHCOMP_STAGING
             if trigger == .pullToRefresh {
                 return await StagingScoringOperatorControls.shared.observeActivity {
@@ -910,12 +939,21 @@ private actor RemoteCompetitionClientCoordinator {
         }
     }
 
+    private func hasRefreshedRecently() async -> Bool {
+        guard let lastCleanRefreshAt, pendingObserverDeliveries.isEmpty else {
+            return false
+        }
+        let now = await environment.context().instant.wallDate
+        return (0..<refreshTiming.foregroundInterval)
+            .contains(now.timeIntervalSince(lastCleanRefreshAt))
+    }
+
     private func synchronizeWithRetry(
         _ runtime: RemoteCompetitionRuntime
     ) async -> RemoteCompetitionRuntimeOutcome {
         var outcome = await runtime.synchronizeAll()
         if outcome.hasRetryableFailure,
-           (try? await Task.sleep(for: Self.refreshRetryDelay)) != nil {
+           (try? await Task.sleep(for: refreshTiming.retryDelay)) != nil {
             outcome = await runtime.synchronizeAll()
         }
         return outcome
@@ -934,28 +972,33 @@ private actor RemoteCompetitionClientCoordinator {
             await completePendingObserverDeliveries(using: publication)
             return publication
         }
+        let startedAt = await environment.context().instant.wallDate
+        lastCleanRefreshAt = nil
+        async let fetchedChallenges = try? remoteAPI.listChallenges()
+        async let fetchedReactions = try? remoteAPI.listReactions()
+        async let fetchedMetrics = try? remoteAPI.listCompetitionMetrics()
+        async let fetchedSleep = try? remoteAPI.listSleepScoring()
         await installationCoordinator?.reconcile()
         if latestGroupMatches.isEmpty {
             latestGroupMatches = await runtime.cachedGroupMatches()
         }
         startGroupSync(runtime)
         var outcome = await synchronizeWithRetry(runtime)
-        if outcome.hasSyncFailure, reconcileRequested, !Task.isCancelled {
-            reconcileRequested = false
+        if outcome.hasSyncFailure, !Task.isCancelled, takeQueuedRefresh() {
             outcome = await synchronizeWithRetry(runtime)
         }
         await refreshPractice(.reconciliationProbe)
-        if let challenges = try? await remoteAPI.listChallenges() {
+        if let challenges = await fetchedChallenges {
             latestChallenges = challenges
         }
-        if let reactions = try? await remoteAPI.listReactions() {
+        if let reactions = await fetchedReactions {
             latestReactions = reactions
         }
         for failure in outcome.failures {
             failure.failure.recordRefreshDiagnostic()
         }
         let suppressesTransientIssues =
-            (pendingExplicitReconciliations > 0 || reconcileRequested)
+            (pendingExplicitReconciliations > 0 || hasQueuedRefresh())
             && latestPublication != nil
         if let issue = outcome.discoveryFailure?.competitionClientIssue {
             if !suppressesTransientIssues
@@ -966,10 +1009,10 @@ private actor RemoteCompetitionClientCoordinator {
         }
         let reconciled = outcome.reconciled(previous: lastMaterializations)
         lastMaterializations = reconciled.lastGood
-        if let metrics = try? await remoteAPI.listCompetitionMetrics() {
+        if let metrics = await fetchedMetrics {
             latestMetrics = metrics
         }
-        if let sleep = try? await remoteAPI.listSleepScoring() {
+        if let sleep = await fetchedSleep {
             latestSleep = sleep
             await syncOwnSleep(materializations: reconciled.materializations, profile: profile)
         }
@@ -1006,6 +1049,9 @@ private actor RemoteCompetitionClientCoordinator {
                 CompetitionID($0.descriptor.competitionID)
             }).subtracting(failedIDs).subtracting(activityFailedIDs)
         )
+        if outcome.discoveryFailure == nil, failedIDs.isEmpty, activityFailedIDs.isEmpty {
+            lastCleanRefreshAt = startedAt
+        }
         await completePendingObserverDeliveries(using: publication)
         return publication
     }
@@ -1056,6 +1102,7 @@ private actor RemoteCompetitionClientCoordinator {
             guard runtime != nil, let profile else { throw CompetitionRemoteFailure.unauthenticated }
             if case let .block(id) = command {
                 try await remoteAPI.blockChallenger(id.rawValue)
+                friendsRevision &+= 1
                 return
             }
             if case .rematch = command { throw CompetitionRemoteFailure.operationFailed }
@@ -1288,6 +1335,7 @@ private actor RemoteCompetitionClientCoordinator {
     func respond(
         _ id: CompetitionID,
         inviteUnavailableIsDone: Bool = false,
+        changesFriends: Bool = false,
         _ command: @escaping @Sendable (CompetitionRemoteAPI, UUID) async throws -> Void
     ) async -> CompetitionPublication {
         guard let publication = await withCancellableOperationGateIfActive({
@@ -1301,6 +1349,7 @@ private actor RemoteCompetitionClientCoordinator {
             } catch {
                 return rejection(id)
             }
+            if changesFriends { friendsRevision &+= 1 }
             guard hasStarted else { return unpublishedPublication(issues: []) }
             return await performReconciliation()
         }) else {
@@ -1325,6 +1374,22 @@ private actor RemoteCompetitionClientCoordinator {
             guard runtime != nil else { throw CompetitionRemoteFailure.unauthenticated }
             return try await operation(remoteAPI)
         }
+    }
+
+    func read<Value: Sendable>(
+        _ operation: @escaping @Sendable (CompetitionRemoteAPI) async throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        guard terminalTeardown == nil else {
+            throw EnvironmentSignalOwnershipError.activeOwnerNotRetired
+        }
+        guard runtime != nil else { throw CompetitionRemoteFailure.unauthenticated }
+        let generation = runtimeGeneration
+        let value = try await operation(remoteAPI)
+        guard generation == runtimeGeneration, terminalTeardown == nil else {
+            throw CancellationError()
+        }
+        return value
     }
 
     private func photoAccount() throws -> (id: UUID, cache: ProfilePhotoCache) {
@@ -1630,36 +1695,24 @@ private actor RemoteCompetitionClientCoordinator {
     }
 
     func resolveInviteRecipient(_ profileID: UUID) async throws -> AuthenticatedProfile {
-        try await withCancellableOperationGate {
-            guard terminalTeardown == nil else {
-                throw EnvironmentSignalOwnershipError.activeOwnerNotRetired
-            }
-            guard runtime != nil else { throw CompetitionRemoteFailure.unauthenticated }
-            return try await remoteAPI.resolveInviteRecipient(profileID)
-        }
+        try await read { try await $0.resolveInviteRecipient(profileID) }
     }
 
     func previewInvite(_ request: CompetitionInviteClaimRequest) async throws -> CompetitionInvitePreview {
-        try await withCancellableOperationGate {
-            guard terminalTeardown == nil else {
-                throw EnvironmentSignalOwnershipError.activeOwnerNotRetired
-            }
-            guard runtime != nil else { throw CompetitionRemoteFailure.unauthenticated }
-            var preview = try await remoteAPI.previewInvite(request)
-            if let found = latestMetrics.first(where: { $0.competitionID == preview.competitionID }) {
+        var preview = try await read { try await $0.previewInvite(request) }
+        if let found = latestMetrics.first(where: { $0.competitionID == preview.competitionID }) {
+            preview.metrics = found.metrics
+        } else if let fetched = try? await read({ try await $0.listCompetitionMetrics() }) {
+            latestMetrics = fetched
+            if let found = fetched.first(where: { $0.competitionID == preview.competitionID }) {
                 preview.metrics = found.metrics
-            } else if let fetched = try? await remoteAPI.listCompetitionMetrics() {
-                latestMetrics = fetched
-                if let found = fetched.first(where: { $0.competitionID == preview.competitionID }) {
-                    preview.metrics = found.metrics
-                } else if latestSleep.contains(where: { $0.competitionID == preview.competitionID }) {
-                    preview.metrics = .all
-                }
             } else if latestSleep.contains(where: { $0.competitionID == preview.competitionID }) {
                 preview.metrics = .all
             }
-            return preview
+        } else if latestSleep.contains(where: { $0.competitionID == preview.competitionID }) {
+            preview.metrics = .all
         }
+        return preview
     }
 
     func createInvite(
@@ -2077,6 +2130,9 @@ private actor RemoteCompetitionClientCoordinator {
         realtimeTask = nil
         reconcileDrainTask = nil
         reconcileRequested = false
+        queuedMatchHints = []
+        ownUploads = []
+        lastCleanRefreshAt = nil
         groupSyncTask = nil
         groupSync = nil
         boundaryTask?.cancel()
@@ -2198,6 +2254,10 @@ private actor RemoteCompetitionClientCoordinator {
 
     private func requestReconciliation(generation: UInt64) {
         reconcileRequested = true
+        startReconcileDrain(generation: generation)
+    }
+
+    private func startReconcileDrain(generation: UInt64) {
         guard reconcileDrainTask == nil else { return }
         reconcileDrainTask = Task { [weak self] in
             await self?.drainReconciliation(generation: generation)
@@ -2205,20 +2265,46 @@ private actor RemoteCompetitionClientCoordinator {
     }
 
     private func drainReconciliation(generation: UInt64) async {
-        while generation == runtimeGeneration, reconcileRequested, !Task.isCancelled {
+        while generation == runtimeGeneration, hasQueuedRefresh(), !Task.isCancelled {
             await withOperationGate {
                 guard generation == runtimeGeneration else { return }
-                guard reconcileRequested,
+                guard takeQueuedRefresh(),
                       terminalTeardown == nil,
-                      !Task.isCancelled else {
-                    reconcileRequested = false
-                    return
-                }
-                reconcileRequested = false
+                      !Task.isCancelled else { return }
                 _ = await performReconciliation()
             }
         }
         if generation == runtimeGeneration { reconcileDrainTask = nil }
+    }
+
+    private func recordOwnUpload(
+        _ response: CompetitionScoreRevisionResponse,
+        generation: UInt64
+    ) {
+        guard generation == runtimeGeneration,
+              response.disposition == .appended,
+              let sequence = response.acceptedServerSequence
+        else { return }
+        ownUploads.append((UInt64(sequence), .now))
+    }
+
+    private func hasQueuedRefresh() -> Bool {
+        ownUploads.removeAll { $0.acceptedAt.duration(to: .now) > Self.uploadEchoWindow }
+        queuedMatchHints.removeAll { hint in
+            guard let index = ownUploads.firstIndex(where: { $0.sequence == hint }) else {
+                return false
+            }
+            ownUploads.remove(at: index)
+            return true
+        }
+        return reconcileRequested || !queuedMatchHints.isEmpty
+    }
+
+    private func takeQueuedRefresh() -> Bool {
+        guard hasQueuedRefresh() else { return false }
+        reconcileRequested = false
+        queuedMatchHints = []
+        return true
     }
 
     private func completePendingObserverDeliveries(
@@ -2294,8 +2380,13 @@ private actor RemoteCompetitionClientCoordinator {
               !Task.isCancelled else {
             return
         }
-        _ = wakeUp
-        requestReconciliation(generation: generation)
+        guard let hint = wakeUp.serverCursorHint, hint > 0 else {
+            friendsRevision &+= 1
+            requestReconciliation(generation: generation)
+            return
+        }
+        queuedMatchHints.append(hint)
+        startReconcileDrain(generation: generation)
     }
 
     private func withOperationGate<Value>(
@@ -2572,7 +2663,8 @@ private actor RemoteCompetitionClientCoordinator {
                 dashboard: dashboard,
                 evaluatedAt: evaluatedAt,
                 timeZoneIdentifier: timeZoneIdentifier,
-                source: .remoteParticipants
+                source: .remoteParticipants,
+                friendsRevision: friendsRevision
             )
         }
         publicationRevision += 1
@@ -2581,7 +2673,8 @@ private actor RemoteCompetitionClientCoordinator {
             dashboard: dashboard,
             evaluatedAt: evaluatedAt,
             timeZoneIdentifier: timeZoneIdentifier,
-            source: .remoteParticipants
+            source: .remoteParticipants,
+            friendsRevision: friendsRevision
         )
         latestPublication = publication
         hub?.publish(publication)

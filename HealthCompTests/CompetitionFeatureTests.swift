@@ -1650,7 +1650,8 @@ extension CompetitionFeatureTests {
                 hiddenTerminalCompetitionCount: 0
             ),
             evaluatedAt: now,
-            source: .remoteParticipants
+            source: .remoteParticipants,
+            friendsRevision: 1
         )
         let requester = FriendPerson(id: UUID(), displayName: "Sam", username: "sam", relationship: .incoming)
         let badges = LockIsolated<[Int]>([])

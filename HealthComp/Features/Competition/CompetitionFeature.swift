@@ -399,6 +399,8 @@ struct CompetitionFeature {
                 else {
                     return .none
                 }
+                let friendsChanged = publication.friendsRevision
+                    != state.publication?.friendsRevision
                 state.publication = publication
                 pruneInviteLinks(state: &state)
                 let acknowledgedIDs = state
@@ -414,7 +416,9 @@ struct CompetitionFeature {
                 }
                 let badge = syncAppIconBadge(state: state)
                 let friendsInUse = state.friends.list != nil || state.friends.loadFailed
-                guard publication.source == .remoteParticipants, friendsInUse else { return badge }
+                guard publication.source == .remoteParticipants,
+                      friendsInUse, friendsChanged
+                else { return badge }
                 return .merge(badge, .send(.friends(.requested)))
 
             case let .inviteRecipientCodeChanged(code):

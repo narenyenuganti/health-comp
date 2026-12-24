@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import HealthComp
 
@@ -1667,6 +1668,25 @@ final class SupabaseCompetitionRemoteAPITests: XCTestCase {
         await assertCancelledHeldDiscovery(.response(200, Data("[]".utf8)))
     }
 
+    func testAReadThatGetsNoAnswerFailsAfterOneRetry() async {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        var transport = CompetitionRemoteTransport { _ in
+            attempts.withLock { $0 += 1 }
+            try await Task.sleep(for: .seconds(60))
+            throw CompetitionRemoteTransportFailure.network
+        }
+        transport.readDeadline = .milliseconds(20)
+        transport.readRetryDelay = .zero
+        let api = SupabaseCompetitionRemoteAPI.make(transport: transport)
+        do {
+            _ = try await api.listCompetitions()
+            XCTFail("A read without an answer must fail")
+        } catch {
+            XCTAssertEqual(error as? CompetitionRemoteFailure, .retryableTransport)
+        }
+        XCTAssertEqual(attempts.withLock { $0 }, 2)
+    }
+
     private func assertCancelledHeldDiscovery(_ result: CompetitionTransportStub) async {
         let entered = expectation(description: "discovery transport entered")
         let transport = HeldDiscoveryTransport(entered: entered, result: result)
@@ -1793,11 +1813,11 @@ final class SupabaseCompetitionRemoteAPITests: XCTestCase {
     private func makeAPI(
         _ harness: CompetitionTransportHarness
     ) -> CompetitionRemoteAPI {
-        SupabaseCompetitionRemoteAPI.make(
-            transport: CompetitionRemoteTransport { request in
-                try await harness.send(request)
-            }
-        )
+        var transport = CompetitionRemoteTransport { request in
+            try await harness.send(request)
+        }
+        transport.readRetryDelay = .zero
+        return SupabaseCompetitionRemoteAPI.make(transport: transport)
     }
 
     private func remoteFailure<Value>(

@@ -772,7 +772,11 @@ final class FriendsFeatureTests: XCTestCase {
         XCTAssertEqual(CompetitionFeature.State().photoOwners(claimSender: sender), [sender])
     }
 
-    private func publication(_ revision: UInt64, _ source: CompetitionPublicationSource) -> LocalCompetitionPublication {
+    private func publication(
+        _ revision: UInt64,
+        _ source: CompetitionPublicationSource,
+        friendsRevision: UInt64 = 0
+    ) -> LocalCompetitionPublication {
         LocalCompetitionPublication(
             publicationRevision: revision,
             dashboard: LocalCompetitionDashboard(
@@ -781,7 +785,8 @@ final class FriendsFeatureTests: XCTestCase {
                 issues: [],
                 hiddenTerminalCompetitionCount: 0
             ),
-            source: source
+            source: source,
+            friendsRevision: friendsRevision
         )
     }
 
@@ -802,6 +807,13 @@ final class FriendsFeatureTests: XCTestCase {
             $0.friends.people = [jordan.id: jordan]
         }
         XCTAssertEqual(store.state.friends.requestCount, 1)
+
+        let matchesOnly = publication(2, .remoteParticipants)
+        await store.send(.publication(matchesOnly)) { $0.publication = matchesOnly }
+        let friendsChanged = publication(3, .remoteParticipants, friendsRevision: 1)
+        await store.send(.publication(friendsChanged)) { $0.publication = friendsChanged }
+        await store.receive(.friends(.requested))
+        await store.receive(.friends(.loaded(list)))
     }
 
     func testAPublicationLeavesFriendsAloneUntilTheyAreUsed() async {

@@ -365,19 +365,22 @@ struct LocalCompetitionPublication: Equatable, Sendable {
     let evaluatedAt: Date
     let timeZoneIdentifier: String
     let source: CompetitionPublicationSource
+    let friendsRevision: UInt64
 
     init(
         publicationRevision: UInt64,
         dashboard: LocalCompetitionDashboard,
         evaluatedAt: Date = .distantPast,
         timeZoneIdentifier: String = "UTC",
-        source: CompetitionPublicationSource = .simulatedFixture
+        source: CompetitionPublicationSource = .simulatedFixture,
+        friendsRevision: UInt64 = 0
     ) {
         self.publicationRevision = publicationRevision
         self.dashboard = dashboard
         self.evaluatedAt = evaluatedAt
         self.timeZoneIdentifier = timeZoneIdentifier
         self.source = source
+        self.friendsRevision = friendsRevision
     }
 }
 
