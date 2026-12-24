@@ -831,9 +831,16 @@ actor RemoteCompetitionRuntime {
         )
     }
 
+    func savedOutcome() async -> RemoteCompetitionRuntimeOutcome {
+        await offlineOutcome(
+            cachedEntries: (try? await cacheStore?.load(profileID: profileID)) ?? [],
+            discoveryFailure: nil
+        )
+    }
+
     private func offlineOutcome(
         cachedEntries: [RemoteCompetitionCacheEntry],
-        discoveryFailure: RemoteCompetitionRuntimeFailure
+        discoveryFailure: RemoteCompetitionRuntimeFailure?
     ) async -> RemoteCompetitionRuntimeOutcome {
         var outcomes: [RemoteCompetitionRuntimeIDOutcome] = []
         for entry in cachedEntries {

@@ -909,6 +909,135 @@ final class AppFeatureTests: XCTestCase {
     }
 
     @MainActor
+    private func openHome(
+        savedProfile: AuthenticatedProfile,
+        calls: OrderedCallRecorder = OrderedCallRecorder(),
+        confirmProfile: @escaping @Sendable () async throws -> AuthenticatedProfile
+    ) async -> TestStoreOf<AppFeature> {
+        let storage = profileStorageFixture(for: savedProfile, recorder: calls)
+        var authentication = AuthenticationClient.test(
+            restoreSession: {
+                XCTFail("The saved profile must not wait for the session")
+                return nil
+            }
+        )
+        authentication.savedProfile = { savedProfile }
+        authentication.confirmProfile = confirmProfile
+        var competitionClient = CompetitionClient.testValue
+        competitionClient.mountAuthenticatedProfile = { _, _ in }
+        competitionClient.stop = { calls.record("runtime-stop") }
+        let store = TestStore(initialState: AppFeature.State()) {
+            AppFeature()
+        } withDependencies: {
+            $0.authenticationClient = authentication
+            $0.authenticatedProfileStorage = storage.client
+            $0.competitionClient = competitionClient
+        }
+
+        await store.send(.task) {
+            $0.authEpoch = 1
+            $0.isAuthenticationMonitoring = true
+        }
+        await store.receive(.savedProfileRestored(epoch: 1, savedProfile)) {
+            $0.profile = savedProfile
+            $0.needsProfileCheck = true
+        }
+        await store.receive(
+            .profileStorageResponse(
+                epoch: 1,
+                profile: savedProfile,
+                .success(storage.paths)
+            )
+        ) {
+            $0.phase = .authenticated
+            $0.profileStoragePaths = storage.paths
+            $0.account = AccountFeature.State(
+                mode: .authenticated,
+                displayName: savedProfile.displayName
+            )
+            $0.mainTab = MainTabFeature.State(
+                competition: CompetitionFeature.State(ownProfile: savedProfile)
+            )
+        }
+        return store
+    }
+
+    @MainActor
+    func testSavedProfileOpensHomeBeforeTheServerConfirmsIt() async {
+        let profile = profile
+        let (answers, answer) = AsyncStream<AuthenticatedProfile>.makeStream()
+        let store = await openHome(savedProfile: profile) {
+            for await confirmed in answers { return confirmed }
+            throw AuthenticationClientFailure.cancelled
+        }
+
+        answer.yield(profile)
+        await store.receive(.profileCheckResponse(epoch: 1, .success(profile))) {
+            $0.needsProfileCheck = false
+        }
+    }
+
+    @MainActor
+    func testSavedProfileFollowsANameChangedOnAnotherDevice() async {
+        let renamed = AuthenticatedProfile(id: profile.id, displayName: "Renamed")
+        let store = await openHome(savedProfile: profile) { renamed }
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.receive(.updateProfileResponse(epoch: 1, .success(renamed)))
+        XCTAssertEqual(store.state.profile, renamed)
+        XCTAssertEqual(store.state.mainTab?.competition.ownProfile, renamed)
+        XCTAssertFalse(store.state.needsProfileCheck)
+        await store.skipReceivedActions(strict: false)
+    }
+
+    @MainActor
+    func testSavedProfileIsRemovedWhenTheServerRefusesIt() async {
+        let other = AuthenticatedProfile(id: UUID(), displayName: "Someone else")
+        for answer: Result<AuthenticatedProfile, AuthenticationClientFailure> in [
+            .failure(.terminalSession),
+            .failure(.sessionExpired),
+            .failure(.displayNameRequired),
+            .success(other),
+        ] {
+            let calls = OrderedCallRecorder()
+            let store = await openHome(savedProfile: profile, calls: calls) {
+                try answer.get()
+            }
+            store.exhaustivity = .off(showSkippedAssertions: false)
+
+            await store.receive(\.teardownCompleted)
+            XCTAssertEqual(store.state.phase, .signedOut)
+            XCTAssertEqual(store.state.account.message, .sessionEnded)
+            XCTAssertNil(store.state.profile)
+            XCTAssertFalse(store.state.needsProfileCheck)
+            XCTAssertEqual(calls.calls, ["storage-mount", "runtime-stop", "storage-teardown"])
+        }
+    }
+
+    @MainActor
+    func testSavedProfileStaysOpenOfflineAndIsCheckedAgainOnReturn() async {
+        let profile = profile
+        let checks = OrderedCallRecorder()
+        let store = await openHome(savedProfile: profile) {
+            checks.record("check")
+            guard checks.calls.count > 1 else {
+                throw AuthenticationClientFailure.refreshRetryable
+            }
+            return profile
+        }
+        await store.receive(.profileCheckResponse(epoch: 1, .failure(.refreshRetryable)))
+        XCTAssertEqual(store.state.phase, .authenticated)
+        store.exhaustivity = .off(showSkippedAssertions: false)
+
+        await store.send(.mainTab(.scenePhaseChanged(.active)))
+        await store.receive(.profileCheckResponse(epoch: 1, .success(profile)))
+        XCTAssertFalse(store.state.needsProfileCheck)
+        await store.send(.mainTab(.scenePhaseChanged(.active)))
+        await store.finish()
+        XCTAssertEqual(checks.calls.count, 2)
+    }
+
+    @MainActor
     func testExpiredStoredSessionRefreshesBeforeProfileBootstrap() async {
         let expired = SupabaseAuthenticationSession(
             userID: session.userID,

@@ -452,6 +452,33 @@ actor RemoteInviteRequestStore {
     }
 }
 
+struct RemoteCompetitionLists: Codable, Equatable, Sendable {
+    let matchIDs: Set<UUID>
+    let challenges: CompetitionChallengeList
+    let reactions: [CompetitionReactionRecord]
+    let metrics: [CompetitionMetricsRecord]
+    let sleep: [CompetitionSleepMatch]
+
+    static func load(from fileURL: URL) -> Self? {
+        (try? Data(contentsOf: fileURL)).flatMap {
+            try? JSONDecoder().decode(Self.self, from: $0)
+        }
+    }
+
+    func save(to fileURL: URL) {
+        guard let data = try? JSONEncoder().encode(self),
+              (try? data.write(
+                  to: fileURL,
+                  options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+              )) != nil
+        else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var fileURL = fileURL
+        try? fileURL.setResourceValues(values)
+    }
+}
+
 private actor RemoteCompetitionClientCoordinator {
     private struct OperationWaiter {
         let id: UUID
@@ -516,6 +543,8 @@ private actor RemoteCompetitionClientCoordinator {
     private var reconcileRequested = false
     private var friendsRevision: UInt64 = 0
     private var lastCleanRefreshAt: Date?
+    private var listsURL: URL?
+    private var savedLists: RemoteCompetitionLists?
     private var pendingExplicitReconciliations = 0
     private var boundaryTask: Task<Void, Never>?
     private var lastPublishInputs: (
@@ -641,6 +670,9 @@ private actor RemoteCompetitionClientCoordinator {
                 self.ownSleepReadings = [:]
                 self.practiceSleepReadings = [:]
                 self.latestGroupMatches = []
+                self.listsURL = paths.serverCursorsDirectory
+                    .appendingPathComponent("match-lists.v1.json")
+                self.savedLists = nil
                 self.hasStarted = false
                 self.isStopped = false
                 let installationStore = CompetitionInstallationStateStore(
@@ -877,6 +909,7 @@ private actor RemoteCompetitionClientCoordinator {
                   !hasStarted,
                   !isStopped else { return nil }
             hasStarted = true
+            await publishSavedMatches()
             return runtimeGeneration
         }
         guard let generation else { return }
@@ -901,6 +934,56 @@ private actor RemoteCompetitionClientCoordinator {
             startRealtime()
             _ = await performReconciliation()
         }
+    }
+
+    private func publishSavedMatches() async {
+        guard let runtime, let profile,
+              let lists = listsURL.flatMap(RemoteCompetitionLists.load(from:))
+        else { return }
+        let saved = await runtime.savedOutcome().reconciled(previous: [:])
+        let groupMatches = await runtime.cachedGroupMatches()
+        guard lists.matchIDs == Self.matchIDs(saved.materializations, groupMatches) else { return }
+        savedLists = lists
+        lastMaterializations = saved.lastGood
+        latestChallenges = lists.challenges
+        latestReactions = lists.reactions
+        latestMetrics = lists.metrics
+        latestSleep = lists.sleep
+        latestGroupMatches = groupMatches
+        practiceJournals = await practiceRuntime?.loadAll().successfulJournals ?? []
+        let expired = PracticeMatch.expiredResults(
+            journals: practiceJournals,
+            now: await environment.context().instant.wallDate
+        )
+        practiceJournals.removeAll { expired.contains($0.projection.competition.id) }
+        await syncPracticeSleep()
+        _ = await publish(
+            materializations: saved.materializations,
+            profile: profile,
+            issues: [],
+            knownCompetitionIDs: nil,
+            isSaved: true
+        )
+    }
+
+    private static func matchIDs(
+        _ materializations: [RemoteCompetitionMaterialization],
+        _ groupMatches: [GroupMatchReadModel]
+    ) -> Set<UUID> {
+        Set(materializations.map(\.descriptor.competitionID) + groupMatches.map(\.id))
+    }
+
+    private func saveLists(_ materializations: [RemoteCompetitionMaterialization]) {
+        let lists = RemoteCompetitionLists(
+            matchIDs: Self.matchIDs(materializations, latestGroupMatches),
+            challenges: latestChallenges,
+            reactions: latestReactions,
+            metrics: latestMetrics,
+            sleep: latestSleep
+        )
+        guard let listsURL, lists != savedLists else { return }
+        lists.save(to: listsURL)
+        savedLists = lists
     }
 
     func reconcileAll(
@@ -1005,6 +1088,7 @@ private actor RemoteCompetitionClientCoordinator {
             latestSleep = sleep
             await syncOwnSleep(materializations: reconciled.materializations, profile: profile)
         }
+        if hasEveryList { saveLists(reconciled.materializations) }
         await syncPracticeSleep()
         let failedIDs = reconciled.failedIDs
         let reportedFailedIDs: [CompetitionID]
@@ -2466,7 +2550,8 @@ private actor RemoteCompetitionClientCoordinator {
         profile: AuthenticatedProfile,
         issues: [CompetitionClientIssue],
         knownCompetitionIDs: Set<CompetitionID>?,
-        freshCompetitionIDs: Set<CompetitionID> = []
+        freshCompetitionIDs: Set<CompetitionID> = [],
+        isSaved: Bool = false
     ) async -> CompetitionPublication {
         let context = await environment.context()
         var dashboard = RemoteCompetitionProjector.dashboard(
@@ -2558,6 +2643,7 @@ private actor RemoteCompetitionClientCoordinator {
         } else {
             mountedCompetitionIDs.formUnion(materializedIDs)
         }
+        guard !isSaved else { return publication }
         await notificationCoordinator.submit(
             RemoteCompetitionProjector.notificationSnapshot(
                 publication: publication,

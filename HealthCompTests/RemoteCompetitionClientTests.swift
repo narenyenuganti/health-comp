@@ -4273,6 +4273,168 @@ final class RemoteCompetitionClientTests: XCTestCase {
         await client.stop()
     }
 
+    private func savedHomeAPI(
+        for profile: AuthenticatedProfile,
+        answers: ServerAnswerGate,
+        failsMetrics: LockIsolated<Bool> = LockIsolated(false)
+    ) throws -> CompetitionRemoteAPI {
+        let creatorID = UUID(uuidString: "82000000-0000-4000-8000-000000000002")!
+        let createdAt = Date(timeIntervalSince1970: 1_786_540_000)
+        let descriptor = try scheduledDescriptor(
+            competitionID: UUID(uuidString: "82000000-0000-4000-8000-000000000001")!,
+            creatorID: creatorID,
+            inviteeID: profile.id,
+            createdAt: createdAt
+        )
+        let page = try scheduledHistoryPage(
+            descriptor: descriptor,
+            creatorID: creatorID,
+            inviteeID: profile.id,
+            createdAt: createdAt
+        )
+        let challenge = CompetitionChallengeList.Incoming(
+            competitionID: UUID(uuidString: "82000000-0000-4000-8000-0000000000c1")!,
+            sender: AuthenticatedProfile(
+                id: UUID(uuidString: "82000000-0000-4000-8000-0000000000c2")!,
+                displayName: "Naren"
+            ),
+            timeZoneIdentifier: "UTC",
+            createdAt: .distantPast,
+            expiresAt: .distantFuture
+        )
+        var api = remoteAPI(
+            listCompetitions: {
+                try await answers.wait()
+                return [descriptor]
+            },
+            fetchChanges: { _, _ in page }
+        )
+        api.listChallenges = {
+            try await answers.wait()
+            return CompetitionChallengeList(incoming: [challenge], closed: [])
+        }
+        api.listReactions = { [] }
+        api.listSleepScoring = { [] }
+        api.listCompetitionMetrics = {
+            try await answers.wait()
+            if failsMetrics.value { throw CompetitionRemoteFailure.serverContractMismatch }
+            return [CompetitionMetricsRecord(
+                competitionID: descriptor.competitionID,
+                metrics: [.move, .exercise]
+            )]
+        }
+        return api
+    }
+
+    func testRelaunchShowsSavedMatchesBeforeTheServerAnswers() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let answers = ServerAnswerGate()
+        let widgets = WidgetSnapshotSpy()
+        func client() throws -> CompetitionClient {
+            .remote(
+                remoteAPI: try savedHomeAPI(for: profile, answers: answers),
+                environment: try environment(),
+                widgetSnapshots: widgets.client,
+                refreshTiming: .immediate
+            )
+        }
+
+        let firstLaunch = try client()
+        try await firstLaunch.mountAuthenticatedProfile(profile, paths)
+        await answers.open()
+        var firstIterator = firstLaunch.start().makeAsyncIterator()
+        let refreshedValue = await awaitNext(&firstIterator)
+        let refreshed = try XCTUnwrap(refreshedValue)
+        XCTAssertEqual(refreshed.dashboard.competitions.count, 2)
+        await firstLaunch.stop()
+        let writes = widgets.writes.count
+        XCTAssertGreaterThan(writes, 0)
+
+        await answers.close()
+        let relaunch = try client()
+        try await relaunch.mountAuthenticatedProfile(profile, paths)
+        var iterator = relaunch.start().makeAsyncIterator()
+        let savedValue = await awaitNext(&iterator)
+        let saved = try XCTUnwrap(savedValue)
+        XCTAssertEqual(
+            saved.dashboard.competitions.map(\.id),
+            refreshed.dashboard.competitions.map(\.id)
+        )
+        XCTAssertEqual(
+            saved.dashboard.competitions.map(\.metrics),
+            refreshed.dashboard.competitions.map(\.metrics)
+        )
+        XCTAssertEqual(saved.dashboard.issues, [])
+        XCTAssertEqual(widgets.writes.count, writes, "Saved matches must only change the screen")
+
+        await answers.refuse()
+        let offlineValue = await awaitNext(&iterator)
+        let offline = try XCTUnwrap(offlineValue)
+        XCTAssertEqual(
+            offline.dashboard.competitions.map(\.id),
+            refreshed.dashboard.competitions.map(\.id)
+        )
+        XCTAssertFalse(offline.dashboard.issues.isEmpty)
+
+        await answers.open()
+        let online = await relaunch.reconcileAll(.pullToRefresh)
+        XCTAssertEqual(online.dashboard.issues, [])
+        XCTAssertGreaterThan(widgets.writes.count, writes)
+        await relaunch.stop()
+    }
+
+    func testLaunchWaitsForTheServerWithoutACompleteSavedHome() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let answers = ServerAnswerGate()
+        let failsMetrics = LockIsolated(true)
+        func opensBeforeTheServerAnswers() async throws -> Bool {
+            await answers.close()
+            let client = CompetitionClient.remote(
+                remoteAPI: try savedHomeAPI(
+                    for: profile, answers: answers, failsMetrics: failsMetrics
+                ),
+                environment: try environment(),
+                refreshTiming: .immediate
+            )
+            try await client.mountAuthenticatedProfile(profile, paths)
+            let hasOpened = LockIsolated(false)
+            let first = Task {
+                var iterator = client.start().makeAsyncIterator()
+                _ = await iterator.next()
+                hasOpened.setValue(true)
+            }
+            for _ in 0..<400 {
+                if await answers.waiting > 0 { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let waiting = await answers.waiting
+            XCTAssertGreaterThan(waiting, 0, "The refresh must reach the server")
+            try await Task.sleep(for: .milliseconds(30))
+            let opened = hasOpened.value
+            await answers.open()
+            await first.value
+            await client.stop()
+            return opened
+        }
+
+        for _ in 0..<2 {
+            let withoutMetrics = try await opensBeforeTheServerAnswers()
+            XCTAssertFalse(withoutMetrics, "A list that never loaded leaves the totals unknown")
+        }
+        failsMetrics.setValue(false)
+        _ = try await opensBeforeTheServerAnswers()
+        let complete = try await opensBeforeTheServerAnswers()
+        XCTAssertTrue(complete)
+
+        try FileManager.default.removeItem(
+            at: paths.serverCursorsDirectory.appendingPathComponent("competition-inventory.v1.json")
+        )
+        let withoutInventory = try await opensBeforeTheServerAnswers()
+        XCTAssertFalse(withoutInventory, "The saved lists belong to matches that did not load")
+        let again = try await opensBeforeTheServerAnswers()
+        XCTAssertTrue(again)
+    }
+
     func testReturningToTheAppSkipsAPassThatJustSucceeded() async throws {
         let (profile, paths) = try widgetTestProfile()
         let lists = ChallengeFetchCounter()
@@ -5918,6 +6080,31 @@ private actor RemoteBlockingCompetitionPushProbe {
 
     private func cancelRegisterStartWaiter(_ id: UUID) {
         registerStartWaiters.removeValue(forKey: id)?.resume()
+    }
+}
+
+private actor ServerAnswerGate {
+    private enum Mode { case open, closed, refusing }
+    private var mode = Mode.closed
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    var waiting: Int { waiters.count }
+
+    func wait() async throws {
+        while mode == .closed {
+            await withCheckedContinuation { waiters.append($0) }
+        }
+        if mode == .refusing { throw CompetitionRemoteFailure.retryableTransport }
+    }
+
+    func open() { change(to: .open) }
+    func close() { change(to: .closed) }
+    func refuse() { change(to: .refusing) }
+
+    private func change(to mode: Mode) {
+        self.mode = mode
+        let resumed = waiters
+        waiters = []
+        resumed.forEach { $0.resume() }
     }
 }
 

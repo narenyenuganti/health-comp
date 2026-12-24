@@ -251,8 +251,8 @@ struct CompetitionInvitePreview: Equatable, Sendable {
     var metrics: CompetitionMetrics = .threeRings
 }
 
-struct CompetitionChallengeList: Equatable, Sendable {
-    struct Incoming: Equatable, Sendable {
+struct CompetitionChallengeList: Codable, Equatable, Sendable {
+    struct Incoming: Codable, Equatable, Sendable {
         let competitionID: UUID
         let sender: AuthenticatedProfile
         let timeZoneIdentifier: String
@@ -260,8 +260,8 @@ struct CompetitionChallengeList: Equatable, Sendable {
         let expiresAt: Date
     }
 
-    struct Closed: Equatable, Sendable {
-        enum Kind: String, Equatable, Sendable { case declined, cancelled }
+    struct Closed: Codable, Equatable, Sendable {
+        enum Kind: String, Codable, Equatable, Sendable { case declined, cancelled }
 
         let competitionID: UUID
         let kind: Kind
@@ -275,7 +275,7 @@ struct CompetitionChallengeList: Equatable, Sendable {
     static let empty = Self(incoming: [], closed: [])
 }
 
-struct CompetitionReactionRecord: Equatable, Sendable {
+struct CompetitionReactionRecord: Codable, Equatable, Sendable {
     let competitionID: UUID
     let target: CompetitionReactionTarget
     let authorProfileID: UUID
@@ -283,18 +283,18 @@ struct CompetitionReactionRecord: Equatable, Sendable {
     let updatedAt: Date
 }
 
-struct CompetitionSleepNight: Equatable, Sendable {
+struct CompetitionSleepNight: Codable, Equatable, Sendable {
     let profileID: UUID
     let dayOrdinal: Int
     let basisPoints: Int
 }
 
-struct CompetitionSleepMatch: Equatable, Sendable {
+struct CompetitionSleepMatch: Codable, Equatable, Sendable {
     let competitionID: UUID
     let nights: [CompetitionSleepNight]
 }
 
-struct CompetitionMetricsRecord: Equatable, Sendable {
+struct CompetitionMetricsRecord: Codable, Equatable, Sendable {
     let competitionID: UUID
     let metrics: CompetitionMetrics
 }
