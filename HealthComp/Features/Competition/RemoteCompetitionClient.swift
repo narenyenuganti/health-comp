@@ -574,7 +574,7 @@ private actor RemoteCompetitionClientCoordinator {
     private var latestReactions: [CompetitionReactionRecord] = []
     private var latestSleep: [CompetitionSleepMatch] = []
     private var latestMetrics: [CompetitionMetricsRecord] = []
-    private var nightsSentBeforeFinalScores: [UUID: CompetitionSleepMatch] = [:]
+    private var nightsSentBeforeFinalScores: [UUID: [CompetitionSleepNight]] = [:]
     private var ownSleepReadings: [UUID: [Int: CompetitionSleepReading]] = [:]
     private var practiceSleepReadings: [UUID: [Int: CompetitionSleepReading]] = [:]
     private var latestGroupMatches: [GroupMatchReadModel] = []
@@ -696,7 +696,9 @@ private actor RemoteCompetitionClientCoordinator {
                 }
                 let submitAttestation = mountedRemoteAPI.submitAttestation
                 mountedRemoteAPI.submitAttestation = { [weak self] request in
-                    try await self?.sendNights(beforeFinalScoresOf: request.competitionID)
+                    if request.basis == .stable {
+                        try await self?.sendNights(beforeFinalScoresOf: request.competitionID)
+                    }
                     return try await submitAttestation(request)
                 }
                 let runtime = RemoteCompetitionRuntime(
@@ -1090,7 +1092,10 @@ private actor RemoteCompetitionClientCoordinator {
         lastMaterializations = reconciled.lastGood
         latestMetrics = metrics ?? latestMetrics
         if let sleep {
-            latestSleep = sleep.map { nightsSentBeforeFinalScores[$0.competitionID] ?? $0 }
+            latestSleep = sleep.map { match in
+                nightsSentBeforeFinalScores[match.competitionID]
+                    .map { match.replacingNights(of: profile.id, with: $0) } ?? match
+            }
             await syncOwnSleep(materializations: reconciled.materializations, profile: profile)
         }
         if hasEveryList { saveLists(reconciled.materializations) }
@@ -1657,7 +1662,11 @@ private actor RemoteCompetitionClientCoordinator {
               let schedule = await runtime?.schedule(for: id)
         else { return }
         let sent = await sendNights(of: match, schedule: schedule, profile: profile)
-        nightsSentBeforeFinalScores[id] = sent.match
+        let own = sent.match.nights.filter { $0.profileID == profile.id }
+        nightsSentBeforeFinalScores[id] = own
+        if let index = latestSleep.firstIndex(where: { $0.competitionID == id }) {
+            latestSleep[index] = latestSleep[index].replacingNights(of: profile.id, with: own)
+        }
         if sent.waitsForRetry { throw CompetitionRemoteFailure.retryableTransport }
     }
 

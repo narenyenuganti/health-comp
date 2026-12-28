@@ -43,7 +43,6 @@ struct CompetitionMetricPicker: View {
 
     @Environment(SleepSetup.self) private var sleepSetup: SleepSetup?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var showsSleepSetup = false
     @State private var showsMinWarning = false
     @State private var errorPulse = 0
 
@@ -101,12 +100,6 @@ struct CompetitionMetricPicker: View {
         .moving(Motion.settle, value: showsMinWarning)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("competition.metrics.picker")
-        .sheet(isPresented: $showsSleepSetup) {
-            SleepSetupSheet(anyway: "Use Sleep Anyway") { goesAhead in
-                showsSleepSetup = false
-                if goesAhead, !selection.contains(.sleep) { toggle(.sleep) }
-            }
-        }
     }
 
     private func toggle(_ metric: CompetitionMetric) {
@@ -122,13 +115,10 @@ struct CompetitionMetricPicker: View {
     private func tile(_ metric: CompetitionMetric) -> some View {
         let isSelected = selection.contains(metric)
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return Button {
-            guard metric == .sleep, !isSelected, let sleepSetup else { return toggle(metric) }
-            Task {
-                await sleepSetup.check()
-                guard !selection.contains(.sleep) else { return }
-                if sleepSetup.access?.isReady == true { toggle(.sleep) } else { showsSleepSetup = true }
-            }
+        return SleepCheckedButton(
+            countsSleep: metric == .sleep && !isSelected, anyway: "Use Sleep Anyway"
+        ) {
+            toggle(metric)
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {

@@ -209,7 +209,7 @@ struct SleepSetupSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 4) {
-                Button { Task { await act() } } label: { BusyLabel(action, isBusy: isBusy) }
+                Button { run(act) } label: { BusyLabel(action, isBusy: isBusy) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("sleep.setup.action")
                 if let anyway, gap != nil {
@@ -235,9 +235,11 @@ struct SleepSetupSheet: View {
             if let latest, !latest.isReady { access = latest }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, access != .notRequested else { return }
-            Task { await setup?.check(); finishIfReady() }
+            guard phase == .active, gap != nil else { return }
+            run { await setup?.check() }
         }
+        .onAppear { isFinished = false }
+        .onDisappear { isFinished = true }
     }
 
     private var stepList: some View {
@@ -322,19 +324,22 @@ struct SleepSetupSheet: View {
     }
 
     private func act() async {
-        isBusy = true
         if gap == nil {
             await setup?.request()
         } else {
             if gap?.otherSource != nil { source = SleepSourcePreference.automatic.rawValue }
             await setup?.check()
         }
-        isBusy = false
-        finishIfReady()
     }
 
-    private func finishIfReady() {
-        if setup?.access?.isReady == true { complete(true) }
+    private func run(_ work: @escaping () async -> Void) {
+        guard !isBusy else { return }
+        isBusy = true
+        Task {
+            await work()
+            isBusy = false
+            if setup?.access?.isReady == true { complete(true) }
+        }
     }
 
     private func complete(_ goesAhead: Bool) {
@@ -353,15 +358,19 @@ struct SleepCheckedButton<Label: View>: View {
     @Environment(SleepSetup.self) private var setup: SleepSetup?
     @State private var showsSetup = false
     @State private var goesAhead = false
+    @State private var check: Task<Void, Never>?
 
     var body: some View {
         Button {
+            check?.cancel()
             guard countsSleep, let setup else { return action() }
-            Task {
+            check = Task {
                 await setup.check()
+                guard !Task.isCancelled else { return }
                 if setup.access?.isReady == true { action() } else { showsSetup = true }
             }
         } label: { label }
+        .onDisappear { check?.cancel() }
         .sheet(isPresented: $showsSetup) {
             if goesAhead { action() }
             goesAhead = false
