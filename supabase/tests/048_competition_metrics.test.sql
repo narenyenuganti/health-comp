@@ -106,7 +106,6 @@ select pg_temp.as_user(2);
 select lives_ok($$select public.accept_group_match((select id from m where label = 'group'))$$, 'invitee accepts group match');
 update public.competitions
 set start_day = current_date - 2,
-    lifecycle = 'active',
     invitation_expires_at = (current_date - 2)::timestamp at time zone 'UTC',
     best_available_deadline = (current_date + 6)::timestamp at time zone 'UTC'
 where id = (select id from m where label = 'group');
