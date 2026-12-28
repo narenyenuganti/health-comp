@@ -56,7 +56,7 @@ final class SleepBetaUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "challenge-friend",
-            "-healthcomp.sleepBeta.introSeen", "YES",
+            "--sleep-access", "ready",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ]
@@ -89,6 +89,7 @@ final class SleepBetaUITests: XCTestCase {
         app.launchArguments = [
             "--multi-user-competition-test-lab",
             "--multi-user-competition-scenario", "account",
+            "--sleep-access", "new,none,ready",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
         ]
@@ -102,17 +103,63 @@ final class SleepBetaUITests: XCTestCase {
         let connect = app.buttons["account.sleep.connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 3))
         connect.tap()
-        let proceed = app.buttons["account.sleep.continue"]
-        XCTAssertTrue(proceed.waitForExistence(timeout: 3))
+        let title = element("sleep.setup.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertEqual(title.label, "Your sleep, scored")
         sleep(1)
         shot("sleep-priming")
-        proceed.tap()
-        XCTAssertTrue(proceed.waitForNonExistence(timeout: 3))
+        let action = app.buttons["sleep.setup.action"]
+        action.tap()
+        XCTAssertTrue(app.staticTexts["Oura Ring"].waitForExistence(timeout: 3))
+        XCTAssertEqual(title.label, "No sleep found")
+        shot("sleep-missing")
+        action.tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 3))
+        let night = element("account.sleep.night")
+        XCTAssertTrue(night.waitForExistence(timeout: 3))
+        XCTAssertEqual(night.label, "Last night 7h 12m, Apple Watch")
         sleep(1)
         shot("sleep-settings")
     }
 
-    private func launch() {
+    func testAChallengeWarnsWhenNoSleepIsFound() {
+        app.launchArguments = [
+            "--multi-user-competition-test-lab",
+            "--multi-user-competition-scenario", "incoming-challenge",
+            "--sleep-access", "none",
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let accept = app.buttons["competition.invite.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        accept.tap()
+        let title = element("sleep.setup.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertEqual(title.label, "No sleep found")
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Connect to Health")
+        ).firstMatch.exists)
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(accept.exists, "Closing the warning accepts nothing")
+        accept.tap()
+        let anyway = app.buttons["sleep.setup.anyway"]
+        XCTAssertTrue(anyway.waitForExistence(timeout: 3))
+        anyway.tap()
+        XCTAssertTrue(element("multiuser.incoming.outcome").waitForExistence(timeout: 3))
+    }
+
+    func testHomeRemindsUntilSleepIsFound() {
+        launch(sleepAccess: "none,ready")
+        let row = app.buttons["sleep.setup.row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        app.buttons["sleep.setup.action"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    private func launch(sleepAccess: String? = nil) {
         XCUIDevice.shared.appearance = .light
         app.launchEnvironment["TZ"] = "America/Los_Angeles"
         app.launchArguments = [
@@ -120,7 +167,7 @@ final class SleepBetaUITests: XCTestCase {
             "--multi-user-competition-scenario", "sleep",
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
-        ]
+        ] + (sleepAccess.map { ["--sleep-access", $0] } ?? [])
         app.launch()
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
     }

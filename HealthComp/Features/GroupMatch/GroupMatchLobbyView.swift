@@ -119,9 +119,13 @@ struct GroupMatchLobbyView: View {
             GroupMatchLineupPanels(match: match, identifier: "competition.group.lobby.seat")
         } actions: {
             if isHost {
-                Button("Create a New Match", action: createNewMatch)
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("competition.group.lobby.new-match")
+                SleepCheckedButton(
+                    countsSleep: match.metrics.includesSleep, anyway: "Create Anyway", action: createNewMatch
+                ) {
+                    Text("Create a New Match")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("competition.group.lobby.new-match")
             }
             Button("Done") { dismiss() }
                 .buttonStyle(QuietButtonStyle())

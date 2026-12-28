@@ -258,7 +258,6 @@ struct CompetitionFeature {
         case challengeLinkResetResponse(URL?)
         case createInviteTapped
         case inviteMetricsChanged(CompetitionMetrics)
-        case sleepAccessRequested
         case createInviteResponse(
             InviteSlot,
             idempotencyKey: UUID,
@@ -380,12 +379,6 @@ struct CompetitionFeature {
 
             case let .group(.delegate(.published(publication))):
                 return .send(.publication(publication))
-
-            case let .group(.commandTapped(.accept(id))):
-                let includesSleep = state.publication?.dashboard.groupMatches
-                    .first { $0.id == id }?.metrics.includesSleep == true
-                guard includesSleep else { return .none }
-                return .run { _ in try? await competitionClient.requestSleepAuthorization() }
 
             case .friendSettings, .friends, .group:
                 return .none
@@ -699,9 +692,6 @@ struct CompetitionFeature {
                 state.inviteMetrics = metrics.isEmpty ? .threeRings : metrics
                 return .none
 
-            case .sleepAccessRequested:
-                return .run { _ in try? await competitionClient.requestSleepAuthorization() }
-
             case .challengeSheetDismissed:
                 state.inviteMetrics = .threeRings
                 state.inviteCreations[.sheet] = nil
@@ -757,12 +747,7 @@ struct CompetitionFeature {
                 guard state.commandIDsInFlight.insert(id).inserted else {
                     return .none
                 }
-                let isSleepMatch = state.publication?.dashboard.competitions
-                    .first { $0.id == id }?.isSleepMatch == true
                 return .run { send in
-                    if isSleepMatch {
-                        try? await competitionClient.requestSleepAuthorization()
-                    }
                     let returned = await competitionClient.accept(id)
                     await send(
                         .commandFinished(
@@ -959,9 +944,6 @@ struct CompetitionFeature {
                     return .none
                 }
                 return .run { send in
-                    if target.metrics.includesSleep {
-                        try? await competitionClient.requestSleepAuthorization()
-                    }
                     let returned = await competitionClient.startPractice(target)
                     await send(
                         .commandFinished(

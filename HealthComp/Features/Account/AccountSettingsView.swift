@@ -136,7 +136,6 @@ struct AccountSettingsView: View {
     var blockedPeople: AccountBlockedPeople?
     var profilePhoto: AccountProfilePhoto?
     var friendSettings: AccountFriendSettings?
-    var requestSleepAccess: () -> Void = {}
 #if HEALTHCOMP_STAGING
     var refreshCompetition: (() -> Void)?
 #endif
@@ -503,7 +502,7 @@ struct AccountSettingsView: View {
             }
 
             NavigationLink {
-                AccountSleepBetaPage(requestSleepAccess: requestSleepAccess)
+                AccountSleepBetaPage()
             } label: {
                 LabeledContent {
                     Text((SleepSourcePreference(rawValue: sleepSource) ?? .automatic).title)
@@ -691,11 +690,9 @@ private struct AccountAppearancePage: View {
 }
 
 private struct AccountSleepBetaPage: View {
-    let requestSleepAccess: () -> Void
-
+    @Environment(SleepSetup.self) private var setup: SleepSetup?
     @AppStorage(SleepBeta.sourceKey) private var source = SleepSourcePreference.automatic.rawValue
-    @AppStorage(SleepBeta.introSeenKey) private var introSeen = false
-    @State private var isPrimingPresented = false
+    @State private var showsSetup = false
 
     var body: some View {
         List {
@@ -712,29 +709,41 @@ private struct AccountSleepBetaPage: View {
                 SectionLabel("Sleep source")
                     .accountHeader()
             } footer: {
-                Text("Sleep (Beta) can be picked when starting any match. Each night is worth up to 100 points: time asleep against 8 hours (50), a steady bedtime (30) and few wake-ups (20). Automatic uses Oura Ring when it has your night, otherwise Apple Watch.")
+                Text("Sleep (Beta) can be picked when starting any match. Each night is worth up to 100 points: time asleep against 8 hours (50), a steady bedtime (30) and few wake-ups (20). Automatic uses Oura Ring when it has your night, otherwise Apple Watch. Both reach HealthComp through Apple Health.")
                     .foregroundStyle(Theme.secondary)
             }
             .listRowBackground(Theme.panel)
 
             Section {
-                Button { isPrimingPresented = true } label: {
-                    Text("Connect Sleep Access").accountRowLabel()
+                if case let .ready(night)? = setup?.access {
+                    Label {
+                        Text(sleepAccessNightText(night)).foregroundStyle(Theme.ink)
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.sleep)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(sleepAccessNightText(night))
+                    .accessibilityIdentifier("account.sleep.night")
+                } else {
+                    Button { showsSetup = true } label: {
+                        Text("Set Up Sleep").accountRowLabel()
+                    }
+                    .accountAction()
+                    .accessibilityIdentifier("account.sleep.connect")
                 }
-                .accountAction()
-                .accessibilityIdentifier("account.sleep.connect")
+            } footer: {
+                if case .missing? = setup?.access {
+                    Text("No nights found in Apple Health yet.")
+                        .foregroundStyle(Theme.secondary)
+                }
             }
             .listRowBackground(Theme.panel)
         }
         .accountPageStyle(title: "Sleep")
-        .sheet(isPresented: $isPrimingPresented) {
-            SleepPrimingSheet {
-                introSeen = true
-                isPrimingPresented = false
-                requestSleepAccess()
-            } notNow: {
-                isPrimingPresented = false
-            }
+        .task(id: source) { await setup?.check() }
+        .sheet(isPresented: $showsSetup) {
+            SleepSetupSheet { _ in showsSetup = false }
         }
     }
 }

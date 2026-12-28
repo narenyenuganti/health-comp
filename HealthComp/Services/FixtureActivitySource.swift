@@ -74,6 +74,7 @@ struct ActivityFixture: Equatable, Sendable {
     let initialAuthorizationState: FixtureHealthAuthorizationState
     let initialReadState: FixtureActivityReadState
     let changes: [FixtureActivityChange]
+    let sleepSamples: [SleepSample]
 
     init(
         initialInstant: EnvironmentInstant,
@@ -81,7 +82,8 @@ struct ActivityFixture: Equatable, Sendable {
         initialDays: [FixtureActivityValue],
         initialAuthorizationState: FixtureHealthAuthorizationState = .available,
         initialReadState: FixtureActivityReadState = .available,
-        changes: [FixtureActivityChange]
+        changes: [FixtureActivityChange],
+        sleepSamples: [SleepSample] = []
     ) throws {
         guard initialInstant.wallDate.timeIntervalSinceReferenceDate.isFinite else {
             throw FixtureActivitySourceError.nonFiniteDate
@@ -104,10 +106,15 @@ struct ActivityFixture: Equatable, Sendable {
         self.initialAuthorizationState = initialAuthorizationState
         self.initialReadState = initialReadState
         self.changes = orderedChanges
+        self.sleepSamples = sleepSamples
     }
 }
 
 actor FixtureActivitySource: CompetitionActivitySource {
+    func readSleepSamples(_ interval: DateInterval) async throws -> [SleepSample] {
+        sleepSamples.filter { $0.interval.intersects(interval) }
+    }
+
     private struct SignalCompletionOwnership {
         let scope: EnvironmentSignalOwnershipScope?
     }
@@ -135,6 +142,7 @@ actor FixtureActivitySource: CompetitionActivitySource {
 
     private var instantValue: EnvironmentInstant
     private let fixtureTimeZoneIdentifier: String
+    private let sleepSamples: [SleepSample]
     private var valuesByDay: [CompetitionDay: FixtureActivityValue]
     private let authorizationState: FixtureHealthAuthorizationState
     private let replaysPendingCompletionSignals: Bool
@@ -197,6 +205,7 @@ actor FixtureActivitySource: CompetitionActivitySource {
     ) {
         self.instantValue = fixture.initialInstant
         self.fixtureTimeZoneIdentifier = fixture.timeZoneIdentifier
+        self.sleepSamples = fixture.sleepSamples
         self.valuesByDay = Dictionary(
             uniqueKeysWithValues: fixture.initialDays.map { ($0.day, $0) }
         )
@@ -258,6 +267,7 @@ actor FixtureActivitySource: CompetitionActivitySource {
             )
         )
         self.fixtureTimeZoneIdentifier = fixture.timeZoneIdentifier
+        self.sleepSamples = fixture.sleepSamples
         self.valuesByDay = valuesByDay
         self.authorizationState = fixture.initialAuthorizationState
         self.replaysPendingCompletionSignals =

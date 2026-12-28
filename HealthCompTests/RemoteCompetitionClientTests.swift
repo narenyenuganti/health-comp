@@ -4326,6 +4326,100 @@ final class RemoteCompetitionClientTests: XCTestCase {
         return api
     }
 
+    private func finishedSleepMatchClient(
+        for profile: AuthenticatedProfile,
+        calls: LockIsolated<[String]>,
+        submit: @escaping @Sendable (Int) throws -> Void = { _ in }
+    ) throws -> CompetitionClient {
+        let creatorID = UUID(uuidString: "82000000-0000-4000-8000-000000000002")!
+        let createdAt = Date(timeIntervalSince1970: 1_786_540_000)
+        let descriptor = try scheduledDescriptor(
+            competitionID: UUID(uuidString: "82000000-0000-4000-8000-000000000001")!,
+            creatorID: creatorID, inviteeID: profile.id, createdAt: createdAt
+        )
+        let page = try scheduledHistoryPage(
+            descriptor: descriptor, creatorID: creatorID, inviteeID: profile.id, createdAt: createdAt
+        )
+        var api = remoteAPI(listCompetitions: { [descriptor] }, fetchChanges: { _, _ in page })
+        api.listChallenges = { .empty }
+        api.listReactions = { [] }
+        api.listCompetitionMetrics = {
+            [CompetitionMetricsRecord(competitionID: descriptor.competitionID, metrics: .all)]
+        }
+        api.listSleepScoring = { [CompetitionSleepMatch(competitionID: descriptor.competitionID, nights: [])] }
+        api.submitSleepNight = { night, _ in
+            try submit(night.dayOrdinal)
+            calls.withValue { $0.append("night \(night.dayOrdinal)") }
+        }
+        api.submitAttestation = { request in
+            calls.withValue { $0.append("final scores") }
+            return try CompetitionAttestationReceipt(
+                disposition: .appended,
+                windowCommitmentSHA256: request.windowCommitmentSHA256,
+                entityServerSequence: 4
+            )
+        }
+        let calendar = try CompetitionCalendar(timeZoneIdentifier: "America/Los_Angeles")
+        let dayOne = try calendar.startOfDay(
+            CompetitionDay(era: 1, year: 2026, month: 8, day: 13, timeZoneIdentifier: calendar.timeZoneIdentifier)
+        )
+        let nights = (0..<7).map { day in
+            let wake = dayOne.addingTimeInterval(Double(day) * 86_400 + 6 * 3_600)
+            return SleepSample(interval: DateInterval(start: wake.addingTimeInterval(-7 * 3_600), end: wake), source: .watch)
+        }
+        return .remote(
+            remoteAPI: api,
+            environment: try environment(at: dayOne.addingTimeInterval(7 * 86_400 + 9 * 3_600), sleep: nights),
+            refreshTiming: .immediate
+        )
+    }
+
+    func testAFirstLaunchAfterTheWeekSendsEveryNightBeforeTheFinalScores() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let client = try finishedSleepMatchClient(for: profile, calls: calls)
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        let shown = await awaitNext(&iterator)
+        await client.stop()
+
+        XCTAssertEqual(calls.value, (1...7).map { "night \($0)" } + ["final scores"], "Each goes out once")
+        XCTAssertEqual(shown?.dashboard.competitions.first?.sleep?.owner.count, 7)
+    }
+
+    func testANightThatCannotBeSentHoldsTheFinalScores() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let isOffline = LockIsolated(true)
+        let client = try finishedSleepMatchClient(for: profile, calls: calls) { day in
+            if day == 4, isOffline.value { throw CompetitionRemoteFailure.retryableTransport }
+        }
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+        XCTAssertFalse(calls.value.contains("final scores"), "The match would close without night 4")
+
+        isOffline.setValue(false)
+        _ = await client.reconcileAll(.pullToRefresh)
+        await client.stop()
+        let night = try XCTUnwrap(calls.value.firstIndex(of: "night 4"))
+        let final = try XCTUnwrap(calls.value.firstIndex(of: "final scores"))
+        XCTAssertLessThan(night, final)
+    }
+
+    func testARefusedNightNeverHoldsTheFinalScores() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let client = try finishedSleepMatchClient(for: profile, calls: calls) { _ in
+            throw CompetitionRemoteFailure.operationFailed
+        }
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+        await client.stop()
+        XCTAssertEqual(calls.value, ["final scores"])
+    }
+
     func testRelaunchShowsSavedMatchesBeforeTheServerAnswers() async throws {
         let (profile, paths) = try widgetTestProfile()
         let answers = ServerAnswerGate()
@@ -5158,7 +5252,7 @@ final class RemoteCompetitionClientTests: XCTestCase {
         )
     }
 
-    private func environment() throws -> CompetitionEnvironmentClient {
+    private func environment(at date: Date? = nil, sleep: [SleepSample] = []) throws -> CompetitionEnvironmentClient {
         let calendar = try CompetitionCalendar(
             timeZoneIdentifier: "America/Los_Angeles"
         )
@@ -5173,7 +5267,7 @@ final class RemoteCompetitionClientTests: XCTestCase {
         return .accelerated(
             fixture: try ActivityFixture(
                 initialInstant: EnvironmentInstant(
-                    wallDate: try calendar.startOfDay(start),
+                    wallDate: try date ?? calendar.startOfDay(start),
                     monotonic: MonotonicInstant(
                         epochID: "task13-remote-client",
                         nanoseconds: 1
@@ -5181,7 +5275,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 ),
                 timeZoneIdentifier: calendar.timeZoneIdentifier,
                 initialDays: days.map { .missing(day: $0) },
-                changes: []
+                changes: [],
+                sleepSamples: sleep
             )
         )
     }

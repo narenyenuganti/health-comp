@@ -5,7 +5,6 @@ import SwiftUI
 enum SleepBeta {
     static let enabledKey = "healthcomp.sleepBeta.enabled"
     static let sourceKey = "healthcomp.sleepBeta.source"
-    static let introSeenKey = "healthcomp.sleepBeta.introSeen"
 
     static var sourcePreference: SleepSourcePreference {
         UserDefaults.standard.string(forKey: sourceKey)
@@ -43,6 +42,24 @@ struct CompetitionSleepPresentation: Equatable, Sendable {
 
     var ownerTotal: Double { owner.values.reduce(0, +) }
     var opponentTotal: Double { opponent.values.reduce(0, +) }
+}
+
+extension LocalCompetitionLifecyclePresentation {
+    var isUnderway: Bool {
+        switch self {
+        case .scheduled, .active, .endsToday, .tallying: true
+        default: false
+        }
+    }
+}
+
+extension LocalCompetitionDashboard {
+    var countsSleep: Bool {
+        competitions.contains { $0.isSleepMatch && $0.lifecycle.isUnderway }
+            || groupMatches.contains {
+                $0.metrics.includesSleep && $0.lifecycle.isUnderway && !$0.hasLeft($0.viewer)
+            }
+    }
 }
 
 extension LocalCompetitionPresentation {
@@ -279,7 +296,7 @@ struct CompetitionNightDrawer: View {
                     part("Wake-ups", "\(Int(reading.night.awakeMinutes.rounded())) min awake",
                          reading.night.interruptionPoints, of: 20)
                     if let source = reading.source {
-                        Text("From \(source == .oura ? "Oura Ring" : "Apple Watch")")
+                        Text("From \(source.deviceName)")
                             .font(.footnote)
                             .foregroundStyle(Theme.secondary)
                     }

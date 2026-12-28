@@ -294,6 +294,8 @@ struct AuthenticatedRootView: View {
     let accountStore: StoreOf<AccountFeature>
 
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(SleepSetup.self) private var givenSleepSetup: SleepSetup?
+    @State private var sleepSetup = SleepSetup()
 
     var body: some View {
         MainTabView(
@@ -313,6 +315,7 @@ struct AuthenticatedRootView: View {
                 done: { mainStore.send(.accountPresentationChanged(false)) }
             )
         }
+        .environment(givenSleepSetup ?? sleepSetup)
     }
 }
 
@@ -421,7 +424,6 @@ private struct AccountSheet: View {
             blockedPeople: blockedPeople,
             profilePhoto: profilePhoto,
             friendSettings: friendSettings,
-            requestSleepAccess: { mainStore.send(.competition(.sleepAccessRequested)) },
             refreshCompetition: { mainStore.send(.competition(.pullToRefresh)) }
         )
 #else
@@ -433,8 +435,7 @@ private struct AccountSheet: View {
             challengeLink: challengeLink,
             blockedPeople: blockedPeople,
             profilePhoto: profilePhoto,
-            friendSettings: friendSettings,
-            requestSleepAccess: { mainStore.send(.competition(.sleepAccessRequested)) }
+            friendSettings: friendSettings
         )
 #endif
     }

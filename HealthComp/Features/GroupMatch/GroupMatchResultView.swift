@@ -57,9 +57,13 @@ struct GroupMatchResultView: View {
     }
 
     private var rematchButton: some View {
-        Button("Rematch Everyone", action: createNewMatch)
-            .buttonStyle(PrimaryButtonStyle())
-            .accessibilityIdentifier("competition.group.result.rematch")
+        SleepCheckedButton(
+            countsSleep: match.metrics.includesSleep, anyway: "Rematch Anyway", action: createNewMatch
+        ) {
+            Text("Rematch Everyone")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .accessibilityIdentifier("competition.group.result.rematch")
     }
 
     private var rows: [GroupMatchStandingRow] { match.standingRows }

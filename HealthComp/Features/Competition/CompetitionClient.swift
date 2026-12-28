@@ -134,7 +134,6 @@ struct CompetitionClient: Sendable {
         throw CompetitionRemoteFailure.operationFailed
     }
     var readTodayActivity: @Sendable () async throws -> ActivitySnapshot? = { nil }
-    var requestSleepAuthorization: @Sendable () async throws -> Void = {}
 
     init(
         start: @escaping @Sendable () -> AsyncStream<CompetitionPublication>,

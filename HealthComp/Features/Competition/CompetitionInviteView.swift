@@ -246,7 +246,7 @@ struct CompetitionInviteView: View {
 
     @ViewBuilder
     private var incomingButtons: some View {
-        Button {
+        SleepCheckedButton(countsSleep: competition.isSleepMatch, anyway: "Accept Anyway") {
             send(.acceptTapped(competition.id))
         } label: {
             commandLabel("Accept")

@@ -520,16 +520,12 @@ struct MainTabFeature {
                     return .none
                 }
                 state.claimDeclineFailed = false
-                let needsSleep = state.inviteClaimPreview?.metrics.includesSleep == true
-                let sleepEffect: Effect<Action> = needsSleep
-                    ? .run { _ in try? await competitionClient.requestSleepAuthorization() }
-                    : .none
                 if state.competition.publication == nil {
                     state.acceptsClaimOnStart = true
                     state.inviteClaimStatus = .idle
-                    return sleepEffect
+                    return .none
                 }
-                return .merge(sleepEffect, .send(.processPendingClaim))
+                return .send(.processPendingClaim)
 
             case .notNowClaimTapped:
                 guard [.loadingPreview, .ready, .retryable]

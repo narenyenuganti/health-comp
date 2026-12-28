@@ -677,7 +677,7 @@ struct CompetitionResultView: View {
         switch rematch {
         case .available, .sending:
             let isSending = rematch == .sending
-            Button {
+            SleepCheckedButton(countsSleep: competition.isSleepMatch, anyway: "Rematch Anyway") {
                 send(.rematchTapped(competition.id))
             } label: {
                 BusyLabel("Rematch \(opponentName)", isBusy: isSending)

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-21
-- **Scope:** `HealthComp/Features/Account/`, `HealthComp/Features/Friends/`, `HealthComp/Features/GroupMatch/`, `HealthComp/Features/Competition/CompetitionFeature.swift`, `CompetitionBadges.swift`, `CompetitionRivalry.swift`, `CompetitionSleep.swift`, `ClaimCompetitionView.swift`, `CreateCompetitionView.swift`, `PracticeMatchSheet.swift`
+- **Scope:** `HealthComp/Features/Account/`, `HealthComp/Features/Friends/`, `HealthComp/Features/GroupMatch/`, `HealthComp/Features/Competition/CompetitionFeature.swift`, `CompetitionBadges.swift`, `CompetitionRivalry.swift`, `CompetitionSleep.swift`, `SleepSetup.swift`, `ClaimCompetitionView.swift`, `CreateCompetitionView.swift`, `PracticeMatchSheet.swift`
 
 ## Context
 
@@ -53,3 +53,8 @@ Account privacy settings, usernames, friends search, profile photos, badges/reco
 - `CompetitionSleep.swift`:
   - Rings + Sleep nights live beside ring scores (`list_sleep_scoring` / `submit_sleep_night`) and fold into match presentations in a single place (`addingSleep`), comparing combined scores in hundredths so floating-point noise never splits a tie. Because the server result is rings-only during Sleep Beta, `addingSleep` derives the displayed verdict from the combined score.
   - The server stores no live states: a match is `scheduled` from acceptance until its result, and each phone derives `active`, `ends_today` and `tallying` from the dates. A function that needs a match in progress, such as `submit_sleep_night`, therefore accepts `scheduled` and checks the day and the deadline itself. Database tests move `start_day` and leave `lifecycle` alone.
+- `SleepSetup.swift`, `RemoteCompetitionClient.swift`:
+  - HealthKit does not tell an app that read access was refused: a refused read and a person without sleep data both return nothing. `SleepAccess` therefore reads the last 14 nights. One night that counts proves the access, the tracking and the source together. No flag is saved, because a saved flag does not follow the real permission after a reinstall or on a new phone.
+  - The check runs before Sleep is picked, before a challenge that counts Sleep is accepted or sent again, and on Home while such a match is still to be played. A player can go ahead without a readable night, because a ring connected today has its first night tomorrow; the reminder stays until a night can be read.
+  - Oura Ring nights reach HealthComp through Apple Health, and only after the person turns on Connect to Health in the Oura app. The setup steps say so.
+  - A phone sends its missing nights before it confirms its final scores, because the server closes a match as soon as both phones confirm, and a match with a result takes no nights. The guard wraps `submitAttestation`, the one call every confirmation goes through (one-on-one, group, first try and retry). A night that fails for a temporary reason holds the confirmation until the retry; a refused night and missing Health access never hold a result.

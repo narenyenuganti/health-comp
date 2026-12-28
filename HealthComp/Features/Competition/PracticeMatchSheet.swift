@@ -10,7 +10,6 @@ struct CompetitionPracticeStart {
 
 struct PracticeMatchSheet: View {
     let practice: CompetitionPracticeStart
-    var requestSleepAccess: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var selection: OpponentDifficulty = .pacer
@@ -46,11 +45,8 @@ struct PracticeMatchSheet: View {
                     )
                     .transition(Motion.appear)
                 }
-                CompetitionMetricPicker(
-                    selection: $metrics,
-                    requestSleepAccess: requestSleepAccess
-                )
-                .padding(.top, 16)
+                CompetitionMetricPicker(selection: $metrics)
+                    .padding(.top, 16)
             } actions: {
                 startControl
             }

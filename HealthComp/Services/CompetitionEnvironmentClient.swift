@@ -159,12 +159,10 @@ protocol CompetitionActivitySource: Sendable {
     ) async throws
     func signals() async -> AsyncStream<EnvironmentSignal>
     func completeSignal(_ id: String) async -> Bool
-    func requestSleepReadAuthorization() async throws
     func readSleepSamples(_ interval: DateInterval) async throws -> [SleepSample]
 }
 
 extension CompetitionActivitySource {
-    func requestSleepReadAuthorization() async throws {}
     func readSleepSamples(_ interval: DateInterval) async throws -> [SleepSample] { [] }
 }
 
@@ -290,10 +288,6 @@ struct CompetitionEnvironmentClient: Sendable {
 
     func requestHealthAuthorization() async throws {
         try await source.requestReadAuthorization()
-    }
-
-    func requestSleepAuthorization() async throws {
-        try await source.requestSleepReadAuthorization()
     }
 
     func readSleepSamples(_ interval: DateInterval) async throws -> [SleepSample] {
