@@ -195,112 +195,92 @@ final class CompetitionSleepTests: XCTestCase {
         XCTAssertEqual(scoring.first { $0.label == "Best day" }?.value, "2,400")
     }
 
-    @MainActor
-    func testAcceptingSleepGroupMatchRequestsSleepAuthorization() async throws {
-        let sleepMatchID = CompetitionID(UUID())
-        let ringsMatchID = CompetitionID(UUID())
-        let seat1 = UUID()
-        let seat2 = UUID()
-        let seat3 = UUID()
-        let seats = [
-            GroupMatchSeat(id: seat1, number: 1, name: "Alex", occupant: .person(profileID: them, invite: .accepted)),
-            GroupMatchSeat(id: seat2, number: 2, name: "Naren", occupant: .person(profileID: me, invite: .invited)),
-            GroupMatchSeat(id: seat3, number: 3, name: "Pacer", occupant: .bot(.pacer)),
-        ]
-        let now = Date(timeIntervalSince1970: 1_786_867_200)
-        let sleepGroup = try GroupMatchPresentation(
-            id: sleepMatchID,
-            lifecycle: .pending(direction: .incoming, createdAt: now, expiresAt: now.addingTimeInterval(3_600)),
-            format: .threeWay,
-            seats: seats,
-            viewerSeatID: seat2,
-            metrics: [.move, .sleep]
+    private func utc(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.date(from: DateComponents(year: 2026, month: 8, day: day, hour: hour, minute: minute))!
+    }
+
+    private func access(
+        _ samples: [SleepSample],
+        otherApps: [String] = [],
+        preference: SleepSourcePreference = .automatic,
+        now: Date
+    ) -> SleepAccess {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return .evaluate(
+            samples: samples, otherApps: otherApps, preference: preference, now: now, calendar: calendar
         )
-        let ringsGroup = try GroupMatchPresentation(
-            id: ringsMatchID,
-            lifecycle: .pending(direction: .incoming, createdAt: now, expiresAt: now.addingTimeInterval(3_600)),
-            format: .threeWay,
-            seats: seats,
-            viewerSeatID: seat2,
-            metrics: .threeRings
+    }
+
+    private func night(wakingOn day: Int, _ source: SleepSource = .watch) -> SleepSample {
+        SleepSample(interval: DateInterval(start: utc(day - 1, 23), end: utc(day, 6, 12)), source: source)
+    }
+
+    func testSleepAccessIsReadyWithTheLatestNightThatCounts() {
+        let ready = SleepAccess.ready(
+            SleepAccessNight(minutesAsleep: 432, source: .watch, wokeAt: utc(20, 18))
         )
-        let publication = CompetitionPublication(
-            publicationRevision: 1,
-            dashboard: CompetitionDashboard(
-                competitions: [],
-                awards: [],
-                issues: [],
-                hiddenTerminalCompetitionCount: 0,
-                groupMatches: [sleepGroup, ringsGroup]
+        XCTAssertEqual(access([night(wakingOn: 19), night(wakingOn: 20)], now: utc(20, 9)), ready)
+        XCTAssertEqual(access([night(wakingOn: 20)], now: utc(20, 21)), ready, "The evening after still finds it")
+        XCTAssertTrue(access([night(wakingOn: 7)], now: utc(20, 9)).isReady)
+    }
+
+    func testSleepAccessSaysWhyNoNightCounts() {
+        let now = utc(20, 9)
+        XCTAssertEqual(access([], now: now), .missing(SleepAccessGap()))
+        XCTAssertEqual(access([night(wakingOn: 4)], now: now), .missing(SleepAccessGap()), "Older than 14 nights")
+        XCTAssertEqual(
+            access([], otherApps: ["Sleep Tracker"], now: now),
+            .missing(SleepAccessGap(otherApp: "Sleep Tracker"))
+        )
+        XCTAssertEqual(
+            access([night(wakingOn: 20)], preference: .oura, now: now),
+            .missing(SleepAccessGap(wanted: .oura, otherSource: .watch))
+        )
+        XCTAssertTrue(access([night(wakingOn: 20, .oura)], preference: .automatic, now: now).isReady)
+        XCTAssertTrue(access([night(wakingOn: 20, .oura)], preference: .oura, now: now).isReady)
+    }
+
+    func testOnlyAMatchStillToPlayNeedsReadableSleep() {
+        var match = finished(user: 500, opponent: 450)
+        func dashboard() -> LocalCompetitionDashboard {
+            LocalCompetitionDashboard(
+                competitions: [match], awards: [], issues: [], hiddenTerminalCompetitionCount: 0
             )
-        )
-        let authCount = LockIsolated(0)
-        var state = CompetitionFeature.State()
-        state.publication = publication
-        let store = TestStore(initialState: state) {
-            CompetitionFeature()
-        } withDependencies: {
-            $0.competitionClient = .testValue
-            $0.competitionClient.groupMatchCommand = { _ in publication }
-            $0.competitionClient.requestSleepAuthorization = { authCount.withValue { $0 += 1 } }
         }
-        store.exhaustivity = .off
-
-        await store.send(.group(.commandTapped(.accept(ringsMatchID))))
-        await store.finish()
-        XCTAssertEqual(authCount.value, 0)
-
-        await store.send(.group(.commandTapped(.accept(sleepMatchID))))
-        await store.finish()
-        XCTAssertEqual(authCount.value, 1)
+        match.metrics = .all
+        XCTAssertFalse(dashboard().countsSleep, "The match is over")
+        match.lifecycle = .scheduled
+        XCTAssertTrue(dashboard().countsSleep)
+        match.metrics = .threeRings
+        XCTAssertFalse(dashboard().countsSleep)
     }
 
     @MainActor
-    func testAcceptingSleepClaimPreviewRequestsSleepAuthorization() async {
-        let now = Date(timeIntervalSince1970: 1_786_867_200)
-        let sender = AuthenticatedProfile(id: them, displayName: "Alex")
-        let authCount = LockIsolated(0)
+    func testSleepSetupKeepsTheLastAnswerWhenHealthCannotBeRead() async {
+        let nothing = SleepAccess.missing(SleepAccessGap())
+        let answers = LockIsolated<[SleepAccess?]>([.notRequested, nothing, nil])
+        let setup = SleepSetup(SleepAccessClient(
+            access: { answers.withValue { $0.removeFirst() } }, request: {}
+        ))
+        XCTAssertFalse(setup.needsAttention, "Unknown is not a problem")
+        await setup.check()
+        XCTAssertEqual(setup.access, .notRequested)
+        await setup.request()
+        XCTAssertEqual(setup.access, nothing)
+        await setup.check()
+        XCTAssertEqual(setup.access, nothing)
+        XCTAssertTrue(setup.needsAttention)
+    }
 
-        var sleepState = MainTabFeature.State()
-        sleepState.inviteClaimStatus = .ready
-        sleepState.inviteClaimPreview = CompetitionInvitePreview(
-            competitionID: UUID(),
-            state: .pending,
-            sender: sender,
-            timeZoneIdentifier: "UTC",
-            expiresAt: now.addingTimeInterval(3_600),
-            metrics: [.sleep]
-        )
-        let sleepStore = TestStore(initialState: sleepState) {
-            MainTabFeature()
-        } withDependencies: {
-            $0.competitionClient = .testValue
-            $0.competitionClient.requestSleepAuthorization = { authCount.withValue { $0 += 1 } }
-        }
-        sleepStore.exhaustivity = .off
-        await sleepStore.send(.acceptClaimTapped)
-        await sleepStore.finish()
-        XCTAssertEqual(authCount.value, 1)
-
-        var ringsState = MainTabFeature.State()
-        ringsState.inviteClaimStatus = .ready
-        ringsState.inviteClaimPreview = CompetitionInvitePreview(
-            competitionID: UUID(),
-            state: .pending,
-            sender: sender,
-            timeZoneIdentifier: "UTC",
-            expiresAt: now.addingTimeInterval(3_600),
-            metrics: .threeRings
-        )
-        let ringsStore = TestStore(initialState: ringsState) {
-            MainTabFeature()
-        } withDependencies: {
-            $0.competitionClient = .testValue
-            $0.competitionClient.requestSleepAuthorization = { authCount.withValue { $0 += 1 } }
-        }
-        ringsStore.exhaustivity = .off
-        await ringsStore.send(.acceptClaimTapped)
-        await ringsStore.finish()
-        XCTAssertEqual(authCount.value, 1)
+    @MainActor
+    func testAskingShowsTheStepsWhenHealthNeverAnswers() async {
+        let setup = SleepSetup(SleepAccessClient(access: { nil }, request: {}))
+        await setup.check()
+        XCTAssertNil(setup.access)
+        await setup.request()
+        XCTAssertEqual(setup.access, .missing(SleepAccessGap()), "The steps offer a way to go on")
     }
 }

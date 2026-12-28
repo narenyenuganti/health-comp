@@ -248,6 +248,7 @@
 		C3E2AD0CE17ABBA0C11A6DA0 /* CompetitionNotificationPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFA09548C8311BA7BC4F9C17 /* CompetitionNotificationPlanner.swift */; };
 		C4F5A5F472A0CB5302B37059 /* CompetitionComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = 920E1262562396B60710227B /* CompetitionComparison.swift */; };
 		C5C89E036EAAC971A8AED528 /* CompetitionWatchBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AFF9B34947391868BB5CF7 /* CompetitionWatchBoard.swift */; };
+		C663E43B29A7CEC9EEE001D8 /* SleepSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74405CA5E0A691DB15954B11 /* SleepSetup.swift */; };
 		C7A128B4CDB4D5D7C011AD2D /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 561E47677F69283F909B6862 /* Motion.swift */; };
 		C8AF3D3BD7D1C0304FAD749C /* HealthCompWatchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE79D3032332CABD95A740ED /* HealthCompWatchUITests.swift */; };
 		C8EE92471B26BD2AE01393CA /* GroupMatchLiveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13006D2AE2F189D7AE147D3B /* GroupMatchLiveUITests.swift */; };
@@ -526,6 +527,7 @@
 		7128647237263B55F89C3FBC /* taken-final.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "taken-final.jpg"; sourceTree = "<group>"; };
 		72D97B24F7398742C8358DD9 /* MultiUserCompetitionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiUserCompetitionUITests.swift; sourceTree = "<group>"; };
 		73A7F787357A931F63D368E9 /* FriendsRingside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendsRingside.swift; sourceTree = "<group>"; };
+		74405CA5E0A691DB15954B11 /* SleepSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepSetup.swift; sourceTree = "<group>"; };
 		76C26D3E5D12CA5DBA2776CE /* GroupMatchJoinUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupMatchJoinUITests.swift; sourceTree = "<group>"; };
 		775C41AF04C66A8D82C1370F /* HomeTourUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTourUITests.swift; sourceTree = "<group>"; };
 		78CD3641AF9961D0DE49E710 /* CompetitionNotificationPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompetitionNotificationPreferences.swift; sourceTree = "<group>"; };
@@ -1043,6 +1045,7 @@
 				ACC48AD88E11677516A46701 /* PracticePace.swift */,
 				3386AD49AFE333214D08EF48 /* ProfilePhotoTestLabServer.swift */,
 				B9A7D5544146DA84C8A71125 /* RemoteCompetitionClient.swift */,
+				74405CA5E0A691DB15954B11 /* SleepSetup.swift */,
 			);
 			path = Competition;
 			sourceTree = "<group>";
@@ -1668,6 +1671,7 @@
 				143CC8DBED3C6C8014D2CA49 /* RemoteCompetitionRuntimeFailure.swift in Sources */,
 				0A793DFA27C0E50EE9277F4C /* RemoteGroupMatchClient.swift in Sources */,
 				AC27EE6DEBA9224CB7ACEAC3 /* SharedClientLifetime.swift in Sources */,
+				C663E43B29A7CEC9EEE001D8 /* SleepSetup.swift in Sources */,
 				B0B6BAF6A591711F79135AF6 /* Sounds.swift in Sources */,
 				3DDD361C9B108A53763C47B8 /* StagingAppleWebAuthenticationConfiguration.swift in Sources */,
 				087A4FE8435E81D45123CAC5 /* StagingScoringOperatorControls.swift in Sources */,

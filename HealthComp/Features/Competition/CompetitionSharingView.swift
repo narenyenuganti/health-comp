@@ -11,7 +11,6 @@ struct CompetitionSharingView: View {
     let recipient: CompetitionFeature.InviteRecipient?
     let recipientStatus: CompetitionFeature.InviteRecipientStatus
     var metrics: Binding<CompetitionMetrics>? = nil
-    var requestSleepAccess: (() -> Void)? = nil
     let findRecipient: () -> Void
     let createInvite: () -> Void
     @Binding var isChallengePresented: Bool
@@ -44,6 +43,7 @@ struct CompetitionSharingView: View {
     @Environment(\.timeZone) private var timeZone
     @Environment(\.launchStage) private var launchStage
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(SleepSetup.self) private var sleepSetup: SleepSetup?
 
     var body: some View {
         let layout = self.layout
@@ -66,12 +66,17 @@ struct CompetitionSharingView: View {
                         .transition(Motion.appear)
                 }
 
-                let needsYou = !layout.needsYou.isEmpty || !invites.isEmpty
+                let hasChallenges = !layout.needsYou.isEmpty || !invites.isEmpty
+                let countsSleep = publication.dashboard.countsSleep
+                let needsYou = hasChallenges || countsSleep && sleepSetup?.needsAttention == true
                 if needsYou {
                     section("Needs you", id: "competition.home.needsYou") {
-                        rowPanel(layout.needsYou, groups: invites) { competition in
-                            rowButton(competition)
+                        if hasChallenges {
+                            rowPanel(layout.needsYou, groups: invites) { competition in
+                                rowButton(competition)
+                            }
                         }
+                        SleepSetupNotice(countsSleep: countsSleep)
                     }
                 }
 
@@ -162,6 +167,7 @@ struct CompetitionSharingView: View {
             .moving(Motion.settle, value: layout.shape)
             .moving(Motion.settle, value: groups.map(\.homeIdentifier))
             .moving(Motion.settle, value: publication.dashboard.issues)
+            .moving(Motion.settle, value: sleepSetup?.needsAttention)
             .moving(Motion.settle, value: layout.allItems.map { unseen($0)?.updatedAt })
             .moving(Motion.settle, value: layout.allItems.map { beltGoingIn(for: $0, in: records)?.holder })
             .moving(Motion.settle, value: records.isEmpty)
@@ -193,7 +199,6 @@ struct CompetitionSharingView: View {
                 recipient: recipient,
                 recipientStatus: recipientStatus,
                 metrics: metrics,
-                requestSleepAccess: requestSleepAccess,
                 senderName: senderName,
                 ownChallengeLink: ownChallengeLink,
                 friends: friends,

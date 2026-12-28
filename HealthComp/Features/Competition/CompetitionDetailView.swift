@@ -111,6 +111,8 @@ struct CompetitionDetailView: View {
                         .padding(.horizontal, 4)
                         .transition(Motion.appear)
 
+                    SleepSetupNotice(countsSleep: competition.isSleepMatch)
+
                     stage
 
                     underStage

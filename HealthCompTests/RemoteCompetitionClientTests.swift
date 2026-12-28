@@ -4326,6 +4326,159 @@ final class RemoteCompetitionClientTests: XCTestCase {
         return api
     }
 
+    private func finishedSleepMatchClient(
+        for profile: AuthenticatedProfile,
+        calls: LockIsolated<[String]>,
+        hasEveryScore: Bool = true,
+        opponentNight: LockIsolated<Bool> = LockIsolated(false),
+        submit: @escaping @Sendable (Int) throws -> Void = { _ in }
+    ) throws -> CompetitionClient {
+        let creatorID = UUID(uuidString: "82000000-0000-4000-8000-000000000002")!
+        let createdAt = Date(timeIntervalSince1970: 1_786_540_000)
+        let descriptor = try scheduledDescriptor(
+            competitionID: UUID(uuidString: "82000000-0000-4000-8000-000000000001")!,
+            creatorID: creatorID, inviteeID: profile.id, createdAt: createdAt,
+            nextServerSequence: hasEveryScore ? 11 : 4
+        )
+        let accepted = try scheduledHistoryPage(
+            descriptor: descriptor, creatorID: creatorID, inviteeID: profile.id, createdAt: createdAt
+        )
+        let scores = try (1...7).map { ordinal -> CompetitionChange in
+            let wire = try RemoteScoreRevisionWireV1(
+                competitionID: descriptor.competitionID, participantID: profile.id, dayOrdinal: ordinal,
+                moveMode: "activeEnergyKilocalories", standMode: "standHours",
+                moveBasisPoints: 10_000, exerciseBasisPoints: 10_000, standBasisPoints: 10_000,
+                availabilityReason: "available", scoringPolicyIdentity: RemoteScoringWireV1.policyIdentity,
+                clientRevision: Int64(ordinal)
+            )
+            let evaluatedAt = createdAt.addingTimeInterval(TimeInterval(7_200 + ordinal * 60))
+            return try CompetitionChange(
+                serverSequence: Int64(ordinal + 3), kind: .scoreRevisionRecorded,
+                entityID: profile.id, occurredAt: evaluatedAt,
+                payload: .score(try CompetitionScoreChange(
+                    participantProfileID: profile.id, dayOrdinal: ordinal, clientRevision: Int64(ordinal),
+                    moveMode: wire.moveMode, standMode: wire.standMode,
+                    moveBasisPoints: wire.moveBasisPoints, exerciseBasisPoints: wire.exerciseBasisPoints,
+                    standBasisPoints: wire.standBasisPoints, acceptedCentiPoints: wire.acceptedCentiPoints,
+                    availabilityReason: wire.availabilityReason,
+                    scoringPolicyIdentity: wire.scoringPolicyIdentity,
+                    wireDigestVersion: 1, wireContentSHA256: wire.wireContentSHA256,
+                    serverSequence: Int64(ordinal + 3), evaluatedAt: evaluatedAt
+                ))
+            )
+        }
+        let page = hasEveryScore ? try CompetitionChangePage(
+            competitionID: descriptor.competitionID, afterServerSequence: 0,
+            snapshotServerSequence: 10, nextServerSequence: 10, hasMore: false,
+            changes: accepted.changes + scores
+        ) : accepted
+        var api = remoteAPI(listCompetitions: { [descriptor] }, fetchChanges: { _, _ in page })
+        api.listChallenges = { .empty }
+        api.listReactions = { [] }
+        api.listCompetitionMetrics = {
+            [CompetitionMetricsRecord(competitionID: descriptor.competitionID, metrics: .all)]
+        }
+        api.listSleepScoring = {
+            let isNew = opponentNight.withValue { wasSent in defer { wasSent = false }; return wasSent }
+            return [CompetitionSleepMatch(
+                competitionID: descriptor.competitionID,
+                nights: isNew ? [CompetitionSleepNight(profileID: creatorID, dayOrdinal: 7, basisPoints: 9_000)] : []
+            )]
+        }
+        api.submitSleepNight = { night, _ in
+            try submit(night.dayOrdinal)
+            calls.withValue { $0.append("night \(night.dayOrdinal)") }
+        }
+        api.submitAttestation = { request in
+            calls.withValue { $0.append("final scores") }
+            return try CompetitionAttestationReceipt(
+                disposition: .appended,
+                windowCommitmentSHA256: request.windowCommitmentSHA256,
+                entityServerSequence: 11
+            )
+        }
+        let calendar = try CompetitionCalendar(timeZoneIdentifier: "America/Los_Angeles")
+        let dayOne = try calendar.startOfDay(
+            CompetitionDay(era: 1, year: 2026, month: 8, day: 13, timeZoneIdentifier: calendar.timeZoneIdentifier)
+        )
+        let nights = (0..<7).map { day in
+            let wake = dayOne.addingTimeInterval(Double(day) * 86_400 + 6 * 3_600)
+            return SleepSample(interval: DateInterval(start: wake.addingTimeInterval(-7 * 3_600), end: wake), source: .watch)
+        }
+        return .remote(
+            remoteAPI: api,
+            environment: try environment(
+                at: dayOne.addingTimeInterval(7 * 86_400 + 9 * 3_600), sleep: nights,
+                closesEveryRing: hasEveryScore
+            ),
+            refreshTiming: .immediate
+        )
+    }
+
+    func testAFirstLaunchAfterTheWeekSendsEveryNightBeforeTheFinalScores() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let client = try finishedSleepMatchClient(
+            for: profile, calls: calls, opponentNight: LockIsolated(true)
+        )
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        let shown = await awaitNext(&iterator)
+        await client.stop()
+
+        XCTAssertEqual(calls.value, (1...7).map { "night \($0)" } + ["final scores"], "Each goes out once")
+        let sleep = shown?.dashboard.competitions.first?.sleep
+        XCTAssertEqual(sleep?.owner.count, 7)
+        XCTAssertEqual(sleep?.opponent, [7: 90], "Their newer night stays")
+    }
+
+    func testANightThatCannotBeSentHoldsTheFinalScores() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let isOffline = LockIsolated(true)
+        let client = try finishedSleepMatchClient(for: profile, calls: calls) { day in
+            if day == 4, isOffline.value { throw CompetitionRemoteFailure.retryableTransport }
+        }
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+        XCTAssertTrue(calls.value.contains("night 7"))
+        XCTAssertFalse(calls.value.contains("final scores"), "The match would close without night 4")
+
+        isOffline.setValue(false)
+        _ = await client.reconcileAll(.pullToRefresh)
+        await client.stop()
+        let night = try XCTUnwrap(calls.value.firstIndex(of: "night 4"))
+        let final = try XCTUnwrap(calls.value.firstIndex(of: "final scores"))
+        XCTAssertLessThan(night, final)
+    }
+
+    func testARefusedNightNeverHoldsTheFinalScores() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let client = try finishedSleepMatchClient(for: profile, calls: calls) { _ in
+            throw CompetitionRemoteFailure.operationFailed
+        }
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+        await client.stop()
+        XCTAssertEqual(calls.value, ["final scores"])
+    }
+
+    func testNothingWaitsForSleepAfterTheDeadline() async throws {
+        let (profile, paths) = try widgetTestProfile()
+        let calls = LockIsolated<[String]>([])
+        let client = try finishedSleepMatchClient(for: profile, calls: calls, hasEveryScore: false) { _ in
+            throw CompetitionRemoteFailure.retryableTransport
+        }
+        try await client.mountAuthenticatedProfile(profile, paths)
+        var iterator = client.start().makeAsyncIterator()
+        _ = await awaitNext(&iterator)
+        await client.stop()
+        XCTAssertEqual(calls.value, ["final scores"], "The server takes no nights any more")
+    }
+
     func testRelaunchShowsSavedMatchesBeforeTheServerAnswers() async throws {
         let (profile, paths) = try widgetTestProfile()
         let answers = ServerAnswerGate()
@@ -5158,7 +5311,18 @@ final class RemoteCompetitionClientTests: XCTestCase {
         )
     }
 
-    private func environment() throws -> CompetitionEnvironmentClient {
+    private func environment(
+        at date: Date? = nil,
+        sleep: [SleepSample] = [],
+        closesEveryRing: Bool = false
+    ) throws -> CompetitionEnvironmentClient {
+        let closed = try ActivitySnapshot(
+            moveMode: .activeEnergyKilocalories, standMode: .standHours,
+            move: ActivityRingReading(value: 600, goal: 600),
+            exercise: ActivityRingReading(value: 30, goal: 30),
+            standOrRoll: ActivityRingReading(value: 12, goal: 12),
+            pauseState: .running
+        )
         let calendar = try CompetitionCalendar(
             timeZoneIdentifier: "America/Los_Angeles"
         )
@@ -5173,15 +5337,18 @@ final class RemoteCompetitionClientTests: XCTestCase {
         return .accelerated(
             fixture: try ActivityFixture(
                 initialInstant: EnvironmentInstant(
-                    wallDate: try calendar.startOfDay(start),
+                    wallDate: try date ?? calendar.startOfDay(start),
                     monotonic: MonotonicInstant(
                         epochID: "task13-remote-client",
                         nanoseconds: 1
                     )
                 ),
                 timeZoneIdentifier: calendar.timeZoneIdentifier,
-                initialDays: days.map { .missing(day: $0) },
-                changes: []
+                initialDays: days.map {
+                    closesEveryRing ? .snapshot(day: $0, snapshot: closed) : .missing(day: $0)
+                },
+                changes: [],
+                sleepSamples: sleep
             )
         )
     }
@@ -5222,7 +5389,8 @@ final class RemoteCompetitionClientTests: XCTestCase {
         competitionID: UUID,
         creatorID: UUID,
         inviteeID: UUID,
-        createdAt: Date
+        createdAt: Date,
+        nextServerSequence: Int64 = 4
     ) throws -> CompetitionDescriptor {
         try CompetitionDescriptor(
             competitionID: competitionID,
@@ -5236,7 +5404,7 @@ final class RemoteCompetitionClientTests: XCTestCase {
                 timeIntervalSince1970: 1_787_299_200
             ),
             rematchParentID: nil,
-            nextServerSequence: 4,
+            nextServerSequence: nextServerSequence,
             participants: [
                 try CompetitionParticipantDescriptor(
                     profileID: creatorID,

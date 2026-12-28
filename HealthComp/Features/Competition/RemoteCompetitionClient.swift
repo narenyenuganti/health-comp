@@ -1,6 +1,7 @@
 import CompetitionCore
 import Dependencies
 import Foundation
+import OSLog
 
 extension CompetitionClient {
     static func live(
@@ -251,9 +252,6 @@ extension CompetitionClient {
         client.enableSleep = { id in try await coordinator.enableSleep(id) }
         client.setCompetitionMetrics = { id, metrics in
             try await coordinator.setCompetitionMetrics(id, metrics)
-        }
-        client.requestSleepAuthorization = {
-            try await environment.requestSleepAuthorization()
         }
         return client
     }
@@ -576,6 +574,7 @@ private actor RemoteCompetitionClientCoordinator {
     private var latestReactions: [CompetitionReactionRecord] = []
     private var latestSleep: [CompetitionSleepMatch] = []
     private var latestMetrics: [CompetitionMetricsRecord] = []
+    private var nightsSentBeforeFinalScores: [UUID: [CompetitionSleepNight]] = [:]
     private var ownSleepReadings: [UUID: [Int: CompetitionSleepReading]] = [:]
     private var practiceSleepReadings: [UUID: [Int: CompetitionSleepReading]] = [:]
     private var latestGroupMatches: [GroupMatchReadModel] = []
@@ -694,6 +693,13 @@ private actor RemoteCompetitionClientCoordinator {
                             service: appAttestServiceFactory()
                         )
                     try Self.validateMountLease(lease, lifecycle: lifecycle)
+                }
+                let submitAttestation = mountedRemoteAPI.submitAttestation
+                mountedRemoteAPI.submitAttestation = { [weak self] request in
+                    if request.basis == .stable {
+                        try await self?.sendNights(beforeFinalScoresOf: request.competitionID)
+                    }
+                    return try await submitAttestation(request)
                 }
                 let runtime = RemoteCompetitionRuntime(
                     profileID: profile.id,
@@ -1046,6 +1052,7 @@ private actor RemoteCompetitionClientCoordinator {
         }
         let startedAt = await environment.context().instant.wallDate
         lastCleanRefreshAt = nil
+        nightsSentBeforeFinalScores = [:]
         async let fetchedChallenges = try? remoteAPI.listChallenges()
         async let fetchedReactions = try? remoteAPI.listReactions()
         async let fetchedMetrics = try? remoteAPI.listCompetitionMetrics()
@@ -1085,7 +1092,10 @@ private actor RemoteCompetitionClientCoordinator {
         lastMaterializations = reconciled.lastGood
         latestMetrics = metrics ?? latestMetrics
         if let sleep {
-            latestSleep = sleep
+            latestSleep = sleep.map { match in
+                nightsSentBeforeFinalScores[match.competitionID]
+                    .map { match.replacingNights(of: profile.id, with: $0) } ?? match
+            }
             await syncOwnSleep(materializations: reconciled.materializations, profile: profile)
         }
         if hasEveryList { saveLists(reconciled.materializations) }
@@ -1197,12 +1207,7 @@ private actor RemoteCompetitionClientCoordinator {
                 remote = .create(creator: profile.id, draft, timeZoneIdentifier: saved.zone, idempotencyKey: saved.key)
             } else {
                 switch command {
-                case let .accept(id):
-                    if latestMetrics.first(where: { $0.competitionID == id.rawValue })?.metrics.includesSleep == true
-                        || latestSleep.contains(where: { $0.competitionID == id.rawValue }) {
-                        try? await environment.requestSleepAuthorization()
-                    }
-                    remote = .accept(id.rawValue)
+                case let .accept(id): remote = .accept(id.rawValue)
                 case let .decline(id), let .withdraw(id): remote = .decline(id.rawValue)
                 case let .cancel(id): remote = .cancel(id.rawValue)
                 case let .leave(id): remote = .leave(id.rawValue)
@@ -1616,10 +1621,7 @@ private actor RemoteCompetitionClientCoordinator {
         materializations: [RemoteCompetitionMaterialization],
         profile: AuthenticatedProfile
     ) async {
-        let now = await environment.context().instant.wallDate
-        let preference = SleepBeta.sourcePreference
-        for index in latestSleep.indices {
-            let match = latestSleep[index]
+        for match in latestSleep {
             let schedule: CompetitionSchedule?
             if let materialization = materializations.first(where: {
                 $0.descriptor.competitionID == match.competitionID
@@ -1639,44 +1641,100 @@ private actor RemoteCompetitionClientCoordinator {
             } else {
                 schedule = nil
             }
-            guard let schedule,
-                  let days = try? schedule.calendar.sevenDayWindow(startingOn: schedule.startDay),
-                  let first = days.first.flatMap(SleepScore.window(for:)),
-                  let last = days.last.flatMap(SleepScore.window(for:)),
-                  now > first.start,
-                  let samples = try? await environment.readSleepSamples(
-                      DateInterval(
-                          start: first.start.addingTimeInterval(-Double(SleepScore.historyNights) * 86_400),
-                          end: min(now, last.end)
-                      )
-                  )
-            else { continue }
-            let through = LocalCompetitionProjector.currentDayOrdinal(schedule: schedule, now: now) ?? 7
-            let readings = competitionOwnSleep(
-                days: days, through: through, samples: samples,
-                preference: preference, readAt: now
-            )
-            ownSleepReadings[match.competitionID] = readings
-            for (ordinal, reading) in readings.sorted(by: { $0.key < $1.key }) {
-                let points = reading.night.basisPoints
-                let saved = match.nights.first {
-                    $0.profileID == profile.id && $0.dayOrdinal == ordinal
-                }?.basisPoints
-                guard points != (saved ?? 0) else { continue }
-                let night = CompetitionSleepNight(
-                    profileID: profile.id, dayOrdinal: ordinal, basisPoints: points
-                )
-                guard (try? await remoteAPI.submitSleepNight(night, match.competitionID)) != nil
-                else { continue }
-                latestSleep[index] = CompetitionSleepMatch(
-                    competitionID: match.competitionID,
-                    nights: latestSleep[index].nights.filter {
-                        !($0.profileID == profile.id && $0.dayOrdinal == ordinal)
-                    } + [night]
-                )
+            guard let schedule else { continue }
+            let sent = await sendNights(of: match, schedule: schedule, profile: profile).match
+            if let index = latestSleep.firstIndex(where: { $0.competitionID == match.competitionID }) {
+                latestSleep[index] = sent
             }
         }
     }
+
+    private func sendNights(beforeFinalScoresOf id: UUID) async throws {
+        let matches: [CompetitionSleepMatch]
+        do {
+            matches = try await remoteAPI.listSleepScoring()
+        } catch where Self.isTemporary(error) {
+            throw error
+        } catch {
+            return
+        }
+        guard let profile, let match = matches.first(where: { $0.competitionID == id }),
+              let schedule = await runtime?.schedule(for: id)
+        else { return }
+        let sent = await sendNights(of: match, schedule: schedule, profile: profile)
+        let own = sent.match.nights.filter { $0.profileID == profile.id }
+        nightsSentBeforeFinalScores[id] = own
+        if let index = latestSleep.firstIndex(where: { $0.competitionID == id }) {
+            latestSleep[index] = latestSleep[index].replacingNights(of: profile.id, with: own)
+        }
+        if sent.waitsForRetry { throw CompetitionRemoteFailure.retryableTransport }
+    }
+
+    private static func isTemporary(_ error: any Error) -> Bool {
+        switch error {
+        case CompetitionRemoteFailure.retryableTransport, CompetitionRemoteFailure.cancelled,
+             CompetitionActivitySourceError.protectedDataUnavailable, is CancellationError:
+            true
+        default:
+            false
+        }
+    }
+
+    private func sendNights(
+        of match: CompetitionSleepMatch,
+        schedule: CompetitionSchedule,
+        profile: AuthenticatedProfile
+    ) async -> (match: CompetitionSleepMatch, waitsForRetry: Bool) {
+        let now = await environment.context().instant.wallDate
+        guard let days = try? schedule.calendar.sevenDayWindow(startingOn: schedule.startDay),
+              let first = days.first.flatMap(SleepScore.window(for:)),
+              let last = days.last.flatMap(SleepScore.window(for:)),
+              now > first.start
+        else { return (match, false) }
+        let samples: [SleepSample]
+        do {
+            samples = try await environment.readSleepSamples(DateInterval(
+                start: first.start.addingTimeInterval(-Double(SleepScore.historyNights) * 86_400),
+                end: min(now, last.end)
+            ))
+        } catch {
+            return (match, Self.isTemporary(error))
+        }
+        let through = LocalCompetitionProjector.currentDayOrdinal(schedule: schedule, now: now) ?? 7
+        let readings = competitionOwnSleep(
+            days: days, through: through, samples: samples,
+            preference: SleepBeta.sourcePreference, readAt: now
+        )
+        ownSleepReadings[match.competitionID] = readings
+        var match = match
+        var waitsForRetry = false
+        for (ordinal, reading) in readings.sorted(by: { $0.key < $1.key }) {
+            let isOwn = { (night: CompetitionSleepNight) in
+                night.profileID == profile.id && night.dayOrdinal == ordinal
+            }
+            let points = reading.night.basisPoints
+            guard points != (match.nights.first(where: isOwn)?.basisPoints ?? 0) else { continue }
+            let night = CompetitionSleepNight(
+                profileID: profile.id, dayOrdinal: ordinal, basisPoints: points
+            )
+            do {
+                try await remoteAPI.submitSleepNight(night, match.competitionID)
+                match = CompetitionSleepMatch(
+                    competitionID: match.competitionID,
+                    nights: match.nights.filter { !isOwn($0) } + [night]
+                )
+            } catch {
+                waitsForRetry = waitsForRetry || Self.isTemporary(error)
+                let reason = String(String(describing: error).prefix { $0 != "(" })
+                Self.sleepLog.error("Night \(ordinal) not saved: \(reason, privacy: .public)")
+            }
+        }
+        return (match, waitsForRetry)
+    }
+
+    private static let sleepLog = Logger(
+        subsystem: "com.narenyenuganti.HealthComp", category: "sleep"
+    )
 
     private func syncPracticeSleep() async {
         let now = await environment.context().instant.wallDate

@@ -587,6 +587,13 @@ actor RemoteCompetitionRuntime {
         return await groupMatches.run()
     }
 
+    func schedule(for competitionID: UUID) async -> CompetitionSchedule? {
+        if let loaded = try? await store.load(CompetitionID(competitionID)) {
+            return loaded.projection.competition.schedule
+        }
+        return try? await groupMatchStore?.readModel().first { $0.id == competitionID }?.schedule()
+    }
+
     func cachedGroupMatches() async -> [GroupMatchReadModel] {
         await groupMatchStore?.readModel() ?? []
     }

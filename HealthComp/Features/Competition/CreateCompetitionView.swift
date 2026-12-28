@@ -9,7 +9,6 @@ struct CreateCompetitionView: View {
     let recipient: CompetitionFeature.InviteRecipient?
     let recipientStatus: CompetitionFeature.InviteRecipientStatus
     var metrics: Binding<CompetitionMetrics>? = nil
-    var requestSleepAccess: (() -> Void)? = nil
     let senderName: String?
     var ownChallengeLink: URL? = nil
     var friends: [FriendPerson] = []
@@ -54,10 +53,7 @@ struct CreateCompetitionView: View {
                 } else {
                     recipientSelection
                     if let metrics {
-                        CompetitionMetricPicker(
-                            selection: metrics,
-                            requestSleepAccess: requestSleepAccess
-                        )
+                        CompetitionMetricPicker(selection: metrics)
                     }
                     CompetitionRulesCard(
                         source: .remoteParticipants,
@@ -369,10 +365,7 @@ struct CreateCompetitionView: View {
                 .transition(Motion.appear)
             }
 
-            CompetitionMetricPicker(
-                selection: $botMetrics,
-                requestSleepAccess: requestSleepAccess
-            )
+            CompetitionMetricPicker(selection: $botMetrics)
         }
     }
 
@@ -797,7 +790,6 @@ struct ChallengeFromLinkView: View {
     let ownName: String
     let status: CompetitionFeature.ChallengeSheetStatus
     var metrics: Binding<CompetitionMetrics>? = nil
-    var requestSleepAccess: (() -> Void)? = nil
     let send: () -> Void
     let retry: () -> Void
     let openCompetition: (CompetitionID) -> Void
@@ -914,10 +906,7 @@ struct ChallengeFromLinkView: View {
                 titleIdentifier: "competition.link.name"
             )
             if let metrics {
-                CompetitionMetricPicker(
-                    selection: metrics,
-                    requestSleepAccess: requestSleepAccess
-                )
+                CompetitionMetricPicker(selection: metrics)
             }
             CompetitionRulesCard(
                 source: .remoteParticipants,

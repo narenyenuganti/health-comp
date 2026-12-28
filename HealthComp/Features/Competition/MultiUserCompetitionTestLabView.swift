@@ -132,6 +132,7 @@ struct MultiUserCompetitionTestLabRootView: View {
             scenarioView
         }
         .accessibilityIdentifier("multiuser.testlab.root")
+        .environment(SleepSetup.lab)
     }
 
     private var renderedConfigurationAccessibilityValue: String {
@@ -218,6 +219,37 @@ struct MultiUserCompetitionTestLabRootView: View {
             MultiUserCompetitionTransientRefreshTestLabView()
         }
     }
+}
+
+extension SleepSetup {
+    static let lab: SleepSetup? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let option = arguments.firstIndex(of: "--sleep-access"),
+              arguments.indices.contains(option + 1)
+        else { return nil }
+        if arguments[option + 1] == "live" { return SleepSetup() }
+        let answers = arguments[option + 1].split(separator: ",").map { answer -> SleepAccess in
+            switch answer {
+            case "new": .notRequested
+            case "ready": .ready(SleepAccessNight(minutesAsleep: 432, source: .watch, wokeAt: .now))
+            case "watch-only": .missing(SleepAccessGap(wanted: .oura, otherSource: .watch))
+            case "no-oura": .missing(SleepAccessGap(wanted: .oura))
+            case "other-app": .missing(SleepAccessGap(otherApp: "Sleep Tracker"))
+            default: .missing(SleepAccessGap())
+            }
+        }
+        let checks = LockIsolated(0)
+        return SleepSetup(SleepAccessClient(
+            access: {
+                let index = checks.withValue { count in
+                    defer { count += 1 }
+                    return min(count, answers.count - 1)
+                }
+                return answers.indices.contains(index) ? answers[index] : nil
+            },
+            request: {}
+        ))
+    }()
 }
 
 struct MultiUserCompetitionTestLabConfigurationErrorView: View {
@@ -777,12 +809,15 @@ private struct MultiUserCompetitionIncomingChallengeTestLabView: View {
                     .accessibilityIdentifier("multiuser.incoming.outcome")
             } else {
                 CompetitionInviteView(
-                    competition: MultiUserCompetitionTestLabFixtures.incomingChallenge,
+                    competition: SleepSetup.lab == nil
+                        ? MultiUserCompetitionTestLabFixtures.incomingChallenge
+                        : MultiUserCompetitionTestLabFixtures.incomingChallenge.applyingMetrics(.all),
                     source: .remoteParticipants,
                     isCommandInFlight: false,
                     link: nil,
                     send: { action in
                         switch action {
+                        case .acceptTapped: outcome = "Accepted"
                         case .declineTapped: outcome = "Declined"
                         case .blockTapped: outcome = "Declined and blocked"
                         default: break

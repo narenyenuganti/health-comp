@@ -159,7 +159,6 @@ struct GroupMatchCreateView: View {
 
     let store: StoreOf<GroupMatchFeature>
     let people: [GroupMatchPlayer]
-    let requestSleepAccess: (() -> Void)?
     let onDuel: () -> Void
     let lookUpLink: @Sendable (CompetitionChallengeLinkCode) async -> GroupMatchLinkLookup
     private let prefilled: [GroupMatchPlayer]
@@ -182,13 +181,11 @@ struct GroupMatchCreateView: View {
         people: [GroupMatchPlayer] = [],
         lineup: GroupMatchLineup? = nil,
         opensAt path: [Step] = [],
-        requestSleepAccess: (() -> Void)? = nil,
         onDuel: @escaping () -> Void = {},
         lookUpLink: @escaping @Sendable (CompetitionChallengeLinkCode) async -> GroupMatchLinkLookup = GroupMatchLinkLookup.resolve
     ) {
         self.store = store
         self.people = people
-        self.requestSleepAccess = requestSleepAccess
         self.onDuel = onDuel
         self.lookUpLink = lookUpLink
         var prefilled: [GroupMatchPlayer] = []
@@ -304,11 +301,8 @@ struct GroupMatchCreateView: View {
                 stepLink("Paste a challenge link", symbol: "link", step: .link)
                     .accessibilityIdentifier("competition.group.paste-link")
             }
-            CompetitionMetricPicker(
-                selection: $lineup.metrics,
-                requestSleepAccess: requestSleepAccess
-            )
-            .padding(.top, 16)
+            CompetitionMetricPicker(selection: $lineup.metrics)
+                .padding(.top, 16)
         } actions: {
             if let sent, let line = store.state.failureLine(
                 [sent],

@@ -26,7 +26,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
     let observerUpdates: @Sendable () -> AsyncStream<HealthKitObserverWakeup>
     let stopObserverUpdates: @Sendable () async -> Void
     let enableBackgroundDelivery: @Sendable (HKSampleType) async throws -> Void
-    let requestSleepAuthorization: @Sendable () async throws -> Void
     let readSleepSamples: @Sendable (DateInterval) async throws -> [SleepSample]
 
     init(
@@ -37,7 +36,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
         observerUpdates: @escaping @Sendable () -> AsyncStream<HealthKitObserverWakeup>,
         stopObserverUpdates: @escaping @Sendable () async -> Void,
         enableBackgroundDelivery: @escaping @Sendable (HKSampleType) async throws -> Void = { _ in },
-        requestSleepAuthorization: @escaping @Sendable () async throws -> Void = {},
         readSleepSamples: @escaping @Sendable (DateInterval) async throws -> [SleepSample] = { _ in [] }
     ) {
         self.isHealthDataAvailable = isHealthDataAvailable
@@ -47,7 +45,6 @@ struct HealthKitCompetitionDependencies: @unchecked Sendable {
         self.observerUpdates = observerUpdates
         self.stopObserverUpdates = stopObserverUpdates
         self.enableBackgroundDelivery = enableBackgroundDelivery
-        self.requestSleepAuthorization = requestSleepAuthorization
         self.readSleepSamples = readSleepSamples
     }
 
@@ -106,13 +103,6 @@ final class HealthKitProvider: @unchecked Sendable {
         await ensureBackgroundDelivery()
     }
 
-    func requestSleepReadAuthorization() async throws {
-        guard competitionDependencies.isHealthDataAvailable() else {
-            throw CompetitionActivitySourceError.healthDataUnavailable
-        }
-        try await competitionDependencies.requestSleepAuthorization()
-    }
-
     func readSleepSamples(_ interval: DateInterval) async throws -> [SleepSample] {
         guard competitionDependencies.isHealthDataAvailable() else {
             throw CompetitionActivitySourceError.healthDataUnavailable
@@ -163,12 +153,20 @@ final class HealthKitProvider: @unchecked Sendable {
         }
     }
 
+    private static func isTrackedSleep(_ sample: HKCategorySample) -> Bool {
+        guard let value = HKCategoryValueSleepAnalysis(rawValue: sample.value) else { return false }
+        return HKCategoryValueSleepAnalysis.allAsleepValues.contains(value)
+            && (sample.metadata?[HKMetadataKeyWasUserEntered] as? Bool) != true
+            && sample.endDate > sample.startDate
+    }
+
+    static func uncountedSleepApp(from sample: HKCategorySample) -> String? {
+        isTrackedSleep(sample) && sleepSample(from: sample) == nil
+            ? sample.sourceRevision.source.name : nil
+    }
+
     static func sleepSample(from sample: HKCategorySample) -> SleepSample? {
-        guard let value = HKCategoryValueSleepAnalysis(rawValue: sample.value),
-              HKCategoryValueSleepAnalysis.allAsleepValues.contains(value),
-              (sample.metadata?[HKMetadataKeyWasUserEntered] as? Bool) != true,
-              sample.endDate > sample.startDate
-        else { return nil }
+        guard isTrackedSleep(sample) else { return nil }
         let source: SleepSource
         if sample.sourceRevision.productType?.hasPrefix("Watch") == true {
             source = .watch
@@ -544,12 +542,6 @@ final class HealthKitProvider: @unchecked Sendable {
                 try await healthStore.enableBackgroundDelivery(
                     for: type,
                     frequency: .immediate
-                )
-            },
-            requestSleepAuthorization: {
-                try await healthStore.requestAuthorization(
-                    toShare: [],
-                    read: [HKCategoryType(.sleepAnalysis)]
                 )
             },
             readSleepSamples: { interval in

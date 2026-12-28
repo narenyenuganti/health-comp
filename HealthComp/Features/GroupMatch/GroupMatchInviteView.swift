@@ -34,7 +34,7 @@ struct GroupMatchInviteView: View {
             ) {
                 GroupMatchErrorLine(line)
             }
-            Button {
+            SleepCheckedButton(countsSleep: match.metrics.includesSleep, anyway: "Accept Anyway") {
                 store.send(.commandTapped(.accept(match.id)))
             } label: {
                 BusyLabel("Accept", isBusy: store.inFlight.contains(.accept(match.id)))

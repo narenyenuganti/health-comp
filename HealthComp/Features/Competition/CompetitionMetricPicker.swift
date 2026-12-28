@@ -40,11 +40,9 @@ extension CompetitionMetrics {
 
 struct CompetitionMetricPicker: View {
     @Binding var selection: CompetitionMetrics
-    var requestSleepAccess: (() -> Void)? = nil
 
-    @AppStorage(SleepBeta.introSeenKey) private var sleepIntroSeen = false
+    @Environment(SleepSetup.self) private var sleepSetup: SleepSetup?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var showsSleepPriming = false
     @State private var showsMinWarning = false
     @State private var errorPulse = 0
 
@@ -75,49 +73,52 @@ struct CompetitionMetricPicker: View {
                     .transition(Motion.appear)
                     .accessibilityIdentifier("competition.metrics.min-warning")
             } else if selection.includesSleep {
-                Text("Beta. Players need Sleep in Apple Health, from an Apple Watch or Oura Ring. A night with nothing there scores 0.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-                    .transition(Motion.appear)
-                    .accessibilityIdentifier("competition.metrics.sleep-note")
+                VStack(alignment: .leading, spacing: 6) {
+                    if case let .ready(night)? = sleepSetup?.access {
+                        Label {
+                            Text(sleepAccessNightText(night)).foregroundStyle(Theme.ink)
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Theme.sleep)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(sleepAccessNightText(night))
+                        .accessibilityIdentifier("competition.metrics.sleep-ready")
+                    }
+                    Text("Beta. Players need Sleep in Apple Health, from an Apple Watch or Oura Ring. A night with nothing there scores 0.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondary)
+                        .accessibilityIdentifier("competition.metrics.sleep-note")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .transition(Motion.appear)
             }
         }
         .moving(Motion.settle, value: selection)
         .moving(Motion.settle, value: showsMinWarning)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("competition.metrics.picker")
-        .sheet(isPresented: $showsSleepPriming) {
-            SleepPrimingSheet {
-                sleepIntroSeen = true
-                showsSleepPriming = false
-                requestSleepAccess?()
-                if let next = selection.toggling(.sleep) {
-                    selection = next
-                }
-                showsMinWarning = false
-            } notNow: {
-                showsSleepPriming = false
-            }
+    }
+
+    private func toggle(_ metric: CompetitionMetric) {
+        if let next = selection.toggling(metric) {
+            selection = next
+            showsMinWarning = false
+        } else {
+            showsMinWarning = true
+            errorPulse += 1
         }
     }
 
     private func tile(_ metric: CompetitionMetric) -> some View {
         let isSelected = selection.contains(metric)
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return Button {
-            if metric == .sleep, !isSelected, !sleepIntroSeen, requestSleepAccess != nil {
-                showsSleepPriming = true
-                return
-            }
-            if let next = selection.toggling(metric) {
-                selection = next
-                showsMinWarning = false
-            } else {
-                showsMinWarning = true
-                errorPulse += 1
-            }
+        return SleepCheckedButton(
+            countsSleep: metric == .sleep && !isSelected, anyway: "Use Sleep Anyway"
+        ) {
+            toggle(metric)
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -194,50 +195,5 @@ struct CompetitionMetricTagStrip: View {
             .accessibilityLabel("Metrics in this match: \(metrics.spokenSummary)")
             .accessibilityIdentifier("competition.metrics.strip")
         }
-    }
-}
-
-struct SleepPrimingSheet: View {
-    let proceed: () -> Void
-    let notNow: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                Image(systemName: "bed.double.fill")
-                    .font(.title)
-                    .foregroundStyle(Theme.sleep)
-                    .frame(width: 76, height: 76)
-                    .background(Theme.sleep.opacity(0.14), in: Circle())
-                    .padding(.bottom, 8)
-                    .accessibilityHidden(true)
-                Text("Your sleep, scored")
-                    .font(.title2.bold())
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("HealthComp reads when and how long you slept from Apple Health, from an Apple Watch or Oura Ring. Only each night’s points leave your iPhone.")
-                    .font(.body)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 24)
-            .padding(.top, 36)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 4) {
-                Button("Continue", action: proceed)
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("account.sleep.continue")
-                Button("Not Now", action: notNow)
-                    .buttonStyle(QuietButtonStyle())
-            }
-            .pinnedFooter()
-        }
-        .background(Theme.ground)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }

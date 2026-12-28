@@ -188,6 +188,7 @@ struct GroupMatchLiveScreen<Content: View>: View {
                 ) {
                     GroupMatchErrorLine(line, identifier: "competition.group.leave.error")
                 }
+                SleepSetupNotice(countsSleep: match.metrics.includesSleep && !match.hasLeft(match.viewer))
                 content { day = $0 }
             }
             .padding(.horizontal, 16)

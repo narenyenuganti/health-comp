@@ -283,12 +283,16 @@ struct ClaimCompetitionView: View {
         switch status {
         case .ready, .declining:
             VStack(spacing: 8) {
-                Button("Accept", action: accept)
-                    .buttonStyle(PrimaryButtonStyle())
-                    .frame(maxWidth: 440)
-                    .disabled(status == .declining)
-                    .accessibilityLabel("Accept \(senderName)’s challenge")
-                    .accessibilityIdentifier("competition.claim.accept")
+                SleepCheckedButton(
+                    countsSleep: preview?.metrics.includesSleep == true, anyway: "Accept Anyway", action: accept
+                ) {
+                    Text("Accept")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .frame(maxWidth: 440)
+                .disabled(status == .declining)
+                .accessibilityLabel("Accept \(senderName)’s challenge")
+                .accessibilityIdentifier("competition.claim.accept")
                 if status == .declining {
                     HStack(spacing: 8) {
                         ProgressView()

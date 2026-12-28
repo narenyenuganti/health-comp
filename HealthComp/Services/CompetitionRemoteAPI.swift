@@ -292,6 +292,10 @@ struct CompetitionSleepNight: Codable, Equatable, Sendable {
 struct CompetitionSleepMatch: Codable, Equatable, Sendable {
     let competitionID: UUID
     let nights: [CompetitionSleepNight]
+
+    func replacingNights(of profileID: UUID, with own: [CompetitionSleepNight]) -> Self {
+        Self(competitionID: competitionID, nights: nights.filter { $0.profileID != profileID } + own)
+    }
 }
 
 struct CompetitionMetricsRecord: Codable, Equatable, Sendable {

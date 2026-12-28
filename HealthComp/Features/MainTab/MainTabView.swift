@@ -9,6 +9,7 @@ struct MainTabView: View {
     var openAccount: (() -> Void)?
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(SleepSetup.self) private var sleepSetup: SleepSetup?
     @Namespace private var matchZoom
     @State private var isChallengePresented = false
     @State private var challengeSheetRoutes: [CompetitionHomeRoute] = []
@@ -53,6 +54,12 @@ struct MainTabView: View {
         }
         .task(id: photoOwners) {
             store.send(.competition(.profilePhotosNeeded(photoOwners)))
+        }
+        .task(id: checksSleep) {
+            if checksSleep { await sleepSetup?.check() }
+        }
+        .onChange(of: sleepSetup?.needsAttention) { old, new in
+            if old == true, new == false { store.send(.competition(.pullToRefresh)) }
         }
         .task(id: store.competition.publication?.source == .remoteParticipants) {
             if store.competition.publication?.source == .remoteParticipants {
@@ -115,7 +122,6 @@ struct MainTabView: View {
                     get: { store.competition.inviteMetrics },
                     set: { store.send(.competition(.inviteMetricsChanged($0))) }
                 ),
-                requestSleepAccess: { store.send(.competition(.sleepAccessRequested)) },
                 send: { store.send(.sendChallengeFromLinkTapped) },
                 retry: { store.send(.retryChallengeFromLinkTapped) },
                 openCompetition: { id in
@@ -133,7 +139,6 @@ struct MainTabView: View {
                 store: store.scope(state: \.competition.group, action: \.competition.group),
                 people: newMatchPeople,
                 lineup: newMatchLineup,
-                requestSleepAccess: { store.send(.competition(.sleepAccessRequested)) },
                 onDuel: { opensDuel = true; isNewMatchPresented = false }
             )
         }
@@ -166,6 +171,10 @@ struct MainTabView: View {
             matches: store.competition.publication?.dashboard.competitions ?? [],
             blocked: store.competition.blockedPeople ?? []
         )
+    }
+
+    private var checksSleep: Bool {
+        scenePhase == .active && store.competition.publication?.dashboard.countsSleep == true
     }
 
     private var photoOwners: [UUID] {
@@ -223,7 +232,6 @@ struct MainTabView: View {
                             get: { store.competition.inviteMetrics },
                             set: { store.send(.competition(.inviteMetricsChanged($0))) }
                         ),
-                        requestSleepAccess: { store.send(.competition(.sleepAccessRequested)) },
                         findRecipient: { store.send(.competition(.findInviteRecipientTapped)) },
                         createInvite: {
                             store.send(.competition(.createInviteTapped))
@@ -276,10 +284,7 @@ struct MainTabView: View {
             .sheet(isPresented: $isPracticePresented) {
                 if let publication = store.competition.publication,
                    let practice = practiceStart(publication) {
-                    PracticeMatchSheet(
-                        practice: practice,
-                        requestSleepAccess: { store.send(.competition(.sleepAccessRequested)) }
-                    )
+                    PracticeMatchSheet(practice: practice)
                 }
             }
             .sheet(isPresented: $isTodayRingsPresented, onDismiss: { store.send(.todayActivityLoaded(nil)) }) {
@@ -451,7 +456,6 @@ struct MainTabView: View {
                     get: { store.competition.inviteMetrics },
                     set: { store.send(.competition(.inviteMetricsChanged($0))) }
                 ),
-                requestSleepAccess: { store.send(.competition(.sleepAccessRequested)) },
                 senderName: store.competition.ownProfile?.displayName,
                 ownChallengeLink: store.competition.challengeLink,
                 friends: store.competition.friends.list?.friends ?? [],
