@@ -449,27 +449,12 @@ actor CompetitionNotificationCoordinator {
     }
 }
 
-private extension CompetitionNotificationCompetitionSnapshot {
+extension CompetitionNotificationCompetitionSnapshot {
     func replacingEmissionHistory(
         _ history: NotificationEmissionProjection
     ) -> Self {
-        Self(
-            id: id,
-            opponentIdentity: opponentIdentity,
-            opponentDisplayName: opponentDisplayName,
-            lifecycle: lifecycle,
-            schedule: schedule,
-            ownerPoints: ownerPoints,
-            opponentPoints: opponentPoints,
-            days: days,
-            currentDayOrdinal: currentDayOrdinal,
-            latestRefresh: latestRefresh,
-            evaluationFreshness: evaluationFreshness,
-            terminalResult: terminalResult,
-            emissionHistory: history,
-            evaluatedAt: evaluatedAt,
-            timeZoneIdentifier: timeZoneIdentifier,
-            whatItTakes: whatItTakes
-        )
+        var copy = self
+        copy.emissionHistory = history
+        return copy
     }
 }
