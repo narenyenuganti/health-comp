@@ -79,6 +79,13 @@ struct CompetitionNotificationTerminalSnapshot: Equatable, Sendable {
     let outcome: CompetitionOutcome
 }
 
+struct RemoteNotificationScoreBasis: Equatable, Sendable {
+    let ledgers: [UUID: RemoteScoreLedger]
+    let lifecycle: CompetitionLifecycle
+    let metrics: CompetitionMetrics
+    let previousLeader: NotificationEmissionLeader?
+}
+
 struct CompetitionNotificationCompetitionSnapshot: Equatable, Sendable {
     let id: CompetitionID
     let opponentIdentity: String
@@ -92,7 +99,8 @@ struct CompetitionNotificationCompetitionSnapshot: Equatable, Sendable {
     let latestRefresh: CompetitionNotificationRefreshState
     let evaluationFreshness: CompetitionNotificationEvaluationFreshness
     let terminalResult: CompetitionNotificationTerminalSnapshot?
-    let emissionHistory: NotificationEmissionProjection
+    var emissionHistory: NotificationEmissionProjection
+    var remoteScoreBasis: RemoteNotificationScoreBasis?
     let evaluatedAt: Date
     let timeZoneIdentifier: String
     let whatItTakes: CompetitionWhatItTakes?

@@ -176,7 +176,7 @@ extension CompetitionNotificationPolicy {
             default: "That’s the daily max. It counts in all \(count) of your matches."
             }
             return content(
-                points(ActivityScore.maximumDailyPoints) + " today",
+                points(message.ownerPoints ?? ActivityScore.maximumDailyPoints) + " today",
                 body
             )
         case .opportunistic(.result):
@@ -752,7 +752,7 @@ struct CompetitionNotificationPlanner: Sendable {
 
         for day in pastDays {
             if let ownerPoints = day.ownerAcceptedPoints,
-               policy.isDailyMaximum(ownerPoints) {
+               reachedDailyMaximum(ownerPoints, in: competition) {
                 try appendStaleSuppression(
                     family: .dailyMaximum,
                     episode: .day(day.ordinal),
@@ -906,7 +906,7 @@ struct CompetitionNotificationPlanner: Sendable {
            let ordinal = competition.currentDayOrdinal,
            let day = competition.days.first(where: { $0.ordinal == ordinal }),
            let accepted = day.ownerAcceptedPoints,
-           policy.isDailyMaximum(accepted) {
+           reachedDailyMaximum(accepted, in: competition) {
             result.append(
                 try candidate(
                     family: .dailyMaximum,
@@ -970,6 +970,13 @@ struct CompetitionNotificationPlanner: Sendable {
             )
         }
         return result
+    }
+
+    private func reachedDailyMaximum(
+        _ points: Double, in competition: CompetitionNotificationCompetitionSnapshot
+    ) -> Bool {
+        guard let basis = competition.remoteScoreBasis else { return policy.isDailyMaximum(points) }
+        return points.isFinite && points >= basis.metrics.dailyMaximum
     }
 
     private func currentLeader(
@@ -1053,6 +1060,7 @@ struct CompetitionNotificationPlanner: Sendable {
         in competition: CompetitionNotificationCompetitionSnapshot,
         through dayOrdinal: Int
     ) -> NotificationEmissionLeader? {
+        if let basis = competition.remoteScoreBasis { return basis.previousLeader }
         guard dayOrdinal >= 1 else { return nil }
         for day in stride(from: min(dayOrdinal, 7), through: 1, by: -1) {
             let recorded = NotificationEmissionLeader.allCases.filter { leader in

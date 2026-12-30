@@ -615,6 +615,11 @@ actor RemoteCompetitionRuntime {
                 throw RemoteCompetitionRuntimeFailure
                     .competitionNotMaterialized
             }
+            if let basis = competition.remoteScoreBasis,
+               basis.ledgers != loaded.projection.remoteScoreLedgers
+                || basis.lifecycle != loaded.projection.competition.lifecycle {
+                return .noDecision
+            }
             let fresh = RemoteCompetitionProjector.notificationCompetition(
                 reloading: loaded,
                 profileID: profileID,

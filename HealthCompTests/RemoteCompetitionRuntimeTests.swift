@@ -2131,6 +2131,107 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
         XCTAssertTrue(competition.days.allSatisfy { $0.scoringPolicy == .remoteWireV1 })
     }
 
+    func testSleepLeadUsesDisplayedTotalsThroughCommitAndRetry() async throws {
+        let harness = try ownerActivityHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let now = harness.dayOneNoon.addingTimeInterval(86_400)
+        let runtime = ownerRuntime(harness, at: now, snapshots: nil)
+        let profile = AuthenticatedProfile(id: profileID, displayName: "Beta Bob")
+        let id = CompetitionID(harness.competitionID)
+        let context = CompetitionEnvironmentContext(
+            instant: EnvironmentInstant(
+                wallDate: now, monotonic: MonotonicInstant(epochID: "lead", nanoseconds: 1)
+            ),
+            timeZoneIdentifier: "America/Los_Angeles"
+        )
+        var leaders = RemoteScoredLeaders()
+        func snapshot(_ sleep: Int, fresh: Bool = true) async throws -> CompetitionNotificationCompetitionSnapshot {
+            let outcome = await runtime.synchronizeAll()
+            let item = try XCTUnwrap(outcome.successfulCompetitions.first)
+            let nights = CompetitionSleepMatch(competitionID: harness.competitionID, nights: [
+                .init(profileID: profileID, dayOrdinal: 1, basisPoints: 9_000),
+                .init(profileID: profileID, dayOrdinal: 2, basisPoints: sleep),
+                .init(profileID: harness.creatorID, dayOrdinal: 1, basisPoints: 7_500),
+                .init(profileID: harness.creatorID, dayOrdinal: 2, basisPoints: 7_710),
+            ])
+            let dashboard = RemoteCompetitionProjector.dashboard(
+                materializations: [item], profile: profile, context: context,
+                issues: [], sleep: [nights]
+            )
+            let freshIDs: Set<CompetitionID> = fresh ? [id] : []
+            let plan = RemoteCompetitionProjector.notificationSnapshot(
+                publication: CompetitionPublication(publicationRevision: 1, dashboard: dashboard),
+                materializations: [item], profile: profile, context: context,
+                knownCompetitionIDs: [id], freshCompetitionIDs: freshIDs,
+                previousLeaders: leaders.previous
+            )
+            leaders.observe(dashboard, freshIDs: freshIDs)
+            return try XCTUnwrap(plan.competitions.first)
+        }
+        @Sendable func leads(_ match: CompetitionNotificationCompetitionSnapshot) throws
+            -> [CompetitionNotificationEmissionDecision] {
+            try CompetitionNotificationPlanner(policy: .liveV1).plan(
+                CompetitionNotificationPlanningSnapshot(
+                    publicationRevision: 1, evaluatedAt: now,
+                    timeZoneIdentifier: context.timeZoneIdentifier, competitions: [match]
+                ),
+                authorization: .authorized, mutedOpponentIdentities: []
+            ).emissionDecisions.filter { $0.record.family == .leadChange }
+        }
+
+        try await harness.append(for: profileID, ordinal: 2, revision: 1, at: now, rings: (4_480, 3_000, 3_000))
+        try await harness.append(for: harness.creatorID, ordinal: 2, revision: 1, at: now, rings: (4_710, 3_000, 3_000))
+        let before = try await snapshot(9_200)
+        XCTAssertEqual(before.ownerPoints, 286.80, accuracy: 0.001)
+        XCTAssertEqual(before.opponentPoints, 259.20, accuracy: 0.001)
+        XCTAssertEqual(before.days.first?.ownerAcceptedPoints, 90.00)
+        let oldLeader = try NotificationEmissionRecorded.semanticID(
+            competitionID: id, family: .leadChange,
+            episodeKey: .leader(dayOrdinal: 1, leader: .opponent)
+        )
+        XCTAssertTrue(try leads(before.replacingEmissionHistory(.init(recordedIDs: [oldLeader]))).isEmpty)
+
+        try await harness.append(for: profileID, ordinal: 2, revision: 2, at: now, rings: (6_480, 3_000, 3_000))
+        let after = try await snapshot(9_200)
+        XCTAssertEqual(after.ownerPoints, 306.80, accuracy: 0.001)
+        XCTAssertTrue(try leads(after).isEmpty)
+        let stale = try await runtime.commitNotificationDecisions(competition: before) { _ in
+            XCTFail("Do not mix a newer journal with an older sleep snapshot")
+            return []
+        }
+        XCTAssertEqual(stale, .noDecision)
+
+        let incomplete = try await snapshot(4_000, fresh: false)
+        XCTAssertTrue(try leads(incomplete).isEmpty)
+        let tie = try await snapshot(4_445)
+        XCTAssertTrue(try leads(tie).isEmpty)
+        let changed = try await snapshot(4_000)
+        let result = try await runtime.commitNotificationDecisions(competition: changed) { reloaded in
+            try leads(reloaded).map(CompetitionNotificationDurableDecision.emission)
+        }
+        guard case let .appended(decisions) = result, decisions.count == 1,
+              case let .emission(alert) = decisions[0] else {
+            return XCTFail("Expected one genuine sleep-driven lead change")
+        }
+        let copy = CompetitionNotificationPolicy.liveV1Content(alert.message, locale: Locale(identifier: "en_US"))
+        XCTAssertEqual(copy.title, "Beta Alice took the lead")
+        XCTAssertEqual(copy.body, "Beta Alice 259, you 255. Six days left.")
+        let retry = try await runtime.commitNotificationDecisions(competition: changed) { reloaded in
+            try leads(reloaded).map(CompetitionNotificationDurableDecision.emission)
+        }
+        XCTAssertEqual(retry, .noDecision)
+
+        let regained = try await snapshot(9_200)
+        let ownerAlert = try XCTUnwrap(leads(regained).first)
+        let ownerCopy = CompetitionNotificationPolicy.liveV1Content(
+            ownerAlert.message, locale: Locale(identifier: "en_US")
+        )
+        XCTAssertEqual(ownerCopy.title, "You took the lead")
+        XCTAssertEqual(ownerCopy.body, "You 307, Beta Alice 259. Six days left.")
+        let unchanged = try await snapshot(9_200)
+        XCTAssertTrue(try leads(unchanged).isEmpty)
+    }
+
     func testNotificationSnapshotCarriesWhatItTakesFromOwnerActivity() async throws {
         let harness = try ownerActivityHarness()
         defer { try? FileManager.default.removeItem(at: harness.root) }
@@ -4155,7 +4256,8 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
             ordinal: Int,
             revision: Int64,
             at evaluatedAt: Date,
-            reason: String = "available"
+            reason: String = "available",
+            rings: (Int, Int, Int) = (9_000, 8_500, 8_000)
         ) async throws {
             let available = reason == "available"
             let wire = try RemoteScoreRevisionWireV1(
@@ -4164,9 +4266,9 @@ final class RemoteCompetitionRuntimeTests: XCTestCase {
                 dayOrdinal: ordinal,
                 moveMode: "activeEnergyKilocalories",
                 standMode: available ? "standHours" : "unknown",
-                moveBasisPoints: available ? 9_000 : nil,
-                exerciseBasisPoints: available ? 8_500 : nil,
-                standBasisPoints: available ? 8_000 : nil,
+                moveBasisPoints: available ? rings.0 : nil,
+                exerciseBasisPoints: available ? rings.1 : nil,
+                standBasisPoints: available ? rings.2 : nil,
                 availabilityReason: reason,
                 scoringPolicyIdentity: RemoteScoringWireV1.policyIdentity,
                 clientRevision: revision

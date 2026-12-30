@@ -534,6 +534,7 @@ private actor RemoteCompetitionClientCoordinator {
     private var runtime: RemoteCompetitionRuntime?
     private var hub: LocalCompetitionPublicationHub?
     private var publicationRevision: UInt64 = 0
+    private var scoredLeaders = RemoteScoredLeaders()
     private var latestPublication: CompetitionPublication?
     private var signalTask: Task<Void, Never>?
     private var realtimeTask: Task<Void, Never>?
@@ -1128,7 +1129,7 @@ private actor RemoteCompetitionClientCoordinator {
             knownCompetitionIDs: outcome.discoveryFailure == nil
                 ? Set(outcome.outcomes.map(\.competitionID))
                 : nil,
-            freshCompetitionIDs: Set(reconciled.materializations.map {
+            freshCompetitionIDs: metrics == nil || sleep == nil ? [] : Set(reconciled.materializations.map {
                 CompetitionID($0.descriptor.competitionID)
             }).subtracting(failedIDs).subtracting(activityFailedIDs)
         )
@@ -2276,6 +2277,7 @@ private actor RemoteCompetitionClientCoordinator {
         latestReactions = []
         latestSleep = []
         latestMetrics = []
+        scoredLeaders = RemoteScoredLeaders()
         ownSleepReadings = [:]
         practiceSleepReadings = [:]
         latestGroupMatches = []
@@ -2701,6 +2703,8 @@ private actor RemoteCompetitionClientCoordinator {
         } else {
             mountedCompetitionIDs.formUnion(materializedIDs)
         }
+        let previousLeaders = scoredLeaders.previous
+        scoredLeaders.observe(dashboard, freshIDs: isSaved ? nil : freshCompetitionIDs)
         guard !isSaved else { return publication }
         await notificationCoordinator.submit(
             RemoteCompetitionProjector.notificationSnapshot(
@@ -2709,7 +2713,8 @@ private actor RemoteCompetitionClientCoordinator {
                 profile: profile,
                 context: context,
                 knownCompetitionIDs: knownCompetitionIDs,
-                freshCompetitionIDs: freshCompetitionIDs
+                freshCompetitionIDs: freshCompetitionIDs,
+                previousLeaders: previousLeaders
             )
         )
         await liveActivities?.submit(publication, knownCompetitionIDs: knownCompetitionIDs)
@@ -2848,6 +2853,22 @@ func remoteCompetitionParticipantPresentation(
     )
 }
 
+struct RemoteScoredLeaders {
+    private(set) var previous: [CompetitionID: NotificationEmissionLeader] = [:]
+
+    mutating func observe(_ dashboard: CompetitionDashboard, freshIDs: Set<CompetitionID>?) {
+        for match in dashboard.competitions where !match.metrics.isDefaultRings
+            && (freshIDs?.contains(match.id) ?? true) && match.lifecycle.isUnderway {
+            let margin = competitionDisplayedMargin(
+                userPoints: match.userPoints, opponentPoints: match.opponentPoints
+            )
+            if margin != 0 {
+                previous[match.id] = margin > 0 ? .owner : .opponent
+            }
+        }
+    }
+}
+
 enum RemoteCompetitionProjector {
     static func dashboard(
         materializations: [RemoteCompetitionMaterialization],
@@ -2971,16 +2992,22 @@ enum RemoteCompetitionProjector {
         profile: AuthenticatedProfile,
         context: CompetitionEnvironmentContext,
         knownCompetitionIDs: Set<CompetitionID>?,
-        freshCompetitionIDs: Set<CompetitionID>? = nil
+        freshCompetitionIDs: Set<CompetitionID>? = nil,
+        previousLeaders: [CompetitionID: NotificationEmissionLeader] = [:]
     ) -> CompetitionNotificationPlanningSnapshot {
+        let scored = Dictionary(
+            publication.dashboard.competitions.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         let competitions = materializations.compactMap { materialization in
-            notificationCompetition(
+            let id = CompetitionID(materialization.descriptor.competitionID)
+            return notificationCompetition(
                 from: materialization,
                 profile: profile,
                 context: context,
-                isFresh: freshCompetitionIDs?.contains(
-                    CompetitionID(materialization.descriptor.competitionID)
-                ) ?? true
+                isFresh: freshCompetitionIDs?.contains(id) ?? true,
+                scored: scored[id],
+                previousLeader: previousLeaders[id]
             )
         }.sorted { $0.id.rawValue.uuidString < $1.id.rawValue.uuidString }
         return CompetitionNotificationPlanningSnapshot(
@@ -2999,16 +3026,18 @@ enum RemoteCompetitionProjector {
         from materialization: RemoteCompetitionMaterialization,
         profile: AuthenticatedProfile,
         context: CompetitionEnvironmentContext,
-        isFresh: Bool = true
+        isFresh: Bool = true,
+        scored: CompetitionPresentation? = nil,
+        previousLeader: NotificationEmissionLeader? = nil
     ) -> CompetitionNotificationCompetitionSnapshot? {
-        guard let projected = presentation(
+        guard let projected = scored ?? presentation(
             from: materialization,
             profile: profile,
             context: context
         ) else {
             return nil
         }
-        return CompetitionNotificationCompetitionSnapshot(
+        var snapshot = CompetitionNotificationCompetitionSnapshot(
             id: projected.id,
             opponentIdentity: projected.opponentIdentity,
             opponentDisplayName: projected.opponentDisplayName,
@@ -3044,6 +3073,16 @@ enum RemoteCompetitionProjector {
             timeZoneIdentifier: projected.timeZoneIdentifier,
             whatItTakes: competitionWhatItTakes(projected)
         )
+        if !projected.metrics.isDefaultRings {
+            let projection = materialization.journal.projection
+            snapshot.remoteScoreBasis = RemoteNotificationScoreBasis(
+                ledgers: projection.remoteScoreLedgers,
+                lifecycle: projection.competition.lifecycle,
+                metrics: projected.metrics,
+                previousLeader: previousLeader
+            )
+        }
+        return snapshot
     }
 
     static func notificationCompetition(
@@ -3052,6 +3091,9 @@ enum RemoteCompetitionProjector {
         baseline: CompetitionNotificationCompetitionSnapshot
     ) -> CompetitionNotificationCompetitionSnapshot {
         let projection = loaded.projection
+        if baseline.remoteScoreBasis != nil {
+            return baseline.replacingEmissionHistory(projection.notificationEmissions)
+        }
         let competition = projection.competition
         let opponentID = competition.remoteConfiguration?.remote.profileID
         let terminal = LocalCompetitionProjector.terminalPresentation(for: competition.lifecycle)
